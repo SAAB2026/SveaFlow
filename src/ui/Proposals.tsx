@@ -110,7 +110,6 @@ export default function Proposals() {
       </div>
       <button className={s.save} onClick={save}><Save size={15} /> Save version</button>
       <div className={s.list}>
-        {list.length === 0 && <div className={s.empty}>No versions yet</div>}
         {list.map(pr => {
           const m = mets.get(pr.id);
           const active = cmp === pr.id;

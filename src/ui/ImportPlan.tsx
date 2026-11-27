@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
 import { ArrowLeft, Check, FileText, LoaderCircle, Ruler, SquareDashed, Upload, X } from 'lucide-react';
 import { useStore, uid, type Op } from '../core/store';
+import { asSiteProject } from '../core/site';
 import type { Hall, Item, Project, Underlay, Vec2, Zone } from '../core/types';
 import { rect } from '../core/geometry';
 import { CATALOG } from '../catalog/catalog';
@@ -168,11 +169,11 @@ export default function ImportPlan() {
           ...(corridor ? { minClearWidth: r3(Math.min(b.x1 - b.x0, b.y1 - b.y0)), hard: true } : {}),
         }];
       }) : [];
-      const project: Project = {
+      const project: Project = asSiteProject({
         schema: 'sveaflow/1', id: uid('prj'), name: drawing.name.replace(/\.[^.]+$/, ''),
         hall: hallM, underlay, zones, items, flows: [],
         library: st.project.library, comments: [], proposals: [],
-      };
+      });
       st.load(project);
     }
     set({ modal: 'none', started: true, intro: Date.now() });

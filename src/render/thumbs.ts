@@ -1,6 +1,6 @@
 import {
   ACESFilmicToneMapping, Box3, DirectionalLight, Group, MathUtils, Mesh, PerspectiveCamera, PlaneGeometry,
-  PMREMGenerator, Scene, Sphere, Vector3, WebGLRenderer, type Material, type Object3D, type Texture,
+  PMREMGenerator, Scene, Sphere, Vector3, WebGLRenderer, type Color, type Material, type Object3D, type Texture,
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -13,7 +13,7 @@ import { roleMaterial, shadowMaterial, type Look } from './models/materials';
  * offscreen renderer, then kept as a PNG data URL in memory and in localStorage.
  */
 
-const VERSION = 'v2';
+const VERSION = 'v3';
 const PREFIX = 'sveaflow.thumb.';
 const PX = 256;
 const FOV = 30;
@@ -210,6 +210,23 @@ function proceduralModel(asset: AssetDef, forceBox = false): Group {
 async function glbModel(asset: AssetDef, url: string): Promise<Group> {
   const gltf = await new GLTFLoader().loadAsync(url);
   const obj = gltf.scene;
+  // CAD exports often carry near-white materials; give those a brushed-steel finish (as in the hall).
+  obj.traverse(o => {
+    const m = o as Mesh;
+    if (!m.isMesh) return;
+    const fixPale = (mat: Material) => {
+      const std = mat as Material & { color?: Color; metalness?: number; roughness?: number };
+      if (!std.color) return mat;
+      const { r, g, b } = std.color;
+      if (0.2126 * r + 0.7152 * g + 0.0722 * b < 0.72) return mat;
+      const c = mat.clone() as typeof std;
+      c.color!.set('#7d8794');
+      if (c.metalness !== undefined) c.metalness = 0.55;
+      if (c.roughness !== undefined) c.roughness = 0.42;
+      return c;
+    };
+    m.material = Array.isArray(m.material) ? m.material.map(fixPale) : fixPale(m.material);
+  });
   obj.updateMatrixWorld(true);
   const bounds = new Box3().setFromObject(obj);
   const size = bounds.isEmpty() ? new Vector3(1, 1, 1) : bounds.getSize(new Vector3());

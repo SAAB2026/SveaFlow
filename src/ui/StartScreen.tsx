@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { FileUp, LayoutGrid, Workflow } from 'lucide-react';
+import { LogoGlyph } from './catalogIcons';
 import { useStore } from '../core/store';
+import { asSiteProject } from '../core/site';
 import { sampleWorkshop } from '../data/sampleWorkshop';
 import type { Project } from '../core/types';
 import s from './StartScreen.module.css';
@@ -10,14 +12,14 @@ const clampDim = (v: number) => Math.min(200, Math.max(4, Number.isFinite(v) ? v
 function blankProject(w: number, d: number): Project {
   const H = 6;
   const wall = (id: string, ax: number, ay: number, bx: number, by: number) => ({ id, a: { x: ax, y: ay }, b: { x: bx, y: by }, thickness: 0.2, height: H });
-  return {
+  return asSiteProject({
     schema: 'sveaflow/1', id: `blank-${Date.now()}`, name: 'Blank hall',
     hall: {
       width: w, depth: d, height: H, openings: [],
       walls: [wall('w_n', 0, 0, w, 0), wall('w_e', w, 0, w, d), wall('w_s', w, d, 0, d), wall('w_w', 0, d, 0, 0)],
     },
     zones: [], items: [], flows: [], library: [], comments: [], proposals: [],
-  };
+  });
 }
 
 export default function StartScreen() {
@@ -26,9 +28,8 @@ export default function StartScreen() {
   const [blank, setBlank] = useState(false);
   const [w, setW] = useState('30');
   const [d, setD] = useState('20');
-  const primary = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => { if (!started) { setGone(false); primary.current?.focus(); } }, [started]);
+  useEffect(() => { if (!started) setGone(false); }, [started]);
 
   const begin = (extra: Partial<{ modal: 'import'; view: 'orbit' }> = {}) => {
     const st = useStore.getState();
@@ -64,20 +65,16 @@ export default function StartScreen() {
       onTransitionEnd={e => { if (started && e.target === e.currentTarget) setGone(true); }}
     >
       <div className={s.card}>
-        <svg className={s.logo} width="36" height="36" viewBox="0 0 24 24" aria-hidden="true">
-          <rect x="2" y="2" width="20" height="20" rx="6" fill="var(--accent)" />
-          <path d="M7 15.5 12 7l5 8.5" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-          <circle cx="12" cy="16" r="1.6" fill="#fff" />
-        </svg>
+        <span className={s.logo}><LogoGlyph size={36} /></span>
         <h1 id="ss-title" className={s.title}>Plan your factory.</h1>
         <p className={s.sub}>Open a drawing, place real equipment and see space and material flow instantly.</p>
 
-        <button ref={primary} className={s.primary} onClick={openSample} aria-label="Open sample workshop" autoFocus>
+        <button className={s.primary} onClick={openSample} aria-label="Open sample workshop">
           Open sample workshop
         </button>
 
         <div className={s.links}>
-          <button className={s.link} onClick={fromDrawing}>Start from a drawing</button>
+          <button className={s.link} onClick={fromDrawing}>Import drawing</button>
           <span aria-hidden="true" className={s.dot}>·</span>
           <button className={s.link} onClick={() => setBlank(b => !b)} aria-expanded={blank}>Blank hall</button>
         </div>

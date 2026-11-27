@@ -29,3 +29,4 @@ playwright-report/
 tests/e2e/__shots__/
 DESIGN.md
 *.tmp.mjs
+SITE.md

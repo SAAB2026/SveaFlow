@@ -123,5 +123,18 @@ export function sampleWorkshop(): Project {
       ] },
     ],
     library: [], comments: [], proposals: [],
+    site: { width: 60, depth: 40, elements: [], flows: [] },
+    buildings: [],
+    activeBuildingId: 'b_workshop',
+  };
+}
+
+/** The drawing's workshop as a single-building project (its own building entry included). */
+export function sampleWorkshopProject(): Project {
+  const p = sampleWorkshop();
+  return {
+    ...p,
+    buildings: [{ id: 'b_workshop', name: 'Mechanical workshop', kind: 'workshop', origin: { x: 19, y: 13 }, rotation: 0, color: '#0b5fff',
+      doc: { hall: p.hall, zones: p.zones, items: p.items, flows: p.flows, underlay: p.underlay } }],
   };
 }

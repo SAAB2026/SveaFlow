@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { MousePointer2, Ruler, Waypoints, ScanLine } from 'lucide-react';
+import { MousePointer2, Ruler, Waypoints, ScanLine, Undo2, Redo2 } from 'lucide-react';
 import type { ComponentType } from 'react';
 import { useStore } from '../core/store';
 
@@ -17,6 +17,10 @@ export default function Toolbar() {
   const xray = useStore(s => s.xray);
   const view = useStore(s => s.view);
   const set = useStore(s => s.set);
+  const canUndo = useStore(s => s.past.length > 0);
+  const canRedo = useStore(s => s.future.length > 0);
+  const undo = useStore(s => s.undo);
+  const redo = useStore(s => s.redo);
 
   // Routes and their animation travel together, whichever way flow is toggled.
   useEffect(() => { useStore.getState().set({ animateFlow: showFlow }); }, [showFlow]);
@@ -38,13 +42,20 @@ export default function Toolbar() {
     { id: 'select', label: 'Select', tip: '', key: 'V', Icon: MousePointer2, on: tool === 'select', run: () => set({ tool: 'select', placing: null }) },
     { id: 'measure', label: 'Measure', tip: '', key: 'M', Icon: Ruler, on: tool === 'measure', run: () => set({ tool: tool === 'measure' ? 'select' : 'measure', placing: null }) },
     { id: 'flow', label: 'Flow', tip: '', key: 'F', Icon: Waypoints, on: showFlow, run: () => set({ showFlow: !showFlow, animateFlow: !showFlow }) },
-    { id: 'xray', label: 'X-ray', tip: 'Clearances and reach', key: 'X', Icon: ScanLine, on: xray, run: () => set({ xray: !xray }) },
+    { id: 'xray', label: 'Clearance', tip: 'Clearances and reach', key: 'X', Icon: ScanLine, on: xray, run: () => set({ xray: !xray }) },
   ];
 
   return (
     <nav className="dock pill" aria-label="Tools">
+      <button className="hist" title="Undo (Ctrl+Z)" aria-label="Undo" aria-keyshortcuts="Control+Z" disabled={!canUndo} onClick={undo}>
+        <Undo2 size={18} aria-hidden />
+      </button>
+      <button className="hist" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" aria-keyshortcuts="Control+Shift+Z" disabled={!canRedo} onClick={redo}>
+        <Redo2 size={18} aria-hidden />
+      </button>
+      <span className="sep" aria-hidden />
       {slots.map(({ id, label, tip, key, Icon, on, run }) => (
-        <button key={id} className={on ? 'on' : ''} aria-pressed={on} aria-keyshortcuts={key} onClick={run}>
+        <button key={id} className={`${on ? 'on' : ''}${id === 'flow' || id === 'xray' ? ' toggle' : ''}`} aria-pressed={on} aria-keyshortcuts={key} onClick={run}>
           <Icon size={20} strokeWidth={on ? 2.2 : 1.9} />
           <span className="lbl">{label}</span>
           <span className={`tip${tip ? '' : ' key-only'}`} aria-hidden>{tip}<kbd className="kbd">{key}</kbd></span>

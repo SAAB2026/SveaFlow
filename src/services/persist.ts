@@ -1,3 +1,4 @@
+import { asSiteProject } from '../core/site';
 import { compressToEncodedURIComponent, decompressFromEncodedURIComponent } from 'lz-string';
 import type { Project } from '../core/types';
 
@@ -57,7 +58,14 @@ export function parseProject(text: string): Project {
   // Underlays are images only: an embedded image or a file served by the app itself.
   const safeUrl = isObj(u) && typeof u.url === 'string' && (u.url.startsWith('data:image/') || /^\/[\w\-./]+$/.test(u.url));
   if (!safeUrl) delete p.underlay;
-  return p;
+  // Files from single-hall layouts open as a one-building site.
+  const hasSite = isObj(raw.site) && Array.isArray(raw.buildings) && raw.buildings.length > 0 && typeof raw.activeBuildingId === 'string';
+  if (!hasSite) { delete (p as Partial<Project>).site; delete (p as Partial<Project>).buildings; }
+  else {
+    const site = raw.site as Record<string, unknown>;
+    p.site = { ...(p.site as object), elements: arr(site.elements), flows: arr(site.flows) } as Project['site'];
+  }
+  return asSiteProject(p);
 }
 
 export function encodeShare(p: Project): string {

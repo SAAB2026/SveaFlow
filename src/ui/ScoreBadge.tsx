@@ -11,6 +11,9 @@ const POP_MS = 1400;
 const COUNT_MS = 300;
 
 const tone = (v: number) => (v >= 80 ? 'var(--sb-good)' : v >= 60 ? 'var(--sb-mid)' : 'var(--sb-bad)');
+const barTone = (p: { key: string; value: string; raw?: number }, f: number) =>
+  p.key !== 'conflicts' ? tone(f * 100)
+    : /error/.test(p.value) ? 'var(--sb-bad)' : (p.raw ?? 0) > 0 ? 'var(--sb-mid)' : 'var(--sb-good)';
 const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 type Pop = { id: number; delta: number; reason: string | null };
@@ -99,7 +102,7 @@ export default function ScoreBadge() {
           </svg>
           <span className={s.num}>{shown}</span>
         </span>
-        <span className={s.label}>Layout</span>
+        <span className={s.label}>Score</span>
         <ChevronDown className={s.chev} size={14} strokeWidth={2} aria-hidden />
       </button>
 
@@ -119,19 +122,17 @@ export default function ScoreBadge() {
               return (
                 <li key={p.key}>
                   <div className={s.line}><span>{p.label}</span><span className={s.value}>{p.value}</span></div>
-                  <div className={s.bar}><i style={{ width: `${Math.round(f * 100)}%`, background: tone(f * 100) }} /></div>
+                  <div className={s.bar}><i style={{ width: `${Math.round(f * 100)}%`, background: barTone(p, f) }} /></div>
                 </li>
               );
             })}
           </ul>
           {bn && (
             <button className={s.bn} onClick={() => { select([bn.item.id]); setOpen(false); }}>
-              <span className={s.bnKey}>Bottleneck</span>
-              <span className={s.bnName}>{bn.item.name}</span>
-              <span className={s.value}>{Math.round(bn.utilisation * 100)}%</span>
+              <span className={s.bnKey}>Busiest station</span>
+              <span className={s.bnName}>· {bn.item.label} · {Math.round(bn.utilisation * 100)}% of shift</span>
             </button>
           )}
-          <div className={s.note}>Derived from the current layout</div>
         </div>
       )}
     </div>

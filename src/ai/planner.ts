@@ -267,7 +267,7 @@ function nearestNeighbour(ctx: Ctx, fp: Vec2[], exclude: Set<Id>): { gap: number
 
 function commonChecks(ctx: Ctx, ev: Eval, corridor: ReturnType<typeof corridorCheck>, exclude: Set<Id>): Check[] {
   const out: Check[] = [];
-  if (corridor.min !== null) out.push({ status: 'pass', text: `Corridor stays ${m(corridor.min)}${corridor.required ? ` (needs ${m(corridor.required)})` : ''}` });
+  if (corridor.min !== null) out.push({ status: 'pass', text: `Corridor stays ${m(corridor.min)}` });
   out.push(ev.hits.length
     ? { status: 'warn', text: `Access zone overlaps ${ev.hits.slice(0, 3).join(', ')}` }
     : { status: 'pass', text: 'Access zone clear' });

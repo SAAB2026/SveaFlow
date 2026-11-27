@@ -113,6 +113,58 @@ export interface DocCore {
   flows: Flow[];
 }
 
+// ---- Site level: a compound holding several buildings ----
+// Site coords: metres, x east, y south, same orientation as plan coords.
+// A building's local plan coords map to site coords by its origin and rotation (degrees CCW, multiples of 90).
+
+export type BuildingKind = 'workshop' | 'assembly' | 'warehouse' | 'office' | 'paint' | 'utility';
+
+export interface BuildingDoc extends DocCore { underlay?: Underlay }
+
+export interface Building {
+  id: Id;
+  name: string;
+  kind: BuildingKind;
+  origin: Vec2;      // site position of the building's local (0,0) corner
+  rotation: number;  // degrees CCW, 0 | 90 | 180 | 270
+  color: string;     // facade accent
+  doc: BuildingDoc;  // stale for the active building: its live copy is the project's top-level DocCore
+}
+
+export type SiteElementKind = 'road' | 'walkway' | 'parking' | 'gate' | 'dock' | 'fence' | 'tree' | 'lawn' | 'yard' | 'container';
+export interface SiteElement {
+  id: Id;
+  kind: SiteElementKind;
+  name?: string;
+  polygon?: Vec2[];   // areas: parking, lawn, yard
+  path?: Vec2[];      // lines: road, walkway, fence (centreline)
+  width?: number;     // lines: metres
+  position?: Vec2;    // points: gate, dock, tree, container
+  rotation?: number;
+  size?: Size3;
+}
+
+export type Mover = 'truck' | 'forklift' | 'agv' | 'tugger' | 'person';
+
+/** A stop on a site-level route: a building opening (door/gate), a site element (gate, dock, parking), or a free point. */
+export interface SiteStop { buildingId?: Id; openingId?: Id; elementId?: Id; point?: Vec2; label?: string }
+
+export interface SiteFlow {
+  id: Id;
+  name: string;
+  mover: Mover;
+  color: string;
+  tripsPerDay: number;
+  stops: SiteStop[];
+}
+
+export interface Site {
+  width: number;   // compound extent x
+  depth: number;   // compound extent y
+  elements: SiteElement[];
+  flows: SiteFlow[];
+}
+
 export interface Project extends DocCore {
   schema: 'sveaflow/1';
   id: Id;
@@ -121,7 +173,10 @@ export interface Project extends DocCore {
   library: AssetDef[];   // imported assets (CAD etc.); catalog defaults live in code
   comments: Comment[];
   proposals: Proposal[];
+  site: Site;
+  buildings: Building[];
+  activeBuildingId: Id;  // its live content is the top-level hall/zones/items/flows/underlay
 }
 
-export type ViewMode = 'plan' | 'orbit' | 'walk';
+export type ViewMode = 'site' | 'plan' | 'orbit' | 'walk';
 export type Tool = 'select' | 'measure' | 'area' | 'comment' | 'route';

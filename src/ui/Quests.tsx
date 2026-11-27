@@ -5,7 +5,7 @@ import s from './Quests.module.css';
 
 const KEY = 'sveaflow.quests.done';
 const QUESTS = [
-  'Place a machine from the library',
+  'Place a machine',
   'Move something',
   'Turn on Flow',
   'Ask for a layout idea',
@@ -46,8 +46,9 @@ function burst(canvas: HTMLCanvasElement | null) {
 
 export default function Quests() {
   const started = useStore(st => st.started);
+  const assistant = useStore(st => st.modal === 'assistant');
   const [gone, setGone] = useState(readDone);
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(false);
   const [done, setDone] = useState<boolean[]>([false, false, false, false]);
   const [nice, setNice] = useState(false);
   const canvases = useRef<(HTMLCanvasElement | null)[]>([]);
@@ -101,7 +102,7 @@ export default function Quests() {
     return () => { clearTimeout(t1); clearTimeout(t2); };
   }, [all]);
 
-  if (!started || gone) return null;
+  if (!started || gone || assistant) return null;
 
   if (!open) {
     const C = 2 * Math.PI * 14;

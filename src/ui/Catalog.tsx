@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { Search, ChevronRight, Upload, FileImage, Loader2, X } from 'lucide-react';
 import { useStore } from '../core/store';
 import type { AssetDef, Category } from '../core/types';
@@ -19,9 +19,6 @@ const GROUP_OF: Record<Category, Exclude<GroupId, 'cad'>> = {
   machine: 'machines', utility: 'machines', jig: 'jigs', bench: 'benches', storage: 'storage', cabinet: 'storage',
   generic: 'storage', robot: 'robots', safety: 'robots', transport: 'logistics',
 };
-const TINT: Record<Exclude<GroupId, 'cad'>, string> = {
-  machines: '#2563eb', jigs: '#7c3aed', benches: '#d97706', storage: '#64748b', robots: '#0891b2', logistics: '#ca8a04',
-};
 const SIDEBAR_W = '280px';
 let hinted = false;
 
@@ -35,9 +32,8 @@ function sizeText(a: { size: { w: number; d: number } }, withH?: number) {
   }
   return `${trim(w)} × ${trim(d)}${withH != null ? ` × ${trim(withH)}` : ''} m`;
 }
-const tintOf = (a: AssetDef) => TINT[GROUP_OF[a.category] ?? 'storage'];
 const sourceTag = (a: AssetDef) =>
-  a.provenance.source === 'cad' || a.model.kind === 'glb' ? 'CAD' : a.provenance.source === 'catalog' ? 'Catalog' : a.provenance.source === 'drawing' ? 'Drawing' : 'Custom';
+  a.provenance.source === 'cad' || a.model.kind === 'glb' ? 'CAD' : a.provenance.source === 'catalog' ? '' : a.provenance.source === 'drawing' ? 'Drawing' : 'Custom';
 
 interface Peek { asset: AssetDef; top: number }
 
@@ -215,15 +211,13 @@ export default function Catalog() {
                   <button className={`${s.groupHead} ${open ? s.open : ''}`} onClick={() => toggle(g.id)} aria-expanded={open}>
                     <ChevronRight size={14} className={s.chev} />
                     <span>{g.name}</span>
-                    <span className={s.count}>{g.items.length}</span>
                   </button>
                   {open && g.items.map(a => (
                     <button
                       key={a.id}
                       data-asset={a.id}
                       className={`${s.row} ${placing?.id === a.id ? s.rowOn : ''}`}
-                      style={{ '--tint': tintOf(a) } as CSSProperties}
-                      onClick={() => pick(a)}
+                                            onClick={() => pick(a)}
                       draggable
                       onDragStart={e => onDragStart(e, a)}
                       onMouseEnter={e => showPeek(a, e.currentTarget)}
@@ -235,7 +229,6 @@ export default function Catalog() {
                         <span className={s.name}>{a.name}</span>
                         <span className={s.meta}>
                           <span className={s.dims}>{sizeText(a)}</span>
-                          {g.id === 'cad' && <span className={s.cadTag}>CAD</span>}
                         </span>
                       </span>
                     </button>
@@ -265,12 +258,12 @@ export default function Catalog() {
       </footer>
 
       {peek && tab === 'library' && (
-        <div className={s.peek} style={{ top: peek.top, '--tint': tintOf(peek.asset) } as CSSProperties} aria-hidden="true">
+        <div className={s.peek} style={{ top: peek.top }} aria-hidden="true">
           <div className={s.peekStage}><AssetThumb asset={peek.asset} size={120} /></div>
           <div className={s.peekName}>{peek.asset.name}</div>
           <div className={s.peekMeta}>
             <span>{sizeText(peek.asset, peek.asset.size.h)}</span>
-            <span className={s.peekTag}>{sourceTag(peek.asset)}</span>
+            {sourceTag(peek.asset) && <span className={s.peekTag}>{sourceTag(peek.asset)}</span>}
           </div>
         </div>
       )}

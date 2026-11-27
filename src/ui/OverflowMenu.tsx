@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { MoreHorizontal, History, Waypoints, FileUp, Moon, Sun, Volume2, VolumeX, Keyboard } from 'lucide-react';
+import { MoreHorizontal, History, Waypoints, Moon, Sun, Volume2, VolumeX, Keyboard } from 'lucide-react';
 import { useStore } from '../core/store';
 
 const KEYS: [string, string[]][] = [
   ['Select', ['V']],
   ['Measure', ['M']],
   ['Flow', ['F']],
-  ['X-ray', ['X']],
+  ['Clearance', ['X']],
   ['Rotate 90°', ['R']],
   ['Duplicate', ['Ctrl', 'D']],
   ['Delete', ['Del']],
@@ -68,11 +68,8 @@ export default function OverflowMenu() {
           <button role="menuitem" className="menu-item" onClick={act(() => set({ panel: panel === 'proposals' ? 'none' : 'proposals' }))}>
             <History size={16} aria-hidden />Versions
           </button>
-          <button role="menuitem" className="menu-item" onClick={act(() => set({ panel: panel === 'flow' ? 'none' : 'flow' }))}>
+          <button role="menuitem" className="menu-item" onClick={act(() => set(panel === 'flow' ? { panel: 'none' } : { panel: 'flow', showFlow: true }))}>
             <Waypoints size={16} aria-hidden />Flow details
-          </button>
-          <button role="menuitem" className="menu-item" onClick={act(() => set({ modal: 'import' }))}>
-            <FileUp size={16} aria-hidden />Import drawing
           </button>
           <div className="menu-sep" role="separator" />
           <button role="menuitem" className="menu-item" onClick={act(() => set({ theme: theme === 'dark' ? 'light' : 'dark' }))}>

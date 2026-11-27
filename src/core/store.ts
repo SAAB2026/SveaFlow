@@ -1,6 +1,7 @@
 import { create } from 'zustand';
-import type { Id, Item, Project, Tool, ViewMode, Zone, Flow, Proposal, Comment, AssetDef, Underlay, Hall } from './types';
-import { sampleWorkshop } from '../data/sampleWorkshop';
+import type { Id, Item, Project, Tool, ViewMode, Zone, Flow, Proposal, Comment, AssetDef, Underlay, Hall, Site, Building } from './types';
+import { sampleSite } from '../data/sampleSite';
+import { enterBuilding, commitActive } from './site';
 
 // Every edit, manual or proposed, goes through these operations so undo, validation and views agree.
 export type Op =
@@ -14,7 +15,12 @@ export type Op =
   | { t: 'addAsset'; asset: AssetDef }
   | { t: 'setComments'; comments: Comment[] }
   | { t: 'setProposals'; proposals: Proposal[] }
-  | { t: 'rename'; name: string };
+  | { t: 'rename'; name: string }
+  | { t: 'enterBuilding'; id: Id }
+  | { t: 'setSite'; site: Site }
+  | { t: 'addBuilding'; building: Building }
+  | { t: 'updateBuilding'; id: Id; patch: Partial<Omit<Building, 'id' | 'doc'>> }
+  | { t: 'removeBuilding'; id: Id };
 
 export function applyOp(p: Project, op: Op): Project {
   switch (op.t) {
@@ -32,6 +38,16 @@ export function applyOp(p: Project, op: Op): Project {
     case 'setComments': return { ...p, comments: op.comments };
     case 'setProposals': return { ...p, proposals: op.proposals };
     case 'rename': return { ...p, name: op.name };
+    case 'enterBuilding': return enterBuilding(p, op.id);
+    case 'setSite': return { ...p, site: op.site };
+    case 'addBuilding': return { ...commitActive(p), buildings: [...commitActive(p).buildings, op.building] };
+    case 'updateBuilding': return { ...p, buildings: p.buildings.map(b => (b.id === op.id ? { ...b, ...op.patch } : b)) };
+    case 'removeBuilding': {
+      if (p.buildings.length <= 1) return p;
+      const rest = p.buildings.filter(b => b.id !== op.id);
+      const q = { ...p, buildings: rest };
+      return op.id === p.activeBuildingId ? enterBuilding({ ...q, activeBuildingId: '' }, rest[0].id) : q;
+    }
   }
 }
 
@@ -59,6 +75,7 @@ interface State {
   modal: 'none' | 'import' | 'assistant';
   intro: number;                // timestamp of last plan-to-3D lift animation start
   sidebarTab: 'library' | 'hall';
+  focus: { kind: 'zone' | 'item' | 'building' | 'hall'; id?: string; t: number } | null; // camera target request
   muted: boolean;
 
   apply: (ops: Op | Op[], label?: string) => void;
@@ -69,19 +86,19 @@ interface State {
   redo: () => void;
   load: (p: Project) => void;
   select: (ids: Id[], additive?: boolean) => void;
-  set: (patch: Partial<Pick<State, 'hover' | 'view' | 'tool' | 'xray' | 'showFlow' | 'animateFlow' | 'snap' | 'theme' | 'ghost' | 'started' | 'toast' | 'placing' | 'panel' | 'modal' | 'intro' | 'sidebarTab' | 'muted'>>) => void;
+  set: (patch: Partial<Pick<State, 'hover' | 'view' | 'tool' | 'xray' | 'showFlow' | 'animateFlow' | 'snap' | 'theme' | 'ghost' | 'started' | 'toast' | 'placing' | 'panel' | 'modal' | 'intro' | 'sidebarTab' | 'muted' | 'focus'>>) => void;
 }
 
 const run = (p: Project, ops: Op | Op[]) => (Array.isArray(ops) ? ops : [ops]).reduce(applyOp, p);
 
 export const useStore = create<State>((set, get) => ({
-  project: sampleWorkshop(),
+  project: sampleSite(),
   past: [], future: [], gestureBase: null,
   selection: [], hover: null,
-  view: 'orbit', tool: 'select',
+  view: 'site', tool: 'select',
   xray: false, showFlow: false, animateFlow: false, snap: true,
   theme: 'light', ghost: null, started: false, toast: null,
-  placing: null, panel: 'none', modal: 'none', intro: 0, sidebarTab: 'library', muted: false,
+  placing: null, panel: 'none', modal: 'none', intro: 0, sidebarTab: 'library', muted: false, focus: null,
 
   apply: (ops) => {
     const s = get();

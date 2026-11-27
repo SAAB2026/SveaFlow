@@ -1,6 +1,6 @@
 .card {
   position: absolute; right: 16px; bottom: 16px; width: 240px; z-index: 20;
-  background: var(--panel); border: 1px solid rgba(15,23,42,.08); border-radius: 14px;
+  background: var(--panel); border: 1px solid rgba(15,23,42,.08); border-radius: 12px;
   box-shadow: 0 6px 24px rgba(15,23,42,.08); padding: 10px 12px 12px;
   animation: rise .25s ease-out;
 }

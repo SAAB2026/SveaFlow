@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { asSiteProject } from './site';
 import type { Item, Project } from './types';
 import { entersZone, firstIssue, moveIssues, nextLabel, placementIssues, snapBox, snapMove, prefixOf } from './snap';
 import { rect } from './geometry';
@@ -8,7 +9,7 @@ const item = (id: string, x: number, y: number, w: number, d: number, extra: Par
   size: { w, d, h: 1 }, props: {}, provenance: { source: 'user' }, ...extra,
 });
 
-const project = (items: Item[]): Project => ({
+const project = (items: Item[]): Project => asSiteProject({
   schema: 'sveaflow/1', id: 'p', name: 'p',
   hall: { width: 20, depth: 10, height: 5, walls: [], openings: [] },
   zones: [], items, flows: [], library: [], comments: [], proposals: [],
