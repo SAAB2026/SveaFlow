@@ -48,7 +48,7 @@ function orbitDefault(hall: Hall, size: Size): Pose {
   const projW = hall.width * Math.abs(Math.cos(theta)) + hall.depth * Math.abs(Math.sin(theta));
   const projD = hall.width * Math.abs(Math.sin(theta)) + hall.depth * Math.abs(Math.cos(theta));
   const projH = projD * Math.cos(phi) + hall.height * Math.sin(phi);
-  const r = Math.max((projW * 1.08) / (2 * th), (projH * 1.2) / (2 * tv), 6);
+  const r = Math.max((projW * 1.4) / (2 * th), (projH * 1.45) / (2 * tv), 6);
   return { target: new THREE.Vector3(hall.width / 2, 0, hall.depth / 2), r, phi, theta, fov: ORBIT_FOV };
 }
 

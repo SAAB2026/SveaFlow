@@ -179,7 +179,7 @@ export default function ImportPlan() {
   };
 
   const hint = tool === 'measure'
-    ? pts.length === 0 ? 'Click one end of a distance you know, such as a dimension line.' : pts.length === 1 ? 'Now click the other end.' : null
+    ? pts.length === 0 ? 'Click one end of a known distance.' : pts.length === 1 ? 'Click the other end.' : null
     : tool === 'hall' ? 'Drag across the inside of the hall walls.' : null;
   const fs = Math.max(W, H) / 75;
 
@@ -214,7 +214,7 @@ export default function ImportPlan() {
                 <>
                   <Upload size={28} strokeWidth={1.6} />
                   <p className={s.dropTitle}>Drop a floor plan here</p>
-                  <p className={s.muted}>PDF, PNG or JPG. Vector PDFs are measured automatically.</p>
+                  <p className={s.muted}>PDF, PNG or JPG</p>
                   <div className={s.row}>
                     <button className={s.primary} onClick={() => fileRef.current?.click()}>Choose file</button>
                     <button className={s.ghost} onClick={() => void take(loadSample())}><FileText size={15} />Use sample drawing</button>
@@ -236,7 +236,7 @@ export default function ImportPlan() {
                 <button aria-pressed={tool === 'hall'} disabled={!mpu} onClick={() => setTool(tool === 'hall' ? 'none' : 'hall')}><SquareDashed size={15} />Draw hall</button>
               </div>
               <div className={s.readout} aria-live="polite">
-                <span>{mpu ? `${(1 / mpu).toFixed(1)} ${unit}/m` : 'No scale'}</span>
+                {mpu && <span>{(1 / mpu).toFixed(1)} {unit}/m</span>}
                 {ready && <><span className={s.dot} /><span>{hallW.toFixed(2)} × {hallD.toFixed(2)} m</span><span className={s.dot} /><span>{(hallW * hallD).toFixed(0)} m²</span></>}
               </div>
             </div>
@@ -254,15 +254,7 @@ export default function ImportPlan() {
                   {det && mpu && det.items.map((it, i) => (
                     <rect key={`i${i}`} x={it.box.x0} y={it.box.y0} width={it.box.x1 - it.box.x0} height={it.box.y1 - it.box.y0} className={s.item}><title>{`${it.label} · ${it.name}`}</title></rect>
                   ))}
-                  {hall && !drag && (
-                    <g>
-                      <rect x={hall.x0} y={hall.y0} width={hall.x1 - hall.x0} height={hall.y1 - hall.y0} className={s.hall} />
-                      {mpu && <>
-                        <text x={(hall.x0 + hall.x1) / 2} y={hall.y0 - fs * 0.5} fontSize={fs} className={s.dim} textAnchor="middle">{hallW.toFixed(2)} m</text>
-                        <text x={hall.x0 - fs * 0.5} y={(hall.y0 + hall.y1) / 2} fontSize={fs} className={s.dim} textAnchor="middle" transform={`rotate(-90 ${hall.x0 - fs * 0.5} ${(hall.y0 + hall.y1) / 2})`}>{hallD.toFixed(2)} m</text>
-                      </>}
-                    </g>
-                  )}
+                  {hall && !drag && <rect x={hall.x0} y={hall.y0} width={hall.x1 - hall.x0} height={hall.y1 - hall.y0} className={s.hall} />}
                   {drag && (() => { const b = norm(drag.a, drag.b); return <rect x={b.x0} y={b.y0} width={b.x1 - b.x0} height={b.y1 - b.y0} className={s.hall} />; })()}
                   {pts.length === 2 && <line x1={pts[0].x} y1={pts[0].y} x2={pts[1].x} y2={pts[1].y} className={s.measure} />}
                   {pts.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r={fs * 0.35} className={s.pt} />)}
@@ -278,21 +270,19 @@ export default function ImportPlan() {
                     <input id="ip-dist" autoFocus inputMode="decimal" value={dist} onChange={e => setDist(e.target.value)} placeholder="e.g. 22" />
                     <em>m</em>
                   </span>
-                  <button className={s.primary} type="submit" disabled={!(parseFloat(dist.replace(',', '.')) > 0)}>Set scale</button>
+                  <button className={s.primary} type="submit" disabled={!(parseFloat(dist.replace(',', '.')) > 0)}>Apply</button>
                 </form>
               ) : hint ? (
                 <p>{hint}</p>
-              ) : det && det.hall && mpu ? (
+              ) : det && det.hall && mpu && mpu === det.metresPerUnit && hall === det.hall ? (
                 <>
                   <p className={s.found}>
                     <strong>Hall {hallW.toFixed(2)} × {hallD.toFixed(2)} m</strong> · {det.items.length} objects · {det.zones.length} zones
                   </p>
                   <p className={s.muted}><span className={s.conf} data-level={det.confidence}>{det.confidence === 'high' ? 'High confidence' : det.confidence === 'medium' ? 'Check scale' : 'Low confidence'}</span>{det.scaleNote}</p>
                 </>
-              ) : ready ? (
-                <p>Scale and hall set. Use the tools above to adjust.</p>
-              ) : (
-                <p>{det?.scaleNote ?? 'Set the scale, then draw the hall outline.'}</p>
+              ) : ready ? null : (
+                <p>{mpu ? 'Draw the hall outline.' : det?.scaleNote ?? 'Set the scale, then draw the hall outline.'}</p>
               )}
             </div>
           </div>
@@ -301,7 +291,6 @@ export default function ImportPlan() {
         {step === 2 && drawing && mpu && hall && (
           <div className={s.body}>
             <div className={s.summary}>
-              <img src={drawing.url} alt="" className={s.thumb} />
               <dl className={s.facts}>
                 <div><dt>Hall</dt><dd>{hallW.toFixed(2)} × {hallD.toFixed(2)} m · {(hallW * hallD).toFixed(0)} m²</dd></div>
                 <div><dt>Scale</dt><dd>{(1 / mpu).toFixed(1)} {unit}/m</dd></div>
@@ -312,15 +301,15 @@ export default function ImportPlan() {
               </dl>
             </div>
             <fieldset className={s.choice}>
-              <legend>Equipment</legend>
+              <legend className={s.srOnly}>Equipment</legend>
               {nDet > 0 && (
                 <label><input type="radio" name="ip-eq" checked={equip === 'detected'} onChange={() => setEquip('detected')} />
-                  <span><strong>Import detected equipment</strong><small>{nDet} objects and {det?.zones.length ?? 0} zones from the drawing</small></span></label>
+                  <span><strong>Import detected equipment</strong><small>{nDet} objects · {det?.zones.length ?? 0} zones</small></span></label>
               )}
               <label><input type="radio" name="ip-eq" checked={equip === 'keep'} onChange={() => setEquip('keep')} />
                 <span><strong>Keep current equipment</strong><small>Only the hall and drawing change</small></span></label>
               <label><input type="radio" name="ip-eq" checked={equip === 'empty'} onChange={() => setEquip('empty')} />
-                <span><strong>Empty hall</strong><small>Start from the outline only</small></span></label>
+                <span><strong>Empty hall</strong></span></label>
             </fieldset>
           </div>
         )}

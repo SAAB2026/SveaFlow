@@ -234,8 +234,8 @@ export function detect(rects: DRect[], texts: DText[], page: { width: number; he
     confidence = agree ? 'high' : 'medium';
     const quote = (s: string) => `“${s.replace(/\s*\(.*\)/, '')}”`;
     scaleNote = agree && other
-      ? `Scale read from ${quote(best.text)} and ${quote(other.text)}; both sides agree.`
-      : `Scale read from ${quote(best.text)}. Check it against a known distance.`;
+      ? `Scale from ${quote(best.text)} and ${quote(other.text)}`
+      : `Scale from ${quote(best.text)}`;
   }
 
   // Equipment: filled shapes inside the hall that carry a label in or right next to them.
