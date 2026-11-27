@@ -98,6 +98,7 @@ describe('propose', () => {
   it('reports the corridor', () => {
     const p = sample();
     const r = propose({ kind: 'checkCorridor' }, p);
-    expect(r.proposals[0].title).toMatch(/Main corridor: 1\.90 m clear/);
+    expect(r.proposals[0].title).toBe('Main corridor');
+    expect(r.proposals[0].facts[0]).toMatch(/Narrowest point 1\.90 m/);
   });
 });

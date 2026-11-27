@@ -64,6 +64,11 @@ export default function StartScreen() {
       onTransitionEnd={e => { if (started && e.target === e.currentTarget) setGone(true); }}
     >
       <div className={s.card}>
+        <svg className={s.logo} width="36" height="36" viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="2" y="2" width="20" height="20" rx="6" fill="var(--accent)" />
+          <path d="M7 15.5 12 7l5 8.5" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+          <circle cx="12" cy="16" r="1.6" fill="#fff" />
+        </svg>
         <h1 id="ss-title" className={s.title}>Plan your factory.</h1>
         <p className={s.sub}>Open a drawing, place real equipment and see space and material flow instantly.</p>
 

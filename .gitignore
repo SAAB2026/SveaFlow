@@ -27,3 +27,4 @@ TEAM.md
 test-results/
 playwright-report/
 tests/e2e/__shots__/
+DESIGN.md

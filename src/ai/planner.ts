@@ -268,7 +268,6 @@ function nearestNeighbour(ctx: Ctx, fp: Vec2[], exclude: Set<Id>): { gap: number
 function commonChecks(ctx: Ctx, ev: Eval, corridor: ReturnType<typeof corridorCheck>, exclude: Set<Id>): Check[] {
   const out: Check[] = [];
   if (corridor.min !== null) out.push({ status: 'pass', text: `Corridor stays ${m(corridor.min)}${corridor.required ? ` (needs ${m(corridor.required)})` : ''}` });
-  out.push({ status: 'pass', text: 'Clear of walls, doors and equipment' });
   out.push(ev.hits.length
     ? { status: 'warn', text: `Access zone overlaps ${ev.hits.slice(0, 3).join(', ')}` }
     : { status: 'pass', text: 'Access zone clear' });
@@ -339,7 +338,7 @@ function accessText(c: Clearance): string {
 function largestFree(ctx: Ctx, inRegion: (pt: Vec2) => boolean): { w: number; h: number } {
   const nx = Math.floor(ctx.W / STEP), ny = Math.floor(ctx.D / STEP);
   const blockers = [...ctx.obs.map(o => ({ poly: o.fp, bb: o.bb })), ...ctx.walls, ...ctx.hard, ...ctx.openings];
-  const heights = new Array(nx).fill(0);
+  const heights: number[] = Array.from({ length: nx }, () => 0);
   let best = { w: 0, h: 0, a: 0 };
   for (let j = 0; j < ny; j++) {
     for (let i = 0; i < nx; i++) {
@@ -511,7 +510,7 @@ function proposeMove(p: Project, item: Item, targetRef: TargetRef | undefined, t
   return {
     proposals: picked.map(({ c, ops, after, corridor }) => {
       const checks = commonChecks(ctx, c.ev, corridor, exclude);
-      checks.splice(2, 0, { status: 'info', text: `Moves ${m(dist(c.item.position, item.position))}${c.item.rotation !== norm360(item.rotation) ? `, turned to ${c.item.rotation}°` : ''}` });
+      checks.splice(2, 0, { status: 'info', text: `Moves ${m(dist(c.item.position, item.position))}` });
       if (target) checks.splice(2, 0, { status: 'info', text: `${m(c.gap)} from ${target.name}` });
       if (routedBefore) {
         const r = routedPerDay(after, flowIds);
@@ -541,7 +540,7 @@ function proposeRotate(p: Project, item: Item, angle: number): PlanResult {
     const corridor = corridorCheck(ctx, run(p, ops));
     if (corridor.ok) return { proposals: [proposal(`Rotate ${tag(item)} to ${rot}°`, ops, [cand], 3 * ev.penalty, commonChecks(ctx, ev, corridor, exclude), [item.id])] };
   }
-  out.push(proposal(`Rotate ${tag(item)} in place`, ops, [cand], 99, [{ status: 'fail', text: ev.fail ?? 'Narrows the corridor below its required width' }], [item.id]));
+  out.push(proposal(`Rotate ${tag(item)} in place`, ops, [cand], 99, [{ status: 'fail', text: ev.fail ?? 'Corridor too narrow' }], [item.id]));
   // Nudge: the same rotation with the smallest shift that passes every hard constraint.
   const cands = search(ctx, {
     base: item, exclude, rotations: [rot],
@@ -599,11 +598,10 @@ function proposeAlign(p: Project, ids: Id[]): PlanResult {
     });
     const ops: Op[] = [{ t: 'updateItems', patches: changed.map(n => ({ id: n.id, patch: { position: n.position } })) }];
     const corridor = corridorCheck(ctx, run(p, ops));
-    if (!corridor.ok) checks.push({ status: 'fail', text: 'Narrows the corridor below its required width' });
+    if (!corridor.ok) checks.push({ status: 'fail', text: 'Corridor too narrow' });
     if (!checks.length) {
       if (corridor.min !== null) checks.push({ status: 'pass', text: `Corridor stays ${m(corridor.min)}` });
-      checks.push({ status: 'pass', text: 'Clear of walls, doors and equipment' });
-      checks.push(hits.length ? { status: 'warn', text: `Access zone overlaps ${[...new Set(hits)].slice(0, 3).join(', ')}` } : { status: 'pass', text: 'Access zones clear' });
+      checks.push(hits.length ? { status: 'warn', text: `Access zone overlaps ${[...new Set(hits)].slice(0, 3).join(', ')}` } : { status: 'pass', text: 'Access zone clear' });
     }
     const shift = Math.max(...next.map((n, k) => dist(n.position, items[k].position)));
     checks.push({ status: 'info', text: `Largest shift ${m(shift)}` });
@@ -647,12 +645,12 @@ function proposeCorridor(p: Project, zoneId?: Id): PlanResult {
     const blockers: Item[] = [];
     const access: string[] = [];
     for (const o of ctx.obs) {
-      if (touch(o.bb, zb) && area(z.polygon, o.fp) > 1e-3) { blockers.push(o.item); checks.push({ status: 'fail', text: `${tag(o.item)} stands in it (${area(z.polygon, o.fp).toFixed(2)} m²)` }); }
+      if (touch(o.bb, zb) && area(z.polygon, o.fp) > 1e-3) { blockers.push(o.item); checks.push({ status: 'fail', text: `${tag(o.item)} blocks ${area(z.polygon, o.fp).toFixed(2)} m²` }); }
       else if (touch(o.clb, zb) && area(z.polygon, o.cl) > 1e-3) access.push(tag(o.item));
     }
-    if (!blockers.length) checks.push({ status: 'pass', text: 'Nothing stands in it' });
+    if (!blockers.length) checks.push({ status: 'pass', text: 'Unobstructed' });
     if (access.length) checks.push({ status: 'info', text: `Access zones of ${access.slice(0, 5).join(', ')}${access.length > 5 ? ` and ${access.length - 5} more` : ''} reach into it` });
-    out.push({ ...proposal(`${z.name}: ${m(w.min)} clear`, [], [], 0, checks, blockers.map(b => b.id)), score: w.ok ? 100 : 0 });
+    out.push({ ...proposal(z.name, [], [], 0, checks, blockers.map(b => b.id)), score: w.ok ? 100 : 0 });
     const region: Region = { name: z.name, poly: z.polygon, bb: zb };
     for (const b of blockers.slice(0, 3)) {
       const r = proposeMove(p, b, undefined, () => `Move ${tag(b)} out of ${z.name}`, region);
@@ -744,7 +742,7 @@ function proposeFlow(p: Project, flowId?: Id): PlanResult {
   verified.sort((a, b) => a.real - b.real);
   const top = verified.slice(0, 3);
   if (!top.length) {
-    return { proposals: [], infeasible: { reason: 'No station swap or single move shortens the routed flow without breaking a constraint.', suggestions: ['What blocks the corridor?'] } };
+    return { proposals: [], infeasible: { reason: 'No swap or move shortens the flow within constraints.', suggestions: ['What blocks the corridor?'] } };
   }
   return {
     proposals: top.map(({ mv, ops, real, corridor }) => {
@@ -757,7 +755,6 @@ function proposeFlow(p: Project, flowId?: Id): PlanResult {
         hits = hits.concat(evaluate(ctx, it, moved, others).hits);
       }
       if (corridor.min !== null) checks.push({ status: 'pass', text: `Corridor stays ${m(corridor.min)}` });
-      checks.push({ status: 'pass', text: 'Clear of walls, doors and equipment' });
       checks.push(hits.length ? { status: 'warn', text: `Access zone overlaps ${[...new Set(hits)].slice(0, 3).join(', ')}` } : { status: 'pass', text: 'Access zone clear' });
       const pctCost = Math.max(0, 25 - pct);
       return proposal(mv.title, ops, mv.items, pctCost / 2 + hits.length, checks, mv.items.map(i => i.id));

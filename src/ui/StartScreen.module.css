@@ -2,14 +2,15 @@
   position: absolute; inset: 0; z-index: 50;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   padding: 24px 16px;
-  background: radial-gradient(ellipse at 50% 40%, rgba(255,255,255,.88), rgba(245,246,248,.74) 60%, rgba(235,239,246,.62));
-  backdrop-filter: blur(14px) saturate(1.1);
-  -webkit-backdrop-filter: blur(14px) saturate(1.1);
+  background: radial-gradient(ellipse at 50% 40%, rgba(255,255,255,.92), rgba(250,251,253,.82) 60%, rgba(244,246,250,.74));
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   opacity: 1; transition: opacity .5s ease, backdrop-filter .5s ease;
   overflow-y: auto;
 }
 .out { opacity: 0; pointer-events: none; }
 .card { display: flex; flex-direction: column; align-items: center; text-align: center; max-width: 620px; width: 100%; gap: 0; }
+.logo { margin-bottom: 18px; filter: drop-shadow(0 6px 14px rgba(11,95,255,.25)); }
 .title { margin: 0; font-size: clamp(32px, 6vw, 56px); line-height: 1.05; letter-spacing: -0.03em; font-weight: 700; color: var(--ink); text-wrap: balance; }
 .sub { margin: 18px 0 32px; font-size: clamp(14px, 2vw, 17px); line-height: 1.5; color: var(--muted); max-width: 480px; text-wrap: balance; }
 .primary {

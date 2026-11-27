@@ -1,97 +1,71 @@
-import type { CSSProperties } from 'react';
-import { AlertTriangle, Pause, Play, X } from 'lucide-react';
+import { useState } from 'react';
+import { ChevronDown, Pause, Play, X } from 'lucide-react';
 import { useStore } from '../core/store';
 import { routeFlowsMemo } from '../analysis/route';
+import s from './FlowPanel.module.css';
 
 const fmt = (m: number) => (m >= 100 ? m.toFixed(0) : m.toFixed(1));
 
-const S: Record<string, CSSProperties> = {
-  panel: {
-    position: 'absolute', top: 70, right: 12, width: 300, bottom: 54,
-    display: 'flex', flexDirection: 'column', background: 'var(--panel)', border: '1px solid var(--line)',
-    borderRadius: 14, boxShadow: '0 8px 30px rgba(15,23,42,.12)', backdropFilter: 'blur(14px)',
-    WebkitBackdropFilter: 'blur(14px)', fontSize: 13, color: 'var(--ink)', overflow: 'hidden', zIndex: 20,
-  },
-  head: { display: 'flex', alignItems: 'center', gap: 6, padding: '10px 10px 10px 14px', borderBottom: '1px solid var(--line)' },
-  title: { fontWeight: 600, flex: 1 },
-  btn: {
-    display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 4, height: 28, minWidth: 28,
-    padding: '0 8px', border: '1px solid var(--line)', borderRadius: 8, background: 'transparent',
-    color: 'inherit', font: 'inherit', cursor: 'pointer',
-  },
-  body: { overflowY: 'auto', padding: '4px 0' },
-  flow: { padding: '10px 14px', borderBottom: '1px solid var(--line)' },
-  name: { display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600 },
-  dot: { width: 10, height: 10, borderRadius: 999, flex: 'none' },
-  stats: { display: 'flex', gap: 14, margin: '6px 0 8px', color: 'var(--muted)' },
-  num: { color: 'var(--ink)', fontWeight: 600, fontVariantNumeric: 'tabular-nums' },
-  warn: { display: 'flex', alignItems: 'center', gap: 4, color: 'var(--warn, #e11d48)', fontWeight: 600 },
-  steps: { listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 3 },
-  step: { display: 'grid', gridTemplateColumns: '18px 38px 1fr auto', alignItems: 'center', gap: 6 },
-  idx: { color: 'var(--muted)', fontVariantNumeric: 'tabular-nums', textAlign: 'right' },
-  label: { fontWeight: 600 },
-  leg: { color: 'var(--muted)', fontVariantNumeric: 'tabular-nums' },
-};
-
 export default function FlowPanel() {
-  const panel = useStore(s => s.panel);
-  const project = useStore(s => s.project);
-  const animate = useStore(s => s.animateFlow);
-  const set = useStore(s => s.set);
+  const panel = useStore(st => st.panel);
+  const project = useStore(st => st.project);
+  const animate = useStore(st => st.animateFlow);
+  const set = useStore(st => st.set);
+  const [openId, setOpenId] = useState<string | null>(null);
   if (panel !== 'flow') return null;
 
   const routes = routeFlowsMemo(project);
   const items = new Map(project.items.map(i => [i.id, i]));
 
   return (
-    <aside style={S.panel} aria-label="Material flow">
-      <div style={S.head}>
-        <span style={S.title}>Flows</span>
-        <button
-          type="button" style={S.btn} aria-pressed={animate}
-          onClick={() => set({ animateFlow: !animate, showFlow: true })}
-          title={animate ? 'Pause parts' : 'Play parts'} aria-label={animate ? 'Pause' : 'Play'}
-        >
-          {animate ? <Pause size={14} /> : <Play size={14} />}
-        </button>
-        <button type="button" style={S.btn} onClick={() => set({ panel: 'none' })} aria-label="Close" title="Close">
-          <X size={14} />
-        </button>
+    <aside className={s.drawer} aria-label="Flows">
+      <div className={s.head}>
+        <span>Flows</span>
+        <button type="button" className={s.iconBtn} onClick={() => set({ panel: 'none' })} aria-label="Close"><X size={16} /></button>
       </div>
-      <div style={S.body}>
+      <div className={s.body}>
+        {project.flows.length === 0 && <div className={s.empty}>No flows yet</div>}
         {project.flows.map(flow => {
           const r = routes.find(x => x.flowId === flow.id);
+          const open = openId === flow.id;
           let legIdx = -1;
           return (
-            <section key={flow.id} style={S.flow}>
-              <div style={S.name}>
-                <span style={{ ...S.dot, background: flow.color }} />
-                <span>{flow.name}</span>
+            <section key={flow.id} className={s.card}>
+              <span className={s.bar} style={{ background: flow.color }} />
+              <div className={s.row}>
+                <span className={s.name}>{flow.name}</span>
+                <button type="button" className={s.round} aria-pressed={animate}
+                  onClick={() => set({ animateFlow: !animate, showFlow: true })}
+                  aria-label={animate ? 'Pause' : 'Play'} title={animate ? 'Pause' : 'Play'}>
+                  {animate ? <Pause size={12} /> : <Play size={12} />}
+                </button>
+                <button type="button" className={s.round} aria-expanded={open} aria-label="Steps" title="Steps"
+                  onClick={() => setOpenId(open ? null : flow.id)}>
+                  <ChevronDown size={14} style={{ transform: open ? 'rotate(180deg)' : undefined, transition: 'transform 150ms' }} />
+                </button>
               </div>
-              <div style={S.stats}>
-                <span>Batch <span style={S.num}>{fmt(r?.total ?? 0)} m</span></span>
-                <span>Day <span style={S.num}>{fmt(r?.perDay ?? 0)} m</span></span>
-                {r && r.blockedCount > 0 && (
-                  <span style={S.warn}><AlertTriangle size={13} />{r.blockedCount} blocked</span>
-                )}
+              <div className={s.sub}>
+                {fmt(r?.total ?? 0)} m per batch · {fmt(r?.perDay ?? 0)} m/day
+                {r && r.blockedCount > 0 && <span className={s.red}> · {r.blockedCount} blocked</span>}
               </div>
-              <ol style={S.steps}>
-                {flow.steps.map((st, i) => {
-                  const it = items.get(st.itemId);
-                  if (it) legIdx++;
-                  const leg = it && legIdx > 0 ? r?.legs[legIdx - 1] : undefined;
-                  return (
-                    <li key={i} style={S.step}>
-                      <span style={S.idx}>{i + 1}</span>
-                      <span style={S.label}>{it?.label ?? '?'}</span>
-                      <span>{st.op}</span>
-                      <span style={leg?.blocked ? S.warn : S.leg} title={leg?.blocked ? 'No free path' : undefined}>
-                        {leg ? fmt(leg.length) : ''}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ol>
+              {open && (
+                <ol className={s.steps}>
+                  {flow.steps.map((st, i) => {
+                    const it = items.get(st.itemId);
+                    if (it) legIdx++;
+                    const leg = it && legIdx > 0 ? r?.legs[legIdx - 1] : undefined;
+                    return (
+                      <li key={i} className={s.step}>
+                        <span className={s.lab}>{it?.label ?? '?'}</span>
+                        <span>{st.op}</span>
+                        <span className={leg?.blocked ? s.red : s.leg} title={leg?.blocked ? 'No free path' : undefined}>
+                          {leg ? (leg.blocked ? 'blocked' : `${fmt(leg.length)} m`) : ''}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ol>
+              )}
             </section>
           );
         })}

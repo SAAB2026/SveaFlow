@@ -58,6 +58,8 @@ interface State {
   panel: 'none' | 'proposals' | 'flow';
   modal: 'none' | 'import' | 'assistant';
   intro: number;                // timestamp of last plan-to-3D lift animation start
+  sidebarTab: 'library' | 'hall';
+  muted: boolean;
 
   apply: (ops: Op | Op[], label?: string) => void;
   /** Live edit without a history entry (drag in progress). Call endGesture when done. */
@@ -67,7 +69,7 @@ interface State {
   redo: () => void;
   load: (p: Project) => void;
   select: (ids: Id[], additive?: boolean) => void;
-  set: (patch: Partial<Pick<State, 'hover' | 'view' | 'tool' | 'xray' | 'showFlow' | 'animateFlow' | 'snap' | 'theme' | 'ghost' | 'started' | 'toast' | 'placing' | 'panel' | 'modal' | 'intro'>>) => void;
+  set: (patch: Partial<Pick<State, 'hover' | 'view' | 'tool' | 'xray' | 'showFlow' | 'animateFlow' | 'snap' | 'theme' | 'ghost' | 'started' | 'toast' | 'placing' | 'panel' | 'modal' | 'intro' | 'sidebarTab' | 'muted'>>) => void;
 }
 
 const run = (p: Project, ops: Op | Op[]) => (Array.isArray(ops) ? ops : [ops]).reduce(applyOp, p);
@@ -77,9 +79,9 @@ export const useStore = create<State>((set, get) => ({
   past: [], future: [], gestureBase: null,
   selection: [], hover: null,
   view: 'orbit', tool: 'select',
-  xray: false, showFlow: true, animateFlow: false, snap: true,
+  xray: false, showFlow: false, animateFlow: false, snap: true,
   theme: 'light', ghost: null, started: false, toast: null,
-  placing: null, panel: 'none', modal: 'none', intro: 0,
+  placing: null, panel: 'none', modal: 'none', intro: 0, sidebarTab: 'library', muted: false,
 
   apply: (ops) => {
     const s = get();

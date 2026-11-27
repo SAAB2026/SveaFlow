@@ -179,8 +179,8 @@ export default function ImportPlan() {
   };
 
   const hint = tool === 'measure'
-    ? pts.length === 0 ? 'Click one end of a known distance.' : pts.length === 1 ? 'Click the other end.' : null
-    : tool === 'hall' ? 'Drag across the inside of the hall walls.' : null;
+    ? pts.length === 0 ? 'Click one end of a known length.' : pts.length === 1 ? 'Click the other end.' : null
+    : tool === 'hall' ? 'Drag across the hall.' : null;
   const fs = Math.max(W, H) / 75;
 
   return (
@@ -191,9 +191,7 @@ export default function ImportPlan() {
           <ol className={s.steps}>
             {STEPS.map((label, i) => (
               <li key={label}>
-                <button className={s.step} data-state={i === step ? 'now' : i < step ? 'done' : 'todo'} disabled={i > step} onClick={() => setStep(i)} aria-current={i === step ? 'step' : undefined}>
-                  <span className={s.num}>{i < step ? <Check size={11} strokeWidth={3} /> : i + 1}</span>{label}
-                </button>
+                <button className={s.step} data-state={i === step ? 'now' : i < step ? 'done' : 'todo'} disabled={i > step} onClick={() => setStep(i)} aria-current={i === step ? 'step' : undefined} aria-label={`Step ${i + 1}: ${label}`} title={label} />
               </li>
             ))}
           </ol>
@@ -213,11 +211,11 @@ export default function ImportPlan() {
               ) : (
                 <>
                   <Upload size={28} strokeWidth={1.6} />
-                  <p className={s.dropTitle}>Drop a floor plan here</p>
+                  <p className={s.dropTitle}>Drop a floor plan</p>
                   <p className={s.muted}>PDF, PNG or JPG</p>
                   <div className={s.row}>
                     <button className={s.primary} onClick={() => fileRef.current?.click()}>Choose file</button>
-                    <button className={s.ghost} onClick={() => void take(loadSample())}><FileText size={15} />Use sample drawing</button>
+                    <button className={s.ghost} onClick={() => void take(loadSample())}><FileText size={15} />Try a sample</button>
                   </div>
                 </>
               )}
@@ -265,7 +263,7 @@ export default function ImportPlan() {
             <div className={s.note}>
               {tool === 'measure' && pts.length === 2 ? (
                 <form className={s.distForm} onSubmit={e => { e.preventDefault(); applyScale(); }}>
-                  <label htmlFor="ip-dist">Real distance</label>
+                  <label htmlFor="ip-dist">Length</label>
                   <span className={s.inputWrap}>
                     <input id="ip-dist" autoFocus inputMode="decimal" value={dist} onChange={e => setDist(e.target.value)} placeholder="e.g. 22" />
                     <em>m</em>
@@ -282,7 +280,7 @@ export default function ImportPlan() {
                   <p className={s.muted}><span className={s.conf} data-level={det.confidence}>{det.confidence === 'high' ? 'High confidence' : det.confidence === 'medium' ? 'Check scale' : 'Low confidence'}</span>{det.scaleNote}</p>
                 </>
               ) : ready ? null : (
-                <p>{mpu ? 'Draw the hall outline.' : det?.scaleNote ?? 'Set the scale, then draw the hall outline.'}</p>
+                <p>{mpu ? 'Draw the hall.' : det?.scaleNote ?? 'Set the scale, then draw the hall.'}</p>
               )}
             </div>
           </div>
@@ -307,7 +305,7 @@ export default function ImportPlan() {
                   <span><strong>Import detected equipment</strong><small>{nDet} objects · {det?.zones.length ?? 0} zones</small></span></label>
               )}
               <label><input type="radio" name="ip-eq" checked={equip === 'keep'} onChange={() => setEquip('keep')} />
-                <span><strong>Keep current equipment</strong><small>Only the hall and drawing change</small></span></label>
+                <span><strong>Keep current equipment</strong><small>Hall and drawing only</small></span></label>
               <label><input type="radio" name="ip-eq" checked={equip === 'empty'} onChange={() => setEquip('empty')} />
                 <span><strong>Empty hall</strong></span></label>
             </fieldset>
@@ -319,7 +317,7 @@ export default function ImportPlan() {
             <button className={s.ghost} onClick={() => setStep(step - 1)}><ArrowLeft size={15} />Back</button>
             {step === 1
               ? <button className={s.primary} disabled={!ready} onClick={() => { setTool('none'); setStep(2); }}>Continue</button>
-              : <button className={s.primary} disabled={!ready} onClick={build}>Build 3D hall</button>}
+              : <button className={s.primary} disabled={!ready} onClick={build}>Build hall</button>}
           </footer>
         )}
       </div>

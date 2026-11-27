@@ -240,7 +240,10 @@ export function shadowGeometry(w: number, d: number, round: boolean): BufferGeom
   g.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), 2));
   g.setIndex(idx);
   g.computeBoundingSphere();
-  if (shadowCache.size > 400) shadowCache.clear();
+  if (shadowCache.size > 400) {
+    shadowCache.forEach(old => old.dispose());
+    shadowCache.clear();
+  }
   shadowCache.set(key, g);
   return g;
 }
