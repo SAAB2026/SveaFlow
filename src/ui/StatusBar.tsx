@@ -21,11 +21,12 @@ export default function StatusBar() {
 
   return (
     <footer className="statusbar panel" aria-label="Layout metrics">
-      <span className="chip"><b>{Math.round(m.hallArea)}</b> m² hall</span>
-      <span className="chip"><b>{Math.round(m.hallArea ? (m.freeArea / m.hallArea) * 100 : 0)}%</b> free</span>
+      <span className="chip"><b>{Math.round(m.hallArea)}</b> m² · <b>{Math.round(m.hallArea ? (m.freeArea / m.hallArea) * 100 : 0)}%</b> free</span>
       <span className={`chip${m.corridorOk ? '' : ' warn'}`}>Corridor <b>{m.corridorMin != null && Number.isFinite(m.corridorMin) ? m.corridorMin.toFixed(2) : '–'} m</b></span>
-      <span className="divider" />
-      <button className={`chip${n ? (m.errors > 0 ? ' warn' : ' amber') : ''}`} title={n ? 'Select the items in the first conflict' : 'No conflicts'} onClick={pickConflict}><b>{n}</b> {n === 1 ? 'conflict' : 'conflicts'}</button>
+      {n > 0 && <>
+        <span className="divider" />
+        <button className={`chip ${m.errors > 0 ? 'warn' : 'amber'}`} title="Select the items in the first conflict" onClick={pickConflict}><b>{n}</b> {n === 1 ? 'conflict' : 'conflicts'}</button>
+      </>}
       <span className="divider" />
       <span className="chip">Flow <b>{flowNum}</b> {flowUnit}</span>
     </footer>

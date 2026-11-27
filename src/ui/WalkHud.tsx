@@ -29,11 +29,10 @@ export default function WalkHud() {
     <div style={{ position: 'absolute', left: 0, right: 0, bottom: 44, display: 'flex', justifyContent: 'center', pointerEvents: 'none', zIndex: 20 }}>
       <div style={{ ...glass, padding: '10px 14px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, maxWidth: 'min(640px, 92vw)', fontSize: 13, color: 'var(--ink)' }}>
         <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center' }}>
-          <span>WASD to walk · drag to look · Esc to exit</span>
+          <span>WASD · drag to look · Esc</span>
           {n && <span style={{ color: 'var(--muted)' }}>Nearest: <b style={{ color: 'var(--ink)' }}>{n.it.label} {n.it.name}</b> · {n.d.toFixed(1)} m</span>}
         </div>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'center', pointerEvents: 'auto' }}>
-          <span style={{ color: 'var(--muted)', alignSelf: 'center' }}>Operator view</span>
           {near.map(({ it }) => (
             <button key={it.id} title={it.name}
               onClick={() => window.dispatchEvent(new CustomEvent(WALK_TO_EVENT, { detail: { id: it.id } }))}

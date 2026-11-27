@@ -7,7 +7,7 @@ const fmt = (m: number) => (m >= 100 ? m.toFixed(0) : m.toFixed(1));
 
 const S: Record<string, CSSProperties> = {
   panel: {
-    position: 'absolute', top: 64, right: 12, width: 300, maxHeight: 'calc(100% - 64px - 48px)',
+    position: 'absolute', top: 70, right: 12, width: 300, bottom: 54,
     display: 'flex', flexDirection: 'column', background: 'var(--panel)', border: '1px solid var(--line)',
     borderRadius: 14, boxShadow: '0 8px 30px rgba(15,23,42,.12)', backdropFilter: 'blur(14px)',
     WebkitBackdropFilter: 'blur(14px)', fontSize: 13, color: 'var(--ink)', overflow: 'hidden', zIndex: 20,
@@ -31,7 +31,6 @@ const S: Record<string, CSSProperties> = {
   idx: { color: 'var(--muted)', fontVariantNumeric: 'tabular-nums', textAlign: 'right' },
   label: { fontWeight: 600 },
   leg: { color: 'var(--muted)', fontVariantNumeric: 'tabular-nums' },
-  empty: { padding: 14, color: 'var(--muted)' },
 };
 
 export default function FlowPanel() {
@@ -60,7 +59,6 @@ export default function FlowPanel() {
         </button>
       </div>
       <div style={S.body}>
-        {project.flows.length === 0 && <div style={S.empty}>No flows</div>}
         {project.flows.map(flow => {
           const r = routes.find(x => x.flowId === flow.id);
           let legIdx = -1;

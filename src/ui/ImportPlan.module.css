@@ -82,7 +82,6 @@
 .zone { fill: rgba(11, 95, 255, .05); stroke: rgba(11, 95, 255, .45); stroke-width: 1; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
 .item { fill: rgba(11, 95, 255, .22); stroke: var(--accent); stroke-width: 1.25; vector-effect: non-scaling-stroke; }
 .hall { fill: none; stroke: var(--accent); stroke-width: 2.5; vector-effect: non-scaling-stroke; }
-.dim { fill: var(--accent); font-weight: 700; paint-order: stroke; stroke: #fff; stroke-width: 3px; vector-effect: non-scaling-stroke; }
 .measure { stroke: var(--warn); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .pt { fill: var(--warn); stroke: #fff; stroke-width: 2; vector-effect: non-scaling-stroke; }
 

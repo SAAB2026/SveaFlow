@@ -64,8 +64,8 @@ export default function StartScreen() {
       onTransitionEnd={e => { if (started && e.target === e.currentTarget) setGone(true); }}
     >
       <div className={s.card}>
-        <h1 id="ss-title" className={s.title}>Plan the factory floor like a game.</h1>
-        <p className={s.sub}>Open a dimensioned workshop drawing, place real equipment, and see space and material flow instantly.</p>
+        <h1 id="ss-title" className={s.title}>Plan your factory.</h1>
+        <p className={s.sub}>Open a drawing, place real equipment and see space and material flow instantly.</p>
 
         <button ref={primary} className={s.primary} onClick={openSample} aria-label="Open sample workshop" autoFocus>
           Open sample workshop
@@ -93,7 +93,6 @@ export default function StartScreen() {
           <li><Workflow size={16} strokeWidth={1.6} aria-hidden="true" />See the flow</li>
         </ol>
       </div>
-      <p className={s.hint}>Press / to ask, 1 · 2 · 3 to switch views</p>
     </div>
   );
 }

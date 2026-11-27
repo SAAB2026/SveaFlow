@@ -1,4 +1,4 @@
-.drawer { position: absolute; top: 70px; right: 12px; width: 320px; bottom: 54px; display: flex; flex-direction: column; background: var(--panel); backdrop-filter: blur(16px); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 10px 30px rgba(15,23,42,.12); font-size: 13px; overflow: hidden; z-index: 20; }
+.drawer { position: absolute; top: 70px; right: 12px; width: 300px; bottom: 54px; display: flex; flex-direction: column; background: var(--panel); backdrop-filter: blur(16px); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 10px 30px rgba(15,23,42,.12); font-size: 13px; overflow: hidden; z-index: 20; }
 .head { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px 8px; font-weight: 600; font-size: 14px; }
 .iconBtn { border: 0; background: transparent; color: var(--muted); cursor: pointer; border-radius: 8px; padding: 4px; display: grid; place-items: center; }
 .iconBtn:hover { background: var(--line); color: var(--ink); }

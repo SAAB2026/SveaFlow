@@ -56,12 +56,12 @@ export default function TopBar() {
         <button className="icon-btn" title="Undo (Ctrl+Z)" aria-label="Undo" disabled={!canUndo} onClick={undo}><Undo2 size={16} /></button>
         <button className="icon-btn" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled={!canRedo} onClick={redo}><Redo2 size={16} /></button>
         <span className="divider" />
-        <button className={`icon-btn${xray ? ' active' : ''}`} title="X-ray: see through machines" aria-label="X-ray" aria-pressed={xray} onClick={() => set({ xray: !xray })}><ScanLine size={16} /></button>
-        <button className={`icon-btn${flowOn ? ' active' : ''}`} title="Material flow" aria-label="Flow" aria-pressed={flowOn} onClick={() => set(flowOn ? { panel: 'none', showFlow: false } : { panel: 'flow', showFlow: true })}><Waypoints size={16} /></button>
+        <button className={`icon-btn${xray ? ' active' : ''}`} title="X-ray: clearances and reach (X)" aria-label="X-ray: clearances and reach" aria-pressed={xray} onClick={() => set({ xray: !xray })}><ScanLine size={16} /></button>
+        <button className={`icon-btn${flowOn ? ' active' : ''}`} title="Material flow (F)" aria-label="Material flow" aria-pressed={flowOn} onClick={() => set(flowOn ? { panel: 'none', showFlow: false } : { panel: 'flow', showFlow: true })}><Waypoints size={16} /></button>
         <button className={`btn${panel === 'proposals' ? ' active' : ''}`} title="Versions and proposals" aria-pressed={panel === 'proposals'} onClick={() => set({ panel: panel === 'proposals' ? 'none' : 'proposals' })}><History size={16} /><span className="label">Versions</span></button>
-        <button className="btn" title="Import a plan or CAD file" onClick={() => set({ modal: 'import' })}><Upload size={16} /><span className="label">Import</span></button>
+        <button className="icon-btn" title="Import a plan or CAD file" aria-label="Import" onClick={() => set({ modal: 'import' })}><Upload size={16} /></button>
         <ExportMenu />
-        <button className="btn primary" title="Ask the assistant (/)" onClick={() => set({ modal: 'assistant' })}><Sparkles size={16} /><span className="label">Ask</span><span className="kbd label" style={{ background: 'rgba(255,255,255,.2)', borderColor: 'transparent', color: '#fff' }}>/</span></button>
+        <button className="btn primary" title="Ask the assistant (/)" onClick={() => set({ modal: 'assistant' })}><Sparkles size={16} /><span className="label">Ask</span></button>
         <button className="icon-btn" title={theme === 'dark' ? 'Light theme' : 'Dark theme'} aria-label="Toggle theme" onClick={() => set({ theme: theme === 'dark' ? 'light' : 'dark' })}>{theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}</button>
       </div>
     </header>

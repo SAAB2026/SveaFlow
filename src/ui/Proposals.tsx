@@ -117,7 +117,6 @@ export default function Proposals() {
         <button type="submit" className={`${s.btn} ${s.primary}`}><Save size={14} /> Save</button>
       </form>
       <div className={s.list}>
-        {list.length === 0 && <div className={s.empty}>Save the current layout to compare it with later changes.</div>}
         {list.map(pr => {
           const m = mets.get(pr.id);
           const active = cmp === pr.id;
@@ -164,7 +163,6 @@ export default function Proposals() {
                     {d.added.map(i => <li key={`a${i.id}`}><span className={s.tag}>Added</span>{i.label} {i.name}</li>)}
                     {d.removed.map(i => <li key={`r${i.id}`}><span className={s.tag}>Removed</span>{i.label} {i.name}</li>)}
                     {d.resized.map(x => <li key={`z${x.id}`}><span className={s.tag}>Resized</span>{x.label}</li>)}
-                    {none && <li className={s.same}>Same equipment layout</li>}
                   </ul>
                 </div>
               )}

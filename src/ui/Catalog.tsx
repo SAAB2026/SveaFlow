@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, PanelLeftClose, PanelLeftOpen, Upload, Loader2 } from 'lucide-react';
 import { useStore } from '../core/store';
 import type { AssetDef, Category } from '../core/types';
@@ -27,7 +27,8 @@ export default function Catalog() {
   const placing = useStore(st => st.placing);
   const set = useStore(st => st.set);
   const apply = useStore(st => st.apply);
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(() => typeof window === 'undefined' || window.innerWidth > 1366);
+  useEffect(() => { document.documentElement.style.setProperty('--catalog-w', open ? '260px' : '44px'); }, [open]);
   const [q, setQ] = useState('');
   const [chip, setChip] = useState<Chip>('all');
   const [busy, setBusy] = useState(false);
@@ -84,7 +85,7 @@ export default function Catalog() {
   return (
     <aside className={s.panel} aria-label="Catalog">
       <div className={s.head}>
-        <span className={s.title}>Catalog</span>
+        <span className={s.title} />
         <button className={s.iconBtn} onClick={() => setOpen(false)} title="Collapse" aria-label="Collapse catalog"><PanelLeftClose size={18} /></button>
       </div>
       <label className={s.search}>
@@ -115,7 +116,7 @@ export default function Catalog() {
       </div>
       {err && <div className={s.error} role="alert">{err}</div>}
       <button className={s.import} disabled={busy} onClick={() => file.current?.click()}>
-        {busy ? <><Loader2 size={15} className={s.spin} /> Importing…</> : <><Upload size={15} /> Import CAD model</>}
+        {busy ? <><Loader2 size={15} className={s.spin} /> Importing…</> : <><Upload size={15} /> Import CAD</>}
       </button>
       <input ref={file} type="file" accept=".step,.stp,.glb,.gltf,.stl,.obj" hidden onChange={e => onFile(e.target.files?.[0])} />
     </aside>

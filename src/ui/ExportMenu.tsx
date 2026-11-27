@@ -41,13 +41,13 @@ export default function ExportMenu() {
   };
 
   const items: { label: string; cap: string; ok?: boolean; fn: () => void | Promise<void> }[] = [
-    { label: 'Plan PDF (A3)', cap: 'Presentation only', fn: () => exportPlanPdf(project()) },
-    { label: 'Plan image (PNG)', cap: 'Presentation only', fn: () => exportPlanPng(project()) },
-    { label: 'Plan drawing (SVG)', cap: 'Presentation only', fn: () => downloadText(planSvg(project()), `${slug(project().name)}-plan.svg`, 'image/svg+xml') },
-    { label: '3D model (GLB)', cap: 'Presentation only', fn: exportGlb },
-    { label: 'Equipment schedule (CSV)', cap: 'Presentation only', fn: () => downloadText(scheduleCsv(project()), `${slug(project().name)}-schedule.csv`, 'text/csv') },
-    { label: 'Project file (.json)', cap: 'Re-opens fully', ok: true, fn: () => downloadText(JSON.stringify(project()), `${slug(project().name)}.json`, 'application/json') },
-    { label: 'Copy share link', cap: 'Re-opens fully', ok: true, fn: share },
+    { label: 'Plan PDF', cap: '', fn: () => exportPlanPdf(project()) },
+    { label: 'Plan PNG', cap: '', fn: () => exportPlanPng(project()) },
+    { label: 'Plan SVG', cap: '', fn: () => downloadText(planSvg(project()), `${slug(project().name)}-plan.svg`, 'image/svg+xml') },
+    { label: '3D model (GLB)', cap: '', fn: exportGlb },
+    { label: 'Schedule (CSV)', cap: '', fn: () => downloadText(scheduleCsv(project()), `${slug(project().name)}-schedule.csv`, 'text/csv') },
+    { label: 'Project file', cap: 'Re-opens fully', ok: true, fn: () => downloadText(JSON.stringify(project()), `${slug(project().name)}.json`, 'application/json') },
+    { label: 'Copy share link', cap: '', ok: true, fn: share },
   ];
 
   return (
@@ -60,7 +60,7 @@ export default function ExportMenu() {
           {items.map(it => (
             <button key={it.label} role="menuitem" className={s.item} onClick={run(it.fn)}>
               <span>{it.label}</span>
-              <span className={`${s.cap} ${it.ok ? s.ok : ''}`}>{it.cap}</span>
+              {it.cap && <span className={`${s.cap} ${it.ok ? s.ok : ''}`}>{it.cap}</span>}
             </button>
           ))}
         </div>

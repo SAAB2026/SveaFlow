@@ -35,7 +35,7 @@ export interface PlanResult {
 // ---------------------------------------------------------------- constants
 
 const STEP = 0.25;          // grid search resolution, m
-const NEAR = 6;             // "near" means within this gap of the target, m
+const NEAR = 8;             // "near" means within this gap of the target, m
 const DIVERSE = 1.5;        // proposals at least this far apart, m
 const OVERHEAD = 2.1;       // items mounted this high leave the floor free
 const OPENING_DEPTH: Record<string, number> = { door: 1.0, emergency: 1.5, gate: 2.0 };
@@ -83,13 +83,8 @@ interface Ctx {
   corridorBefore: Map<Id, number>;
 }
 
-/** Access zone used by the planner: the larger of the checker's rule and the catalog's figure per side. */
-function plannerClearance(item: Item, p: Project): Clearance {
-  const a = defaultClearance(item, p.library);
-  const b = getAsset(item.assetId, p.library)?.clearance;
-  if (!b) return a;
-  return { front: Math.max(a.front, b.front), back: Math.max(a.back, b.back), left: Math.max(a.left, b.left), right: Math.max(a.right, b.right) };
-}
+/** Access zone per side, from the same rules the conflict checker uses, so planner and views agree. */
+const plannerClearance = (item: Item, p: Project): Clearance => defaultClearance(item, p.library);
 
 function zoneOf(item: Pick<Item, 'position' | 'rotation' | 'size'>, c: Clearance): Vec2[] {
   const hw = item.size.w / 2, hd = item.size.d / 2;
@@ -391,13 +386,15 @@ function placementSearch(ctx: Ctx, spec: PlaceSpec, base: Item, first = false): 
     accept: spec.within && t ? (_c, ev) => area(ev.fp, t.poly) >= polygonArea(ev.fp) - 1e-3 : undefined,
     cost: (c, ev) => {
       const rotPen = c.rotation === 0 ? 0 : 0.15;
+      const z = zoneAt(ctx.p, c.position);
+      // Separate rooms (office, plant room) are a poor home for production equipment unless asked for.
+      const roomPen = z?.kind === 'room' && z.id !== t?.zone?.id ? 2 : 0;
       if (t) {
         const gap = polyGap(ev.fp, t.poly);
         if (!spec.within && gap > NEAR) return null;
-        return { cost: gap + 3 * ev.penalty + rotPen + 0.05 * dist(c.position, t.centre), gap };
+        return { cost: gap + 3 * ev.penalty + rotPen + roomPen + 0.05 * dist(c.position, t.centre), gap };
       }
-      const z = zoneAt(ctx.p, c.position);
-      return { cost: 3 * ev.penalty + (z?.kind === 'work' ? 0 : 1.5) + rotPen + 0.02 * dist(c.position, { x: ctx.W / 2, y: ctx.D / 2 }), gap: 0 };
+      return { cost: 3 * ev.penalty + (z?.kind === 'work' ? 0 : 1.5) + rotPen + roomPen + 0.02 * dist(c.position, { x: ctx.W / 2, y: ctx.D / 2 }), gap: 0 };
     },
   });
 }
@@ -434,7 +431,7 @@ function proposePlace(p: Project, intent: Extract<Intent, { kind: 'place' }>): P
   const free = largestFree(ctx, region);
   const where = target ? `${spec.within ? 'in' : 'near'} ${target.name}` : 'in the hall';
   const what = asset.name.toLowerCase();
-  const reason = `Largest free area ${where} is ${m1(free.w)} × ${m1(free.h)} m; the ${intent.size ? `${m1(size.w)} m ${what}` : what} needs ${m1(size.w)} × ${m1(size.d)} m plus ${accessText(cl)}.`;
+  const reason = `Largest free area ${where} is ${m1(free.w)} × ${m1(free.h)} m; the ${what} needs ${m1(size.w)} × ${m1(size.d)} m plus ${accessText(cl)}.`;
   const suggestions: string[] = [];
   const whereCmd = target ? ` ${spec.within ? 'in' : 'near'} ${target.name}` : '';
 
@@ -444,7 +441,8 @@ function proposePlace(p: Project, intent: Extract<Intent, { kind: 'place' }>): P
     .sort((a, b) => b.size.w * b.size.d - a.size.w * a.size.d);
   for (const a of smaller) {
     const s2: PlaceSpec = { ...spec, asset: a, size: { w: a.size.w, d: a.size.d } };
-    if (placementSearch(ctx, s2, placementBase(p, s2), true).length) { suggestions.push(`Fit a ${a.name.toLowerCase()}${whereCmd}`); break; }
+    if (placementSearch(ctx, s2, placementBase(p, s2), true).length) suggestions.push(`Fit a ${a.name.toLowerCase()}${whereCmd}`);
+    if (suggestions.length >= 2) break;
   }
   if (intent.size && (intent.size.w !== asset.size.w || intent.size.d !== asset.size.d) && asset.size.w * asset.size.d < size.w * size.d) {
     const s2: PlaceSpec = { ...spec, size: { w: asset.size.w, d: asset.size.d } };
@@ -472,6 +470,12 @@ function proposePlace(p: Project, intent: Extract<Intent, { kind: 'place' }>): P
 
 // ---------------------------------------------------------------- move / relocate
 
+/** Compass side of `p` seen from `from` (plan y grows southwards). */
+function sideOf(p: Vec2, from: Vec2): string {
+  const dx = p.x - from.x, dy = p.y - from.y;
+  return Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? 'east' : 'west') : (dy >= 0 ? 'south' : 'north');
+}
+
 function proposeMove(p: Project, item: Item, targetRef: TargetRef | undefined, titleFor?: (c: Cand, t?: TargetGeom) => string, avoid?: Region): PlanResult {
   if (item.locked) return { proposals: [], infeasible: { reason: `${tag(item)} is locked.`, suggestions: [] } };
   const ctx = buildCtx(p);
@@ -496,7 +500,7 @@ function proposeMove(p: Project, item: Item, targetRef: TargetRef | undefined, t
       return { cost: 0.5 * moved + 3 * ev.penalty + rotPen + flow, gap: 0 };
     },
   });
-  const picked = pickDiverse(ctx, cands, c => [{ t: 'updateItems', patches: [{ id: item.id, patch: { position: c.item.position, rotation: c.item.rotation } }] }]);
+  const picked = pickDiverse(ctx, cands, c => [{ t: 'updateItems', patches: [{ id: item.id, patch: { position: c.item.position, rotation: c.item.rotation } }] }], 6);
   if (!picked.length) {
     const reason = target
       ? `No free spot within ${NEAR} m of ${target.name} fits ${tag(item)} (${m1(item.size.w)} × ${m1(item.size.d)} m) with its access zone.`
@@ -515,9 +519,10 @@ function proposeMove(p: Project, item: Item, targetRef: TargetRef | undefined, t
         checks.push({ status: r.blocked > routedBefore.blocked ? 'fail' : diff <= 0.5 ? 'pass' : 'warn', text: r.blocked > routedBefore.blocked ? 'Blocks a material route' : `Flow travel ${Math.round(routedBefore.perDay)} → ${Math.round(r.perDay)} m/day` });
       }
       const z = zoneAt(p, c.item.position);
-      const title = titleFor ? titleFor(c, target) : target ? `Move ${tag(item)} next to ${target.name}` : `Move ${tag(item)} to ${z ? z.name : 'open floor'}`;
+      const turned = c.item.rotation !== norm360(item.rotation) ? `, turned ${c.item.rotation}°` : '';
+      const title = titleFor ? titleFor(c, target) : target ? `${tag(item)} ${sideOf(c.item.position, target.centre)} of ${target.name}${turned}` : `Move ${tag(item)} to ${z ? z.name : 'open floor'}${turned}`;
       return proposal(title, ops, [c.item], c.cost, checks, [item.id]);
-    }),
+    }).filter((pr, _k, all) => pr.feasible || !all.some(x => x.feasible)).slice(0, 3),
   };
 }
 
