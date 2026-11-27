@@ -28,7 +28,7 @@ const rows: Row[] = [
   ['T1', 'Air receiver tank', 'tank', 'utility', 20.626, 5.1, 21.626, 6.1, 1.8, 0, '#64748b'],
   ['E1', 'Main switchboard', 'cabinet', 'utility', 19.001, 7.45, 21.126, 7.85, 2.0, 0, '#eab308'],
   ['O1', 'Office desk', 'desk', 'generic', 19.376, 9.05, 21.251, 9.95, 0.75, 0, '#cbd5e1'],
-  ['L1', 'Lockers (6)', 'cabinet', 'cabinet', 18.876, 12.05, 21.751, 12.65, 1.9, 0, '#94a3b8'],
+  ['L1', 'Lockers (6)', 'cabinet', 'cabinet', 18.876, 12.05, 21.751, 12.65, 1.9, 180, '#94a3b8'],
   ['A2', 'Heavy workbench 1', 'bench', 'bench', 0.5, 8.05, 2.9, 8.9, 0.9, 180, '#d97706'],
   ['V4', 'Tool trolley', 'trolley', 'cabinet', 3.1, 8.125, 3.9, 8.775, 1.0, 180, '#dc2626'],
   ['A3', 'Assembly table 2', 'assembly-table', 'bench', 5.125, 8.375, 7.525, 9.575, 0.9, 180, '#16a34a'],

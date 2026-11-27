@@ -10,6 +10,8 @@ import Assistant from './ui/Assistant';
 import ImportPlan from './ui/ImportPlan';
 import Proposals from './ui/Proposals';
 import FlowPanel from './ui/FlowPanel';
+import WalkHud from './ui/WalkHud';
+import StationCard from './ui/StationCard';
 import { useShortcuts } from './ui/useShortcuts';
 import { useAutosave } from './services/useAutosave';
 
@@ -28,6 +30,8 @@ export default function App() {
       <Inspector />
       <Proposals />
       <FlowPanel />
+      <StationCard />
+      <WalkHud />
       <StatusBar />
       <Assistant />
       <ImportPlan />

@@ -1,0 +1,52 @@
+import type { AssetDef, Category, Clearance } from '../core/types';
+
+const prov = { source: 'catalog' as const, note: 'Typical dimensions' };
+const cl = (front: number, back = 0.3, left = 0.3, right = left): Clearance => ({ front, back, left, right });
+
+function a(id: string, name: string, category: Category, w: number, d: number, h: number, color: string, shape: string, clearance: Clearance): AssetDef {
+  return { id, name, category, size: { w, d, h }, resizable: true, color, model: { kind: 'procedural', shape }, clearance, provenance: { ...prov } };
+}
+
+export const CATALOG: AssetDef[] = [
+  a('cnc-mill', 'CNC mill', 'machine', 2.6, 1.8, 2.2, '#3b82f6', 'cnc-mill', cl(1.0, 0.5, 0.5)),
+  a('lathe', 'Centre lathe', 'machine', 2.8, 1.2, 1.5, '#3b82f6', 'lathe', cl(1.0, 0.5, 0.5)),
+  a('drill', 'Pillar drill', 'machine', 0.9, 0.9, 1.9, '#2563eb', 'drill', cl(0.8, 0.3, 0.4)),
+  a('bandsaw', 'Band saw', 'machine', 1.6, 0.9, 1.6, '#2563eb', 'bandsaw', cl(0.8, 0.3, 0.5)),
+  a('press-brake', 'Press brake', 'machine', 1.2, 1.8, 2.4, '#ea580c', 'press-brake', cl(1.2, 0.8, 0.6)),
+  a('press', 'Hydraulic press 30 t', 'machine', 1.2, 0.9, 2.2, '#15803d', 'press', cl(0.9, 0.4, 0.5)),
+  a('washer', 'Parts washer', 'machine', 1.2, 0.8, 1.2, '#0284c7', 'washer', cl(0.8, 0.3, 0.3)),
+  a('bench', 'Workbench', 'bench', 2.4, 0.85, 0.9, '#d97706', 'bench', cl(0.8, 0.2, 0.3)),
+  a('welding-table', 'Welding table', 'bench', 2.0, 1.0, 0.9, '#f97316', 'welding-table', cl(1.0, 0.5, 0.8)),
+  a('assembly-table', 'Assembly table', 'bench', 2.4, 1.2, 0.9, '#16a34a', 'assembly-table', cl(0.9, 0.5, 0.6)),
+  a('qc-table', 'Quality control table', 'bench', 2.2, 1.0, 0.9, '#16a34a', 'assembly-table', cl(0.9, 0.3, 0.5)),
+  a('desk', 'Office desk', 'generic', 1.8, 0.9, 0.75, '#cbd5e1', 'bench', cl(0.8, 0.2, 0.3)),
+  a('cabinet', 'Cabinet', 'cabinet', 0.8, 0.6, 1.9, '#dc2626', 'cabinet', cl(0.8, 0, 0.1)),
+  a('trolley', 'Tool trolley', 'cabinet', 0.8, 0.65, 1.0, '#dc2626', 'trolley', cl(0.6, 0.1, 0.1)),
+  a('tool-cart', 'Tool cart', 'cabinet', 1.0, 0.6, 0.95, '#ef4444', 'trolley', cl(0.6, 0.1, 0.1)),
+  a('bin', 'Bin', 'storage', 1.0, 0.8, 0.9, '#64748b', 'bin', cl(0.6, 0.1, 0.2)),
+  a('rack', 'Storage rack', 'storage', 2.875, 0.6, 2.4, '#94a3b8', 'rack', cl(1.2, 0.1, 0.2)),
+  a('parts-rack', 'Parts rack', 'storage', 1.8, 0.6, 2.0, '#94a3b8', 'rack', cl(1.0, 0.1, 0.2)),
+  a('pallet', 'EUR pallet', 'transport', 1.2, 0.8, 0.15, '#fde68a', 'pallet', cl(0.3, 0.1, 0.1)),
+  a('forklift', 'Forklift', 'transport', 2.6, 1.2, 2.1, '#eab308', 'forklift', cl(1.0, 1.0, 0.5)),
+  a('agv', 'AGV', 'transport', 1.4, 0.8, 0.4, '#f59e0b', 'agv', cl(0.8, 0.8, 0.4)),
+  a('welder', 'MIG welder', 'utility', 0.65, 0.8, 1.0, '#ea580c', 'welder', cl(0.6, 0.2, 0.2)),
+  a('compressor', 'Screw compressor', 'utility', 1.35, 1.1, 1.4, '#475569', 'compressor', cl(0.8, 0.5, 0.5)),
+  a('tank', 'Air receiver tank', 'utility', 1.0, 1.0, 1.8, '#64748b', 'tank', cl(0.5, 0.3, 0.3)),
+  a('jig-fuselage', 'Fuselage section jig', 'jig', 6.0, 3.5, 3.2, '#7c3aed', 'jig', cl(1.5, 1.5, 1.5)),
+  a('jig-wing', 'Wing panel jig', 'jig', 8.0, 2.5, 2.8, '#8b5cf6', 'jig', cl(1.5, 1.5, 1.5)),
+  a('jig-small', 'Small sub-assembly jig', 'jig', 2.5, 1.5, 1.8, '#a78bfa', 'jig', cl(1.0, 1.0, 1.0)),
+  a('work-platform', 'Work platform', 'jig', 3.0, 2.0, 1.2, '#6366f1', 'platform', cl(1.0, 0.5, 0.5)),
+  a('robot', 'Robot arm', 'robot', 0.6, 0.6, 0.9, '#0ea5e9', 'robot', cl(1.2, 1.2, 1.2)),
+  a('person', 'Operator', 'safety', 0.6, 0.6, 1.75, '#14b8a6', 'person', cl(0.3, 0.3, 0.3)),
+  a('box', 'Box', 'generic', 1.0, 1.0, 1.0, '#94a3b8', 'box', cl(0, 0, 0)),
+  a('zone-marker', 'Zone marker', 'generic', 2.0, 2.0, 0.05, '#0b5fff', 'zone', cl(0, 0, 0)),
+];
+
+// CAD assets: loaded only when src/catalog/cadManifest.json exists.
+const cadModules = import.meta.glob('./cadManifest.json', { eager: true, import: 'default' }) as Record<string, unknown>;
+const cadRaw = Object.values(cadModules)[0];
+export const CAD_ASSETS: AssetDef[] = Array.isArray(cadRaw) ? (cadRaw as AssetDef[]) : [];
+
+export function getAsset(id: string, library: AssetDef[]): AssetDef | undefined {
+  return library.find(x => x.id === id) ?? CATALOG.find(x => x.id === id) ?? CAD_ASSETS.find(x => x.id === id);
+}

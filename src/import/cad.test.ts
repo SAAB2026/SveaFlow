@@ -1,0 +1,41 @@
+import { describe, expect, it } from 'vitest';
+import { convertStepFile } from '../../scripts/stepCore.mjs';
+import { detectUp, guessCategory, headerUp } from './cad';
+
+const VISE = new URL('../../cad-source/Bench Vise.stp', import.meta.url);
+
+describe('STEP conversion', () => {
+  it('measures the bench vise at a plausible real-world size', async () => {
+    const res = await convertStepFile(VISE, { maxTriangles: 60000 });
+    for (const v of [res.size.w, res.size.d, res.size.h]) {
+      expect(v).toBeGreaterThan(0.01);
+      expect(v).toBeLessThan(1);
+    }
+    // The CATIA export is Z-up; after conversion the vise lies low and long.
+    expect(res.upAxis).toBe('z');
+    expect(res.size.h).toBeLessThan(Math.max(res.size.w, res.size.d));
+    expect(res.triangles).toBeGreaterThan(100);
+    expect(res.triangles).toBeLessThanOrEqual(60000);
+    // Valid binary glTF header.
+    const magic = new TextDecoder().decode(res.glb.subarray(0, 4));
+    expect(magic).toBe('glTF');
+  }, 60_000);
+});
+
+describe('import rules', () => {
+  it('reads the up axis from the STEP header', () => {
+    expect(headerUp("FILE_NAME('a.STEP','2025',(''),(''),'SwSTEP 2.0','SolidWorks 2021','');")).toBe('y');
+    expect(headerUp("FILE_NAME('b.stp','2026',('none'),('none'),'CATIA Version 5','','');")).toBe('z');
+    expect(headerUp("FILE_NAME('c.stp','2024',(' '),(' '),'Spatial InterOp 3D',' ',' ');")).toBeNull();
+  });
+  it('treats the larger of Y and Z as vertical when the header is silent', () => {
+    expect(detectUp({ x: 4.6, y: 2.79, z: 2.93 })).toBe('z');
+    expect(detectUp({ x: 0.58, y: 0.7, z: 0.22 })).toBe('y');
+  });
+  it('guesses a category from the file name', () => {
+    expect(guessCategory('irb 120.STEP')).toBe('robot');
+    expect(guessCategory('WELDING WORK BENCH.STEP')).toBe('bench');
+    expect(guessCategory('CNC Machine VCS-530-C.stp')).toBe('machine');
+    expect(guessCategory('Bench Vise.stp')).toBe('jig');
+  });
+});

@@ -24,3 +24,6 @@ dist-ssr
 *.sw?
 cad-source/
 TEAM.md
+test-results/
+playwright-report/
+tests/e2e/__shots__/

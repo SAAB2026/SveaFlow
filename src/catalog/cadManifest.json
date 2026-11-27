@@ -1,0 +1,137 @@
+[
+  {
+    "id": "cad-assembly-workbench",
+    "name": "Assembly workbench",
+    "category": "bench",
+    "size": {
+      "w": 1.829,
+      "d": 1.03,
+      "h": 1.104
+    },
+    "resizable": false,
+    "color": "#9ea6b3",
+    "model": {
+      "kind": "glb",
+      "url": "/models/assembly-workbench.glb"
+    },
+    "clearance": {
+      "front": 0.9,
+      "back": 0.1,
+      "left": 0.3,
+      "right": 0.3
+    },
+    "provenance": {
+      "source": "cad",
+      "file": "ASSEMBLY WORKBENCH-.STEP",
+      "note": "Bounding box measured from STEP geometry: 1829×1030×1104 mm, 5,584 triangles (from 5,584)"
+    }
+  },
+  {
+    "id": "cad-bench-vise",
+    "name": "Bench vise",
+    "category": "jig",
+    "size": {
+      "w": 0.104,
+      "d": 0.188,
+      "h": 0.059
+    },
+    "resizable": false,
+    "color": "#9ea6b3",
+    "model": {
+      "kind": "glb",
+      "url": "/models/bench-vise.glb"
+    },
+    "clearance": {
+      "front": 0.6,
+      "back": 0.1,
+      "left": 0.2,
+      "right": 0.2
+    },
+    "provenance": {
+      "source": "cad",
+      "file": "Bench Vise.stp",
+      "note": "Bounding box measured from STEP geometry: 104×188×59 mm, 6,954 triangles (from 6,954)"
+    }
+  },
+  {
+    "id": "cad-cnc-vcs-530-c",
+    "name": "CNC machining centre VCS-530-C",
+    "category": "machine",
+    "size": {
+      "w": 4.624,
+      "d": 2.788,
+      "h": 2.925
+    },
+    "resizable": false,
+    "color": "#ffffff",
+    "model": {
+      "kind": "glb",
+      "url": "/models/cnc-vcs-530-c.glb"
+    },
+    "clearance": {
+      "front": 1.2,
+      "back": 0.8,
+      "left": 0.8,
+      "right": 0.8
+    },
+    "provenance": {
+      "source": "cad",
+      "file": "CNC Machine VCS-530-C.stp",
+      "note": "Bounding box measured from STEP geometry: 4624×2788×2925 mm, 26,030 triangles (from 26,030)"
+    }
+  },
+  {
+    "id": "cad-irb-120",
+    "name": "Small 6-axis robot (IRB 120)",
+    "category": "robot",
+    "size": {
+      "w": 0.578,
+      "d": 0.219,
+      "h": 0.7
+    },
+    "resizable": false,
+    "color": "#9ea6b3",
+    "model": {
+      "kind": "glb",
+      "url": "/models/irb-120.glb"
+    },
+    "clearance": {
+      "front": 0.6,
+      "back": 0.6,
+      "left": 0.6,
+      "right": 0.6
+    },
+    "provenance": {
+      "source": "cad",
+      "file": "irb 120.STEP",
+      "note": "Bounding box measured from STEP geometry: 578×219×700 mm, 48,060 triangles (from 48,060)"
+    }
+  },
+  {
+    "id": "cad-welding-workbench",
+    "name": "Welding workbench",
+    "category": "bench",
+    "size": {
+      "w": 1.349,
+      "d": 0.862,
+      "h": 0.841
+    },
+    "resizable": false,
+    "color": "#9ea6b3",
+    "model": {
+      "kind": "glb",
+      "url": "/models/welding-workbench.glb"
+    },
+    "clearance": {
+      "front": 1,
+      "back": 0.3,
+      "left": 0.5,
+      "right": 0.5
+    },
+    "provenance": {
+      "source": "cad",
+      "file": "WELDING WORK BENCH.STEP",
+      "note": "Bounding box measured from STEP geometry: 1349×862×841 mm, 45,488 triangles (from 143,316)"
+    }
+  }
+]
