@@ -1,5 +1,6 @@
-import type { Category, Id, Item, Project, Vec2, Zone } from './types';
+import type { Building, Category, Id, Item, Project, Site, Vec2, Zone } from './types';
 import { bounds, footprint, pointInPoly, polysOverlap } from './geometry';
+import { buildingFootprint, resolvedBuildings, toSite } from './site';
 
 export interface Box { x0: number; y0: number; x1: number; y1: number }
 export interface Guide { a: Vec2; b: Vec2 }
@@ -205,7 +206,7 @@ export function moveIssues(project: Project, movingIds: Id[], delta: Vec2): Move
 
 const PREFIX: Record<Category, string> = {
   machine: 'M', bench: 'A', jig: 'J', robot: 'R', storage: 'S', cabinet: 'V',
-  transport: 'P', utility: 'U', safety: 'K', generic: 'G',
+  transport: 'P', utility: 'U', safety: 'K', generic: 'G', product: 'F',
 };
 
 export const labelPrefix = (c: Category) => PREFIX[c] ?? 'G';
@@ -220,3 +221,111 @@ export function nextLabel(items: Pick<Item, 'label'>[], prefix: string): string 
 
 /** Letter prefix of an existing label ("M10" -> "M"). */
 export const prefixOf = (label: string) => /^[A-Za-z]+/.exec(label)?.[0] ?? 'G';
+
+// ---- Site level ----
+
+/** Grid for buildings on the site, metres. */
+export const SITE_GRID = 1;
+/** How close a building edge must come to a kerb before it snaps to it, metres. */
+export const KERB_TOL = 2;
+
+/** A kerb line; `side` is the direction (+1 / -1 along the axis) in which the kerb faces away from the road. */
+interface Kerb extends Line { side: 1 | -1 }
+
+/** Kerb lines of the straight, axis-aligned road segments on the site. */
+export function kerbs(site: Pick<Site, 'elements'>): { xs: Kerb[]; ys: Kerb[] } {
+  const xs: Kerb[] = [], ys: Kerb[] = [];
+  for (const e of site.elements) {
+    if (e.kind !== 'road' || !e.path || e.path.length < 2) continue;
+    const h = (e.width ?? 6) / 2;
+    for (let i = 0; i + 1 < e.path.length; i++) {
+      const a = e.path[i], b = e.path[i + 1];
+      if (Math.abs(a.x - b.x) < EPS) {
+        const lo = Math.min(a.y, b.y), hi = Math.max(a.y, b.y);
+        xs.push({ v: a.x - h, lo, hi, side: -1 }, { v: a.x + h, lo, hi, side: 1 });
+      } else if (Math.abs(a.y - b.y) < EPS) {
+        const lo = Math.min(a.x, b.x), hi = Math.max(a.x, b.x);
+        ys.push({ v: a.y - h, lo, hi, side: -1 }, { v: a.y + h, lo, hi, side: 1 });
+      }
+    }
+  }
+  return { xs, ys };
+}
+
+export interface SiteSnapOpts { grid?: number; tol?: number }
+
+/**
+ * Snap a box on the site moved by `proposed`: an edge that comes within `tol` of a kerb running alongside
+ * it lands on the kerb (outside the road), otherwise the box's corner lands on the grid.
+ */
+export function snapSiteBox(site: Pick<Site, 'elements'>, box: Box, proposed: Vec2, opts: SiteSnapOpts = {}): { delta: Vec2; guides: Guide[] } {
+  const grid = opts.grid ?? SITE_GRID, tol = opts.tol ?? KERB_TOL;
+  const mv = (dx: number, dy: number): Box => ({ x0: box.x0 + dx, x1: box.x1 + dx, y0: box.y0 + dy, y1: box.y1 + dy });
+  const p = mv(proposed.x, proposed.y);
+  const { xs, ys } = tol > 0 ? kerbs(site) : { xs: [], ys: [] };
+  const pick = (lines: Kerb[], lo: number, hi: number, kMin: number, kMax: number) => {
+    let best: { d: number; v: number } | null = null;
+    for (const l of lines) {
+      if (l.hi < lo - EPS || l.lo > hi + EPS) continue;
+      // A box west of a road touches its west kerb with its east edge, and so on.
+      const d = l.v - (l.side > 0 ? kMin : kMax);
+      if (Math.abs(d) <= tol && (!best || Math.abs(d) < Math.abs(best.d) - EPS)) best = { d, v: l.v };
+    }
+    return best;
+  };
+  const ax = pick(xs, p.y0, p.y1, p.x0, p.x1), ay = pick(ys, p.x0, p.x1, p.y0, p.y1);
+  const g = (v: number) => (grid > 0 ? Math.round(v / grid) * grid - v : 0);
+  const delta = { x: proposed.x + (ax ? ax.d : g(p.x0)), y: proposed.y + (ay ? ay.d : g(p.y0)) };
+  const f = mv(delta.x, delta.y), ext = Math.max(2, tol * 2);
+  const guides: Guide[] = [];
+  if (ax) guides.push({ a: { x: ax.v, y: f.y0 - ext }, b: { x: ax.v, y: f.y1 + ext } });
+  if (ay) guides.push({ a: { x: f.x0 - ext, y: ay.v }, b: { x: f.x1 + ext, y: ay.v } });
+  return { delta, guides };
+}
+
+/** Buildings stand at quarter turns. */
+export const quarterTurn = (deg: number) => ((Math.round(deg / 90) * 90) % 360 + 360) % 360;
+
+/** Whether a footprint on the site overlaps any building other than `exclude`. Touching walls are fine. */
+export function overlapsBuilding(project: Project, poly: Vec2[], exclude?: Id): boolean {
+  return resolvedBuildings(project).some(b => b.id !== exclude && polysOverlap(poly, buildingFootprint(b)));
+}
+
+/** Whether a footprint leaves the compound. */
+export const outsideSite = (site: Pick<Site, 'width' | 'depth'>, poly: Vec2[]) =>
+  poly.some(p => p.x < -EPS || p.y < -EPS || p.x > site.width + EPS || p.y > site.depth + EPS);
+
+export interface BuildingSnap {
+  origin: Vec2; rotation: number; footprint: Vec2[]; guides: Guide[];
+  overlap: boolean; outside: boolean;
+  /** overlap or outside: the building may not be dropped here. */
+  blocked: boolean;
+}
+
+/**
+ * Where a building lands when its centre is dragged to `centre` at `rotation`: snapped to kerbs and the
+ * 1 m grid, and blocked when it would overlap another building or leave the compound. `b` may be a new building not yet on the site.
+ */
+export function snapBuildingAt(project: Project, b: Building, centre: Vec2, rotation: number, opts: SiteSnapOpts = {}): BuildingSnap {
+  const rot = quarterTurn(rotation);
+  const { width: w, depth: d } = b.doc.hall;
+  const half = toSite({ origin: { x: 0, y: 0 }, rotation: rot }, { x: w / 2, y: d / 2 });
+  const o0 = { x: centre.x - half.x, y: centre.y - half.y };
+  const box = bounds(buildingFootprint({ ...b, origin: o0, rotation: rot }));
+  const r = snapSiteBox(project.site, box, { x: 0, y: 0 }, opts);
+  const origin = { x: +(o0.x + r.delta.x).toFixed(4), y: +(o0.y + r.delta.y).toFixed(4) };
+  const poly = buildingFootprint({ ...b, origin, rotation: rot });
+  const overlap = overlapsBuilding(project, poly, b.id), outside = outsideSite(project.site, poly);
+  return { origin, rotation: rot, footprint: poly, guides: r.guides, overlap, outside, blocked: overlap || outside };
+}
+
+/** Same as snapBuildingAt for a building already on the site. */
+export function snapBuilding(project: Project, id: Id, centre: Vec2, rotation: number, opts: SiteSnapOpts = {}): BuildingSnap | null {
+  const b = resolvedBuildings(project).find(x => x.id === id);
+  return b ? snapBuildingAt(project, b, centre, rotation, opts) : null;
+}
+
+/** Centre of a building on the site. */
+export function buildingCentre(b: Building): Vec2 {
+  return toSite(b, { x: b.doc.hall.width / 2, y: b.doc.hall.depth / 2 });
+}

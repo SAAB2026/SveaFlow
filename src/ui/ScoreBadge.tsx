@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, ArrowUp, ArrowDown, Route, Footprints, TriangleAlert, Maximize, DoorOpen, Check, X, type LucideIcon } from 'lucide-react';
 import { useStore } from '../core/store';
 import { layoutScore, scoreReason, type LayoutScore } from '../analysis/score';
 import { bottleneck } from '../analysis/station';
@@ -11,12 +11,29 @@ const POP_MS = 1400;
 const COUNT_MS = 300;
 
 const tone = (v: number) => (v >= 80 ? 'var(--sb-good)' : v >= 60 ? 'var(--sb-mid)' : 'var(--sb-bad)');
-const barTone = (p: { key: string; value: string; raw?: number }, f: number) =>
-  p.key !== 'conflicts' ? tone(f * 100)
-    : /error/.test(p.value) ? 'var(--sb-bad)' : (p.raw ?? 0) > 0 ? 'var(--sb-mid)' : 'var(--sb-good)';
+type Lvl = 'good' | 'mid' | 'bad';
+const LVL_COLOR: Record<Lvl, string> = { good: 'var(--sb-good)', mid: 'var(--sb-mid)', bad: 'var(--sb-bad)' };
+const ROW: Record<string, { Icon: LucideIcon; name: string; words: [string, string, string] }> = {
+  flow: { Icon: Route, name: 'Flow', words: ['Short', 'OK', 'Long'] },
+  corridor: { Icon: Footprints, name: 'Corridor', words: ['Clear', 'Narrow', 'Blocked'] },
+  conflicts: { Icon: TriangleAlert, name: 'Conflicts', words: ['None', 'Some', 'Many'] },
+  space: { Icon: Maximize, name: 'Space', words: ['Roomy', 'OK', 'Tight'] },
+  access: { Icon: DoorOpen, name: 'Access', words: ['Good', 'Tight', 'Blocked'] },
+};
+function level(p: { key: string; points: number; max: number; raw: number; flag?: boolean }): Lvl {
+  const f = p.max > 0 ? p.points / p.max : 0;
+  switch (p.key) {
+    case 'conflicts': return p.raw <= 0 ? 'good' : p.raw <= 2 ? 'mid' : 'bad';
+    case 'space': return p.raw >= 0.35 ? 'good' : p.raw >= 0.15 ? 'mid' : 'bad';
+    case 'corridor': return !p.flag ? 'good' : f < 0.5 ? 'bad' : 'mid';
+    case 'flow': return p.flag ? 'bad' : f >= 0.75 ? 'good' : f >= 0.4 ? 'mid' : 'bad';
+    default: return f >= 0.9 ? 'good' : f >= 0.6 ? 'mid' : 'bad';
+  }
+}
+const LVL_ICON: Record<Lvl, LucideIcon> = { good: Check, mid: TriangleAlert, bad: X };
 const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-type Pop = { id: number; delta: number; reason: string | null };
+type Pop = { id: number; delta: number };
 
 export default function ScoreBadge() {
   // While an item is being dragged the score holds its pre-drag value and updates on drop.
@@ -60,7 +77,7 @@ export default function ScoreBadge() {
     if (!last || last.id !== committed.id || last.score.score === score.score) return;
     const delta = score.score - last.score.score;
     const reason = scoreReason(last.score, score);
-    setPop({ id: performance.now(), delta, reason });
+    setPop({ id: performance.now(), delta });
     setSaid(`Layout score ${score.score}${reason ? `, ${reason}` : ''}`);
     window.clearTimeout(popTimer.current);
     popTimer.current = window.setTimeout(() => setPop(null), POP_MS);
@@ -108,8 +125,8 @@ export default function ScoreBadge() {
 
       {pop && (
         <span key={pop.id} className={`${s.pop} ${pop.delta > 0 ? s.up : s.down}`} aria-hidden>
+          {pop.delta > 0 ? <ArrowUp size={12} aria-hidden /> : <ArrowDown size={12} aria-hidden />}
           <b>{pop.delta > 0 ? '+' : '−'}{Math.abs(pop.delta)}</b>
-          {pop.reason && <span className={s.why}>{pop.reason}</span>}
         </span>
       )}
       <span className="sr-only" role="status">{said}</span>
@@ -118,19 +135,27 @@ export default function ScoreBadge() {
         <div className={s.card} role="dialog" aria-label="Layout score breakdown">
           <ul className={s.parts}>
             {score.parts.map(p => {
-              const f = p.max > 0 ? p.points / p.max : 0;
+              const row = ROW[p.key];
+              if (!row) return null;
+              const lv = level(p);
+              const Mark = LVL_ICON[lv];
+              const word = row.words[lv === 'good' ? 0 : lv === 'mid' ? 1 : 2];
               return (
-                <li key={p.key}>
-                  <div className={s.line}><span>{p.label}</span><span className={s.value}>{p.value}</span></div>
-                  <div className={s.bar}><i style={{ width: `${Math.round(f * 100)}%`, background: barTone(p, f) }} /></div>
+                <li key={p.key} className={s.row}>
+                  <row.Icon size={15} className={s.rowIcon} aria-hidden />
+                  <span className={s.rowName}>{row.name}</span>
+                  <span className={s.tl} style={{ ['--c' as string]: LVL_COLOR[lv] }}>
+                    <Mark size={11} strokeWidth={3} aria-hidden />{word}
+                  </span>
                 </li>
               );
             })}
           </ul>
           {bn && (
             <button className={s.bn} onClick={() => { select([bn.item.id]); setOpen(false); }}>
-              <span className={s.bnKey}>Busiest station</span>
-              <span className={s.bnName}>· {bn.item.label} · {Math.round(bn.utilisation * 100)}% of shift</span>
+              <span className={s.bnKey}>Busiest</span>
+              <span className={s.bnName}>{bn.item.label}</span>
+              <span className={s.dot} style={{ background: bn.utilisation > 1 ? LVL_COLOR.bad : bn.utilisation > 0.85 ? LVL_COLOR.mid : LVL_COLOR.good }} aria-hidden />
             </button>
           )}
         </div>

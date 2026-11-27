@@ -6,6 +6,7 @@ import type { Hall } from '../../core/types';
 import { useStore } from '../../core/store';
 import { lift, clamp01, easeInOut } from './lift';
 import { SHADOW_LAYER } from './Shadows';
+import { patchLook } from '../look/patchLook';
 
 /** Cutaway height in plan and 3D: low enough to read the whole interior like a dollhouse. */
 const CUT = 0.9;
@@ -114,7 +115,8 @@ export default function Walls() {
           {plan
             ? <meshBasicMaterial key="plan" color={pal.plan} toneMapped={false} />
             : <meshStandardMaterial key={see ? 'see' : 'solid'} color={pal.body} roughness={0.92} metalness={0}
-                transparent={see} opacity={op} depthWrite={!see} envMapIntensity={0.8} />}
+                transparent={see} opacity={op} depthWrite={!see} envMapIntensity={0.8}
+                ref={(m: THREE.MeshStandardMaterial | null) => { if (m) patchLook(m); }} />}
         </mesh>
         {geo.cap && !walk && (
           <mesh geometry={geo.cap} renderOrder={see ? 9 : 0}>

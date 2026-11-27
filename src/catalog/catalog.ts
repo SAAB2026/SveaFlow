@@ -1,6 +1,19 @@
 import type { AssetDef, Category, Clearance } from '../core/types';
 
+import { AIRCRAFT_SIZES, AIRCRAFT_COLORS } from '../render/models/aircraft';
+
 const prov = { source: 'catalog' as const, note: 'Typical dimensions' };
+
+// Generic, unbranded aircraft stages for takt-line planning.
+const AIRCRAFT_NAMES: Record<keyof typeof AIRCRAFT_SIZES, string> = {
+  'fighter-sections': 'Fuselage sections on cradles',
+  'fighter-mated': 'Mated fuselage',
+  'fighter-systems': 'Aircraft, systems install',
+  'fighter-complete': 'Aircraft, complete',
+  'fighter-painted': 'Aircraft, painted',
+  'wing-panel': 'Wing panel on fixture',
+  'fuselage-section': 'Fuselage section',
+};
 const cl = (front: number, back = 0.3, left = 0.3, right = left): Clearance => ({ front, back, left, right });
 
 function a(id: string, name: string, category: Category, w: number, d: number, h: number, color: string, shape: string, clearance: Clearance): AssetDef {
@@ -40,6 +53,10 @@ export const CATALOG: AssetDef[] = [
   a('person', 'Operator', 'safety', 0.6, 0.6, 1.75, '#14b8a6', 'person', cl(0.3, 0.3, 0.3)),
   a('box', 'Box', 'generic', 1.0, 1.0, 1.0, '#94a3b8', 'box', cl(0, 0, 0)),
   a('zone-marker', 'Zone marker', 'generic', 2.0, 2.0, 0.05, '#0b5fff', 'zone', cl(0, 0, 0)),
+  ...(Object.keys(AIRCRAFT_SIZES) as (keyof typeof AIRCRAFT_SIZES)[]).map(shape => {
+    const z = AIRCRAFT_SIZES[shape];
+    return a(shape, AIRCRAFT_NAMES[shape], 'product', z.w, z.d, z.h, AIRCRAFT_COLORS[shape], shape, cl(1.5, 1.5, 1.5));
+  }),
 ];
 
 // CAD assets: loaded only when src/catalog/cadManifest.json exists.
@@ -50,3 +67,17 @@ export const CAD_ASSETS: AssetDef[] = Array.isArray(cadRaw) ? (cadRaw as AssetDe
 export function getAsset(id: string, library: AssetDef[]): AssetDef | undefined {
   return library.find(x => x.id === id) ?? CATALOG.find(x => x.id === id) ?? CAD_ASSETS.find(x => x.id === id);
 }
+
+export const isCadAsset = (a: Pick<AssetDef, 'provenance' | 'model'>) => a.provenance.source === 'cad' || a.model.kind === 'glb';
+
+/** Groups for equipment placed in a building, in display order. */
+export type PlacedGroupId = 'machines' | 'jigs' | 'products' | 'benches' | 'storage' | 'robots' | 'logistics' | 'utilities' | 'safety' | 'other' | 'cad';
+export const PLACED_GROUPS: { id: PlacedGroupId; name: string }[] = [
+  { id: 'machines', name: 'Machines' }, { id: 'jigs', name: 'Jigs' }, { id: 'products', name: 'Aircraft' },
+  { id: 'benches', name: 'Benches' }, { id: 'storage', name: 'Storage' }, { id: 'robots', name: 'Robots' },
+  { id: 'logistics', name: 'Logistics' }, { id: 'utilities', name: 'Utilities' }, { id: 'safety', name: 'Safety' }, { id: 'other', name: 'Other' }, { id: 'cad', name: 'CAD' },
+];
+export const PLACED_GROUP_OF: Record<Category, PlacedGroupId> = {
+  machine: 'machines', jig: 'jigs', bench: 'benches', storage: 'storage', cabinet: 'storage', robot: 'robots',
+  transport: 'logistics', utility: 'utilities', safety: 'safety', generic: 'other', product: 'products',
+};

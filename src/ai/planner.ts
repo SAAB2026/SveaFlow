@@ -316,7 +316,7 @@ const flowsUsing = (p: Project, id: Id) => p.flows.filter(f => f.steps.some(s =>
 
 // ---------------------------------------------------------------- placement
 
-const PREFIX: Record<Category, string> = { machine: 'M', bench: 'A', jig: 'J', robot: 'R', storage: 'H', cabinet: 'V', transport: 'P', utility: 'U', safety: 'K', generic: 'G' };
+const PREFIX: Record<Category, string> = { machine: 'M', bench: 'A', jig: 'J', robot: 'R', storage: 'H', cabinet: 'V', transport: 'P', utility: 'U', safety: 'K', generic: 'G', product: 'F' };
 
 function nextLabel(p: Project, cat: Category): string {
   const pre = PREFIX[cat] ?? 'G';

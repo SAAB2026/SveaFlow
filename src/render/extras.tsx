@@ -1,0 +1,22 @@
+import { useStore } from '../core/store';
+import Safe from '../ui/Safe';
+import EnvLayer from './env/EnvLayer';
+import SimLayer from './sim/SimLayer';
+import AirfieldLayer from './airfield/AirfieldLayer';
+import LensDriver from './look/LensDriver';
+import NavLayer from '../nav/NavLayer';
+
+// Mount points for independent world systems. Scene.tsx renders <WorldExtras/> inside the Canvas once;
+// each layer decides for itself which view it draws in.
+export default function WorldExtras() {
+  const view = useStore(s => s.view);
+  return (
+    <>
+      <Safe name="LensDriver"><LensDriver /></Safe>
+      <Safe name="NavLayer"><NavLayer /></Safe>
+      <Safe name="SimLayer"><SimLayer /></Safe>
+      {view === 'site' && <Safe name="Airfield"><AirfieldLayer /></Safe>}
+      {view === 'site' && <Safe name="Environment"><EnvLayer /></Safe>}
+    </>
+  );
+}

@@ -69,7 +69,7 @@ describe('edits', () => {
     const c = findConflicts(p).find(x => x.kind === 'corridor');
     expect(c?.ids).toEqual(['it_m4']);
     expect(c?.severity).toBe('error');
-    expect(c?.message).toBe('M4 narrows Main corridor to 1.10 m (needs 1.90 m)');
+    expect(c?.message).toBe('Corridor blocked');
     expect(layoutMetrics(p).corridorOk).toBe(false);
   });
 
@@ -79,7 +79,7 @@ describe('edits', () => {
     const c = findConflicts(p).find(x => x.kind === 'overlap');
     expect(c).toBeDefined();
     expect(new Set(c!.ids)).toEqual(new Set(['it_v2', 'it_a1']));
-    expect(c!.message).toBe('V2 overlaps A1 by 0.18 m²');
+    expect(c!.message).toBe('Overlap');
   });
 
   it('flags items pushed outside the hall', () => {
@@ -93,7 +93,7 @@ describe('edits', () => {
     const p = move(base, 'V1', { position: { x: 1.8, y: 3.0 } }); // 0.1 m in front of M1
     const c = findConflicts(p).find(x => x.kind === 'clearance' && x.ids[0] === 'it_m1');
     expect(c?.severity).toBe('warn');
-    expect(c?.message).toBe('V1 leaves 0.10 m in front of M1 (needs 1.00 m)');
+    expect(c?.message).toBe('Access tight');
   });
 
   it('stacked items do not overlap', () => {

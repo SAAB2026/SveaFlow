@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useStore } from '../core/store';
+import { useSimStore } from '../sim/simStore';
 import { routeFlowsMemo, portPoint } from '../analysis/route';
 import type { Vec2 } from '../core/types';
 import { obstructionAt, offsetPolyline, ribbonGeometry, roundCorners, sample, track, type Track } from './flow/path';
@@ -28,7 +29,9 @@ const qI = new THREE.Quaternion();
 export default function FlowLayer() {
   const project = useStore(s => s.project);
   const showFlow = useStore(s => s.showFlow);
-  const animate = useStore(s => s.animateFlow);
+  const simOn = useSimStore(s => s.on);
+  // While the day simulation runs, its movers replace the looping flow animation.
+  const animate = useStore(s => s.animateFlow) && !simOn;
   const invalidate = useThree(s => s.invalidate);
 
   const routes = useMemo(() => (showFlow ? routeFlowsMemo(project) : []), [project, showFlow]);

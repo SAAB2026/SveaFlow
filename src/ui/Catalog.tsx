@@ -3,24 +3,26 @@ import { Search, ChevronRight, Upload, FileImage, Loader2, X } from 'lucide-reac
 import { useStore } from '../core/store';
 import type { AssetDef, Category } from '../core/types';
 import { CATALOG, CAD_ASSETS } from '../catalog/catalog';
+import { sizeClass } from '../analysis/status';
+import { siteGroups, isSiteAsset, moverOf, type SiteGroupId } from '../catalog/siteCatalog';
 import { importCadFile } from '../import/cad';
 import AssetThumb from '../render/AssetThumb';
-import { LogoGlyph } from './catalogIcons';
-import Outliner from './Outliner';
+import ProjectMenu from './ProjectMenu';
+import Outliner, { SiteTile } from './Outliner';
 import s from './Catalog.module.css';
 
-type GroupId = 'cad' | 'machines' | 'jigs' | 'benches' | 'storage' | 'robots' | 'logistics';
-const GROUPS: { id: GroupId; name: string }[] = [
-  { id: 'cad', name: 'CAD' }, { id: 'machines', name: 'Machines' }, { id: 'jigs', name: 'Jigs' },
+type GroupId = 'cad' | 'machines' | 'jigs' | 'products' | 'benches' | 'storage' | 'robots' | 'logistics' | SiteGroupId;
+const GROUPS: { id: Exclude<GroupId, SiteGroupId>; name: string }[] = [
+  { id: 'cad', name: 'CAD' }, { id: 'machines', name: 'Machines' }, { id: 'jigs', name: 'Jigs' }, { id: 'products', name: 'Aircraft' },
   { id: 'benches', name: 'Benches' }, { id: 'storage', name: 'Storage' }, { id: 'robots', name: 'Robots' },
   { id: 'logistics', name: 'Logistics' },
 ];
-const GROUP_OF: Record<Category, Exclude<GroupId, 'cad'>> = {
+const GROUP_OF: Record<Category, Exclude<GroupId, 'cad' | SiteGroupId>> = {
   machine: 'machines', utility: 'machines', jig: 'jigs', bench: 'benches', storage: 'storage', cabinet: 'storage',
-  generic: 'storage', robot: 'robots', safety: 'robots', transport: 'logistics',
+  generic: 'storage', robot: 'robots', safety: 'robots', transport: 'logistics', product: 'products',
 };
 const SIDEBAR_W = '280px';
-let hinted = false;
+const hinted = { hall: false, site: false };
 
 const trim = (n: number) => String(Math.round(n * 100) / 100);
 /** Footprint as "w × d m"; very small parts read better in centimetres. */
@@ -37,10 +39,13 @@ const sourceTag = (a: AssetDef) =>
 
 interface Peek { asset: AssetDef; top: number }
 
+const Thumb = ({ asset, size }: { asset: AssetDef; size: number }) =>
+  isSiteAsset(asset) ? <SiteTile asset={asset} size={size} /> : <AssetThumb asset={asset} size={size} />;
+
 export default function Catalog() {
-  const name = useStore(st => st.project.name);
   const library = useStore(st => st.project.library);
-  const count = useStore(st => st.project.items.length);
+  const onSite = useStore(st => st.view === 'site');
+  const count = useStore(st => (st.view === 'site' ? st.project.buildings.length + st.project.site.elements.length : st.project.items.length));
   const placing = useStore(st => st.placing);
   const tab = useStore(st => st.sidebarTab);
   const set = useStore(st => st.set);
@@ -48,7 +53,6 @@ export default function Catalog() {
 
   const [q, setQ] = useState('');
   const [closed, setClosed] = useState<Set<GroupId>>(() => new Set());
-  const [renaming, setRenaming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [peek, setPeek] = useState<Peek | null>(null);
@@ -85,15 +89,16 @@ export default function Catalog() {
   }, [placing, tab]);
 
   const groups = useMemo(() => {
-    const seen = new Set<string>();
-    const cad = [...CAD_ASSETS, ...library].filter(a => !seen.has(a.id) && !!seen.add(a.id));
     const t = q.trim().toLowerCase();
     const match = (a: AssetDef, g: string) => !t || a.name.toLowerCase().includes(t) || a.category.includes(t) || g.toLowerCase().includes(t);
+    if (onSite) return siteGroups().map(g => ({ ...g, items: g.items.filter(a => match(a, g.name)) })).filter(g => g.items.length > 0);
+    const seen = new Set<string>();
+    const cad = [...CAD_ASSETS, ...library].filter(a => !seen.has(a.id) && !!seen.add(a.id));
     return GROUPS.map(g => {
       const pool = g.id === 'cad' ? cad : CATALOG.filter(a => !seen.has(a.id) && GROUP_OF[a.category] === g.id);
       return { ...g, items: pool.filter(a => match(a, g.name)) };
     }).filter(g => g.items.length > 0);
-  }, [library, q]);
+  }, [library, q, onSite]);
   const searching = q.trim().length > 0;
 
   const toast = (msg: string) => {
@@ -101,14 +106,23 @@ export default function Catalog() {
     window.setTimeout(() => { if (useStore.getState().toast === msg) set({ toast: null }); }, 2200);
   };
 
+  const hint = (site: boolean) => {
+    const k = site ? 'site' : 'hall';
+    if (hinted[k]) return;
+    hinted[k] = true;
+    toast('Click to place');
+  };
+
   const pick = (a: AssetDef) => {
+    if (moverOf(a.id)) { set({ panel: 'flow', placing: null }); return; }
     if (useStore.getState().placing?.id === a.id) { set({ placing: null }); return; }
     set({ placing: a, tool: 'select' });
-    if (!hinted) { hinted = true; toast('Click in the hall to place'); }
+    hint(isSiteAsset(a));
   };
 
   const onDragStart = (e: DragEvent<HTMLButtonElement>, a: AssetDef) => {
     hidePeek();
+    if (moverOf(a.id)) { e.preventDefault(); return; }
     e.dataTransfer.setData('application/x-sveaflow-asset', a.id);
     e.dataTransfer.setData('text/plain', a.id);
     e.dataTransfer.effectAllowed = 'copy';
@@ -127,22 +141,17 @@ export default function Catalog() {
 
   const toggle = (id: GroupId) => setClosed(c => { const n = new Set(c); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
-  const commitName = (v: string) => {
-    setRenaming(false);
-    const next = v.trim();
-    if (next && next !== name) apply({ t: 'rename', name: next }, 'Rename project');
-  };
-
   const onFile = async (f?: File) => {
     if (!f) return;
     setBusy(true); setErr('');
     try {
       const asset = await importCadFile(f);
       apply({ t: 'addAsset', asset }, `Import ${asset.name}`);
-      set({ placing: asset, tool: 'select', sidebarTab: 'library' });
       setQ('');
       setClosed(c => { const n = new Set(c); n.delete('cad'); return n; });
-      if (!hinted) { hinted = true; toast('Click in the hall to place'); }
+      if (useStore.getState().view === 'site') { toast(`${asset.name} added to the library`); return; }
+      set({ placing: asset, tool: 'select', sidebarTab: 'library' });
+      hint(false);
     } catch (e) {
       setErr(e instanceof Error && e.message ? e.message : 'That file could not be opened. Try exporting it again as STEP or GLB.');
     } finally {
@@ -159,32 +168,13 @@ export default function Catalog() {
       onMouseLeave={() => { hovered.current = false; hidePeek(); }}
     >
       <header className={s.brand}>
-        <span className={s.mark}><LogoGlyph size={18} /></span>
-        <div className={s.brandText}>
-          <span className={s.product}>SveaFlow</span>
-          {renaming ? (
-            <input
-              className={s.rename}
-              defaultValue={name}
-              autoFocus
-              aria-label="Project name"
-              onFocus={e => e.currentTarget.select()}
-              onBlur={e => commitName(e.currentTarget.value)}
-              onKeyDown={e => {
-                if (e.key === 'Enter') commitName(e.currentTarget.value);
-                else if (e.key === 'Escape') { e.stopPropagation(); setRenaming(false); }
-              }}
-            />
-          ) : (
-            <span className={s.project} title="Double-click to rename" onDoubleClick={() => setRenaming(true)}>{name}</span>
-          )}
-        </div>
+        <ProjectMenu />
       </header>
 
       <div className={s.tabs} data-tab={tab} role="tablist" aria-label="Sidebar view">
         <button role="tab" aria-selected={tab === 'library'} className={`${s.tab} ${tab === 'library' ? s.tabOn : ''}`} onClick={() => set({ sidebarTab: 'library' })}>Library</button>
         <button role="tab" aria-selected={tab === 'hall'} className={`${s.tab} ${tab === 'hall' ? s.tabOn : ''}`} onClick={() => { hidePeek(); set({ sidebarTab: 'hall' }); }}>
-          In hall <span className={s.tabCount}>{count}</span>
+          {onSite ? 'On site' : 'In building'} <span className={s.tabCount}>{count}</span>
         </button>
       </div>
 
@@ -198,7 +188,7 @@ export default function Catalog() {
               onChange={e => setQ(e.target.value)}
               onKeyDown={e => { if (e.key === 'Escape' && q) { e.stopPropagation(); setQ(''); } }}
               placeholder="Search"
-              aria-label="Search equipment"
+              aria-label="Search library"
             />
             {q && <button className={s.clear} onClick={() => { setQ(''); search.current?.focus(); }} aria-label="Clear search"><X size={13} /></button>}
           </label>
@@ -212,27 +202,27 @@ export default function Catalog() {
                     <ChevronRight size={14} className={s.chev} />
                     <span>{g.name}</span>
                   </button>
-                  {open && g.items.map(a => (
-                    <button
-                      key={a.id}
-                      data-asset={a.id}
-                      className={`${s.row} ${placing?.id === a.id ? s.rowOn : ''}`}
-                                            onClick={() => pick(a)}
-                      draggable
-                      onDragStart={e => onDragStart(e, a)}
-                      onMouseEnter={e => showPeek(a, e.currentTarget)}
-                      onMouseLeave={hidePeek}
-                      aria-pressed={placing?.id === a.id}
-                    >
-                      <span className={s.tile} data-tile><AssetThumb asset={a} size={40} /></span>
-                      <span className={s.text}>
+                  {open && g.items.map(a => {
+                    const mover = !!moverOf(a.id);
+                    const size = sizeClass(a.size);
+                    return (
+                      <button
+                        key={a.id}
+                        data-asset={a.id}
+                        className={`${s.row} ${placing?.id === a.id ? s.rowOn : ''}`}
+                        onClick={() => pick(a)}
+                        draggable={!mover}
+                        onDragStart={e => onDragStart(e, a)}
+                        onMouseEnter={e => showPeek(a, e.currentTarget)}
+                        onMouseLeave={hidePeek}
+                        aria-pressed={mover ? undefined : placing?.id === a.id}
+                      >
+                        <span className={s.tile} data-tile><Thumb asset={a} size={36} /></span>
                         <span className={s.name}>{a.name}</span>
-                        <span className={s.meta}>
-                          <span className={s.dims}>{sizeText(a)}</span>
-                        </span>
-                      </span>
-                    </button>
-                  ))}
+                        {a.category !== ('site' as typeof a.category) && !mover && <span className={s.size} title={`Size ${size}`}>{size}</span>}
+                      </button>
+                    );
+                  })}
                 </section>
               );
             })}
@@ -259,8 +249,9 @@ export default function Catalog() {
 
       {peek && tab === 'library' && (
         <div className={s.peek} style={{ top: peek.top }} aria-hidden="true">
-          <div className={s.peekStage}><AssetThumb asset={peek.asset} size={120} /></div>
+          <div className={s.peekStage}><Thumb asset={peek.asset} size={120} /></div>
           <div className={s.peekName}>{peek.asset.name}</div>
+          {moverOf(peek.asset.id) && <div className={s.peekNote}>Plan routes</div>}
           <div className={s.peekMeta}>
             <span>{sizeText(peek.asset, peek.asset.size.h)}</span>
             {sourceTag(peek.asset) && <span className={s.peekTag}>{sourceTag(peek.asset)}</span>}

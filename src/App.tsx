@@ -13,7 +13,17 @@ import ImportPlan from './ui/ImportPlan';
 import Proposals from './ui/Proposals';
 import FlowPanel from './ui/FlowPanel';
 import WalkHud from './ui/WalkHud';
-import Quests from './ui/Quests';
+import Breadcrumb from './ui/Breadcrumb';
+import TemplateGallery from './ui/TemplateGallery';
+import DayReel from './ui/DayReel';
+import Jump from './ui/Jump';
+import LensSwitch from './ui/LensSwitch';
+import Earth from './nav/Earth';
+import PlacePanel from './ui/PlacePanel';
+import AltitudeRail from './nav/AltitudeRail';
+import PresetGallery from './ui/PresetGallery';
+import EnvPanel from './ui/EnvPanel';
+import Safe from './ui/Safe';
 import { useShortcuts } from './ui/useShortcuts';
 import { useAutosave } from './services/useAutosave';
 
@@ -32,16 +42,25 @@ export default function App() {
       <button className="nav-toggle icon-btn float" aria-label={nav ? 'Close library' : 'Open library'} aria-expanded={nav} onClick={() => setNav(n => !n)}>
         {nav ? <X size={18} aria-hidden /> : <Menu size={18} aria-hidden />}
       </button>
+      <Safe name="Breadcrumb"><Breadcrumb /></Safe>
       <TopBar />
       <Toolbar />
       <UndoRedo />
-      <Quests />
-      <Inspector />
-      <Proposals />
-      <FlowPanel />
-      <WalkHud />
-      <Assistant />
-      <ImportPlan />
+      <Safe name="Inspector"><Inspector /></Safe>
+      <Safe name="Proposals"><Proposals /></Safe>
+      <Safe name="FlowPanel"><FlowPanel /></Safe>
+      <Safe name="WalkHud"><WalkHud /></Safe>
+      <Safe name="Assistant"><Assistant /></Safe>
+      <Safe name="ImportPlan"><ImportPlan /></Safe>
+      <Safe name="TemplateGallery"><TemplateGallery /></Safe>
+      <Safe name="PresetGallery"><PresetGallery /></Safe>
+      <Safe name="Earth"><Earth /></Safe>
+      <Safe name="PlacePanel"><PlacePanel /></Safe>
+      <Safe name="AltitudeRail"><AltitudeRail /></Safe>
+      <Safe name="DayReel"><DayReel /></Safe>
+      <Safe name="LensSwitch"><LensSwitch /></Safe>
+      <Safe name="EnvPanel"><EnvPanel /></Safe>
+      <Safe name="Jump"><Jump /></Safe>
       {!started && <StartScreen />}
       {toast && <div className="toast" role="status" key={toast}>{toast}</div>}
     </div>

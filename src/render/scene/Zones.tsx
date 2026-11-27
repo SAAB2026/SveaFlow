@@ -61,14 +61,28 @@ function ZoneDecal({ zone, layer, dark }: { zone: Zone; layer: number; dark: boo
   );
 }
 
-/** Zone name painted small on the floor at the zone's top-left corner (plan view only). */
-function ZoneName({ zone, dark }: { zone: Zone; dark: boolean }) {
+/** One type size for every zone and corridor name, painted on the floor (metres). */
+export const ZONE_FONT = 0.3;
+const NAME_X = 0.22, NAME_Y = 0.2;
+const named = (zone: Zone) => zone.kind !== 'safety' && zone.kind !== 'keepout';
+
+/** Floor area a zone name covers, so plan labels can keep clear of it. Null when the name is not drawn. */
+export function zoneNameRect(zone: Zone): { x0: number; y0: number; x1: number; y1: number } | null {
+  if (!named(zone) || zone.polygon.length < 3) return null;
   const b = bounds(zone.polygon);
   const w = b.x1 - b.x0, h = b.y1 - b.y0;
-  if (w < 1.2 || h < 0.8) return null;
-  const size = Math.min(0.3, Math.max(0.16, Math.min(w, h) * 0.08));
+  if (w < 1.2 || h < ZONE_FONT * 2.6) return null;
+  const tw = Math.min(w - NAME_X * 2, zone.name.length * ZONE_FONT * 0.56);
+  return { x0: b.x0 + NAME_X, y0: b.y0 + NAME_Y, x1: b.x0 + NAME_X + tw, y1: b.y0 + NAME_Y + ZONE_FONT * 1.25 };
+}
+
+/** Zone name painted on the floor at the zone's top-left corner (plan view only). */
+function ZoneName({ zone, dark }: { zone: Zone; dark: boolean }) {
+  const r = zoneNameRect(zone);
+  if (!r) return null;
+  const b = bounds(zone.polygon);
   return (
-    <Text position={[b.x0 + 0.22, 0.03, b.y0 + 0.2]} rotation={[-Math.PI / 2, 0, 0]} fontSize={size} maxWidth={w - 0.4}
+    <Text position={[r.x0, 0.03, r.y0]} rotation={[-Math.PI / 2, 0, 0]} fontSize={ZONE_FONT} maxWidth={b.x1 - b.x0 - NAME_X * 2}
       color={dark ? '#7d879a' : '#8b8680'} anchorX="left" anchorY="top" letterSpacing={0.01} renderOrder={6}
       material-depthWrite={false} material-toneMapped={false}>
       {zone.name}
@@ -83,7 +97,7 @@ export default function Zones() {
   return (
     <group>
       {zones.map((z, i) => <ZoneDecal key={z.id} zone={z} layer={i} dark={dark} />)}
-      {plan && zones.map(z => (z.kind === 'safety' || z.kind === 'keepout' ? null : <ZoneName key={z.id} zone={z} dark={dark} />))}
+      {plan && zones.map(z => <ZoneName key={z.id} zone={z} dark={dark} />)}
     </group>
   );
 }

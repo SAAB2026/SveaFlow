@@ -1,11 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { FileUp, LayoutGrid, Workflow } from 'lucide-react';
 import { LogoGlyph } from './catalogIcons';
 import { useStore } from '../core/store';
 import { asSiteProject } from '../core/site';
-import { sampleWorkshop } from '../data/sampleWorkshop';
+import { sampleSite } from '../data/sampleSite';
+import { getPreset } from '../data/presets';
+import { SitePreview, loadPreset } from './PresetGallery';
 import type { Project } from '../core/types';
 import s from './StartScreen.module.css';
+
+const QUICK: { id: string; label: string }[] = [
+  { id: 'campus', label: 'Campus' }, { id: 'airfield', label: 'Airfield' }, { id: 'workshop', label: 'Workshop' },
+];
 
 const clampDim = (v: number) => Math.min(200, Math.max(4, Number.isFinite(v) ? v : 4));
 
@@ -31,11 +37,19 @@ export default function StartScreen() {
 
   useEffect(() => { if (!started) setGone(false); }, [started]);
 
-  const begin = (extra: Partial<{ modal: 'import'; view: 'orbit' }> = {}) => {
+  const quick = useMemo(() => QUICK.flatMap(q => {
+    const preset = getPreset(q.id);
+    if (!preset) return [];
+    try { return [{ ...q, name: preset.name, project: preset.build() }]; } catch { return []; }
+  }), []);
+
+  const begin = (extra: Partial<{ modal: 'import'; view: 'orbit' | 'site' }> = {}) => {
     const st = useStore.getState();
-    st.set({ started: true, intro: Date.now(), view: 'orbit', ...extra });
+    const view = extra.view ?? 'orbit';
+    // The plan-to-hall lift belongs to building views; the site opens directly.
+    st.set({ started: true, view, ...(view === 'site' ? {} : { intro: Date.now() }), ...extra });
   };
-  const openSample = () => { useStore.getState().load(sampleWorkshop()); begin(); };
+  const openSample = () => { useStore.getState().load(sampleSite()); begin({ view: 'site' }); };
   const fromDrawing = () => useStore.getState().set({ started: true, modal: 'import' });
   const createBlank = (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -69,9 +83,16 @@ export default function StartScreen() {
         <h1 id="ss-title" className={s.title}>Plan your factory.</h1>
         <p className={s.sub}>Open a drawing, place real equipment and see space and material flow instantly.</p>
 
-        <button className={s.primary} onClick={openSample} aria-label="Open sample workshop">
-          Open sample workshop
-        </button>
+        <button className={s.primary} onClick={openSample}>Start building</button>
+
+        <div className={s.presets}>
+          {quick.map(q => (
+            <button key={q.id} className={s.preset} onClick={() => loadPreset(q.id)} aria-label={q.name} title={q.name}>
+              <span className={s.mini}><SitePreview project={q.project} /></span>
+              <span className={s.presetName}>{q.label}</span>
+            </button>
+          ))}
+        </div>
 
         <div className={s.links}>
           <button className={s.link} onClick={fromDrawing}>Import drawing</button>

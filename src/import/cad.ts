@@ -43,6 +43,7 @@ export function guessCategory(name: string): Category {
 }
 
 const CLEARANCE: Record<Category, Clearance> = {
+  product: { front: 2.0, back: 2.0, left: 2.0, right: 2.0 },
   machine: { front: 1.0, back: 0.6, left: 0.6, right: 0.6 },
   bench: { front: 0.9, back: 0.1, left: 0.3, right: 0.3 },
   jig: { front: 0.6, back: 0.2, left: 0.2, right: 0.2 },

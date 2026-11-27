@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { Check, Info, LoaderCircle, Sparkles, TriangleAlert, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, LoaderCircle, Sparkles, TriangleAlert, X } from 'lucide-react';
 import { useStore } from '../core/store';
 import type { Project } from '../core/types';
 import { getProvider } from '../ai/provider';
-import { propose, type CheckStatus, type PlanProposal, type PlanResult } from '../ai/planner';
+import { propose, type PlanProposal, type PlanResult } from '../ai/planner';
 import s from './Assistant.module.css';
 
 const EXAMPLES = [
@@ -12,8 +12,27 @@ const EXAMPLES = [
   'Shorten the flow',
 ];
 
-const ICON: Record<CheckStatus, typeof Check> = { pass: Check, fail: X, warn: TriangleAlert, info: Info };
-const ICON_LABEL: Record<CheckStatus, string> = { pass: 'Passes', fail: 'Fails', warn: 'Warning', info: 'Note' };
+type Tone = 'pass' | 'warn' | 'fail';
+type Fact = { tone: Tone; text: string; Icon: typeof Check };
+
+/** Reduce a proposal's measured checks to a few categorical chips. */
+function facts(pr: PlanProposal): Fact[] {
+  const out: Fact[] = [];
+  for (const c of pr.checks) {
+    if (/^Corridor stays/.test(c.text)) out.push({ tone: 'pass', text: 'Corridor clear', Icon: Check });
+    else if (/^Access zone clear/.test(c.text)) out.push({ tone: 'pass', text: 'Access OK', Icon: Check });
+    else if (/^Access zone overlaps/.test(c.text)) out.push({ tone: 'warn', text: 'Access tight', Icon: TriangleAlert });
+    else if (/^Blocks a material route/.test(c.text)) out.push({ tone: 'fail', text: 'Blocked', Icon: X });
+    else if (/^Flow travel/.test(c.text)) out.push(c.status === 'pass'
+      ? { tone: 'pass', text: 'Shorter flow', Icon: ArrowDown }
+      : { tone: 'warn', text: 'Longer flow', Icon: ArrowUp });
+    else if (c.status === 'fail') out.push({ tone: 'fail', text: 'Blocked', Icon: X });
+  }
+  if (!pr.feasible && !out.some(f => f.tone === 'fail')) out.push({ tone: 'fail', text: 'Blocked', Icon: X });
+  return out.filter((f, k, all) => all.findIndex(g => g.text === f.text) === k).slice(0, 4);
+}
+
+const shortReason = (r: string) => (/locked/i.test(r) ? 'Item is locked' : "Doesn't fit here");
 
 export default function Assistant() {
   const open = useStore(st => st.modal === 'assistant');
@@ -115,7 +134,7 @@ function Palette() {
         <div className={s.results}>
           {result.res.infeasible && (
             <div className={s.infeasible} role="status">
-              <p className={s.reason}><X size={14} aria-hidden /> {result.res.infeasible.reason}</p>
+              <p className={s.reason}><X size={14} aria-hidden /> {shortReason(result.res.infeasible.reason)}</p>
               {result.res.infeasible.suggestions.length > 0 && (
                 <div className={s.chips}>
                   {result.res.infeasible.suggestions.slice(0, 3).map(q => (
@@ -142,15 +161,11 @@ function Palette() {
                     <span className={s.title}>{pr.title}</span>
                   </header>
                   <ul className={s.checks}>
-                    {pr.checks.slice(0, 2).map((c, k) => {
-                      const Icon = ICON[c.status];
-                      return (
-                        <li key={k} className={s[c.status]}>
-                          <Icon size={12} strokeWidth={2.5} aria-label={ICON_LABEL[c.status]} />
-                          <span>{c.text}</span>
-                        </li>
-                      );
-                    })}
+                    {facts(pr).map(f => (
+                      <li key={f.text} className={`${s.fact} ${s[f.tone]}`}>
+                        <f.Icon size={11} strokeWidth={3} aria-hidden />{f.text}
+                      </li>
+                    ))}
                   </ul>
                   {pr.ops.length > 0 && (
                     <button

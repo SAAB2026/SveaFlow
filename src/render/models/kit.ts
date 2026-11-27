@@ -1,6 +1,6 @@
 import {
   Box3, BoxGeometry, BufferAttribute, BufferGeometry, CylinderGeometry, ExtrudeGeometry, Matrix4,
-  Quaternion, Shape, SphereGeometry, TorusGeometry, Vector3,
+  Quaternion, Shape, ShapeUtils, SphereGeometry, TorusGeometry, Vector2, Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
@@ -256,5 +256,125 @@ export function shadowGeometry(w: number, d: number, round: boolean): BufferGeom
     shadowCache.clear();
   }
   shadowCache.set(key, g);
+  return g;
+}
+
+// ---- lofted bodies and flat plates (aircraft, hulls, fairings) ----
+
+/** One cross-section of a lofted body: an oval centred at (x, y) in the plane z. */
+export interface Section {
+  z: number;
+  y: number;
+  x?: number;
+  /** Half width. */
+  rx: number;
+  /** Half height above the centre. */
+  rt: number;
+  /** Half height below the centre (defaults to rt). */
+  rb?: number;
+  /** Superellipse exponent: 2 is an ellipse, larger is boxier. */
+  p?: number;
+}
+
+/**
+ * Body lofted along Z through oval cross-sections, seg points around each one. arc limits the
+ * sections to an angle range in radians (0 = +X side, PI/2 = top), e.g. [0, PI] for the upper half.
+ * Ends get flat fan caps unless caps says otherwise ([first, last] in the order given).
+ */
+export function loftZ(sections: Section[], seg = 10, opts: { arc?: [number, number]; caps?: boolean | [boolean, boolean] } = {}): BufferGeometry {
+  const full = !opts.arc;
+  const [a0, a1] = opts.arc ?? [0, Math.PI * 2];
+  const n = full ? seg : seg + 1;
+  const pos: number[] = [];
+  const pw = (v: number, e: number) => Math.sign(v) * Math.pow(Math.abs(v), e);
+  for (const s of sections) {
+    const e = 2 / (s.p ?? 2);
+    const rb = s.rb ?? s.rt;
+    for (let j = 0; j < n; j++) {
+      const t = a0 + ((a1 - a0) * j) / seg;
+      const c = Math.cos(t), si = Math.sin(t);
+      pos.push((s.x ?? 0) + s.rx * pw(c, e), s.y + (si >= 0 ? s.rt : rb) * pw(si, e), s.z);
+    }
+  }
+  const m = sections.length;
+  const fwd = m < 2 || sections[m - 1].z >= sections[0].z;
+  const idx: number[] = [];
+  const tri = (a: number, b: number, c: number, flip: boolean) => (flip ? idx.push(a, c, b) : idx.push(a, b, c));
+  for (let i = 0; i < m - 1; i++) {
+    for (let j = 0; j < seg; j++) {
+      const j1 = full ? (j + 1) % n : j + 1;
+      const a = i * n + j, b = i * n + j1, c = (i + 1) * n + j, d = (i + 1) * n + j1;
+      tri(a, b, c, !fwd);
+      tri(b, d, c, !fwd);
+    }
+  }
+  const caps = opts.caps ?? true;
+  const [capA, capB] = Array.isArray(caps) ? caps : [caps, caps];
+  const cap = (i: number, towardsLow: boolean) => {
+    const s = sections[i];
+    if (s.rx < 1e-4 && s.rt < 1e-4) return;
+    const ci = pos.length / 3;
+    const rb = s.rb ?? s.rt;
+    pos.push(s.x ?? 0, full ? s.y + (s.rt - rb) * 0.3 : s.y, s.z);
+    for (let j = 0; j < seg; j++) {
+      const j1 = full ? (j + 1) % n : j + 1;
+      tri(ci, i * n + j1, i * n + j, !towardsLow);
+    }
+  };
+  if (m >= 2) {
+    if (capA) cap(0, fwd);
+    if (capB) cap(m - 1, !fwd);
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+/**
+ * Flat part cut from a 2D outline with thickness: wings, canards, fins, gussets.
+ * plane 'xz': outline points are (x, z), thickness along Y. plane 'zy': points are (z, y), thickness along X.
+ * thick may vary per point (thick root, thin tip). align 0.5 centres the plate on the plane,
+ * 0 builds it upwards (or towards +X) from the plane and 1 hangs it below.
+ */
+export function plate(
+  outline: [number, number][],
+  thick: number | ((u: number, v: number) => number),
+  opts: { plane?: 'xz' | 'zy'; align?: number } = {},
+): BufferGeometry {
+  const plane = opts.plane ?? 'xz';
+  const align = opts.align ?? 0.5;
+  let pts = outline.map(([u, v]) => new Vector2(u, v));
+  if (ShapeUtils.isClockWise(pts)) pts = pts.reverse();
+  const N = pts.length;
+  const pos: number[] = [];
+  const put = (u: number, v: number, n: number) => (plane === 'xz' ? pos.push(u, n, v) : pos.push(n, v, u));
+  for (const p of pts) {
+    const t = typeof thick === 'number' ? thick : thick(p.x, p.y);
+    put(p.x, p.y, t * (1 - align));
+  }
+  for (const p of pts) {
+    const t = typeof thick === 'number' ? thick : thick(p.x, p.y);
+    put(p.x, p.y, -t * align);
+  }
+  // Both planes map (u, v, n) to a left-handed frame, so every triangle is wound the other way round.
+  const idx: number[] = [];
+  const tri = (a: number, b: number, c: number) => idx.push(a, c, b);
+  for (const [a, b, c] of ShapeUtils.triangulateShape(pts, [])) {
+    const ccw = (pts[b].x - pts[a].x) * (pts[c].y - pts[a].y) - (pts[b].y - pts[a].y) * (pts[c].x - pts[a].x) > 0;
+    const [p, q] = ccw ? [b, c] : [c, b];
+    tri(a, p, q);
+    tri(N + a, N + q, N + p);
+  }
+  for (let i = 0; i < N; i++) {
+    const j = (i + 1) % N;
+    tri(N + i, N + j, j);
+    tri(N + i, j, i);
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
   return g;
 }

@@ -7,6 +7,8 @@ import { lift } from '../scene/lift';
 import { fx, reducedMotion } from './state';
 
 const LIFT = 0.03;
+/** Carried equipment rises 15 cm so it reads as picked up. */
+const CARRY_LIFT = 0.15;
 const SPRING_MS = 220;
 const PENDING_MS = 600;
 
@@ -42,16 +44,16 @@ export function useItemFx(root: RefObject<THREE.Group | null>) {
 
   useFrame(({ invalidate }, dt) => {
     const s = useStore.getState();
-    const targets = new Set<Id>();
-    if (s.hover && s.view !== 'walk' && !s.placing && s.tool === 'select') targets.add(s.hover);
-    for (const id of fx.carried) targets.add(id);
+    const targets = new Map<Id, number>();
+    if (s.hover && s.view !== 'walk' && !s.placing && s.tool === 'select') targets.set(s.hover, LIFT);
+    for (const id of fx.carried) targets.set(id, CARRY_LIFT);
     if (!targets.size && !offsets.current.size && !fx.drops.size) return;
 
     const now = performance.now();
     const still = reducedMotion();
-    const ease = 1 - Math.exp(-Math.min(dt, 0.05) * 20);
+    const ease = 1 - Math.exp(-Math.min(dt, 0.05) * 22);
     let busy = false;
-    const ids = new Set<Id>([...offsets.current.keys(), ...targets, ...fx.drops.keys()]);
+    const ids = new Set<Id>([...offsets.current.keys(), ...targets.keys(), ...fx.drops.keys()]);
 
     for (const id of ids) {
       const obj = find(id);
@@ -65,7 +67,7 @@ export function useItemFx(root: RefObject<THREE.Group | null>) {
         continue;
       }
 
-      const target = targets.has(id) ? LIFT : 0;
+      const target = targets.get(id) ?? 0;
       let cur = offsets.current.get(id) ?? 0;
       cur = still ? target : cur + (target - cur) * ease;
       if (Math.abs(target - cur) < 5e-4) cur = target;

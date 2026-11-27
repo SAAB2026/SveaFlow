@@ -1,0 +1,54 @@
+.wrap {
+  position: absolute; top: 0; right: 0; bottom: 0; left: var(--stage-left, 280px); z-index: 15;
+  overflow: hidden;
+  background: radial-gradient(120% 95% at 50% 58%, #f6f8fc 0%, #e6ecf5 52%, #d6deeb 100%);
+  animation: fadeIn 320ms var(--ease, ease-out);
+  transition: opacity 360ms var(--ease, ease-out) 240ms;
+}
+[data-theme='dark'] .wrap { background: radial-gradient(120% 95% at 50% 58%, #131c30 0%, #0a0f1b 58%, #05070d 100%); }
+.leaving { opacity: 0; pointer-events: none; }
+@keyframes fadeIn { from { opacity: 0; } }
+
+.canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.input { cursor: grab; touch-action: none; outline: none; }
+.wrap[data-drag] .input { cursor: grabbing; }
+.input:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+
+.enter {
+  position: absolute; left: 0; top: 0; z-index: 2;
+  display: inline-flex; align-items: center; gap: 8px;
+  height: 42px; padding: 0 18px 0 20px;
+  border: 0; border-radius: 999px;
+  background: var(--accent); color: #fff;
+  font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer;
+  box-shadow: 0 10px 28px rgba(11, 95, 255, .38), 0 0 0 4px rgba(255, 255, 255, .55);
+  opacity: 0; pointer-events: none;
+  will-change: transform;
+  transition: box-shadow var(--fast, 150ms) var(--ease, ease-out), background var(--fast, 150ms);
+}
+.enter:hover { background: #2a74ff; box-shadow: 0 14px 34px rgba(11, 95, 255, .46), 0 0 0 5px rgba(255, 255, 255, .6); }
+.enter:active { background: #0a52dc; }
+.enter:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+[data-theme='dark'] .enter { box-shadow: 0 10px 28px rgba(0, 0, 0, .5), 0 0 0 4px rgba(77, 141, 255, .25); }
+
+.chip {
+  position: absolute; left: 0; top: 0; z-index: 3;
+  display: flex; align-items: center; gap: 6px;
+  height: 40px; padding: 0 4px 0 14px;
+  background: var(--panel); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 999px; box-shadow: var(--shadow-lg);
+  font-weight: 500; white-space: nowrap;
+  visibility: hidden;
+  animation: chipIn var(--fast, 150ms) var(--ease, ease-out);
+}
+@keyframes chipIn { from { opacity: 0; } }
+.move { height: 30px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--accent); color: #fff; font-weight: 600; cursor: pointer; }
+.move:hover { background: #2a74ff; }
+.cancel { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--muted); cursor: pointer; }
+.cancel:hover { background: var(--hover); color: var(--ink); }
+
+.credit {
+  position: absolute; right: 12px; bottom: 8px;
+  font-size: 10px; color: var(--muted); opacity: .75;
+  pointer-events: none; user-select: none;
+}

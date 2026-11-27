@@ -126,8 +126,6 @@ function isPerimeter(w: Wall, width: number, depth: number, e = 1e-3): boolean {
     || (on(w.a.y, 0) && on(w.b.y, 0)) || (on(w.a.y, depth) && on(w.b.y, depth));
 }
 
-const m = (v: number) => `${v.toFixed(2)} m`;
-const m2 = (v: number) => `${v.toFixed(2)} m²`;
 const tag = (i: Item) => i.label || i.name;
 
 // ---------------------------------------------------------------- corridor width
@@ -255,7 +253,7 @@ export function findConflicts(p: Project): Conflict[] {
       overlapping.add(`${a.id}|${b.id}`).add(`${b.id}|${a.id}`);
       out.push({
         id: `overlap:${a.id}:${b.id}`, kind: 'overlap', ids: [a.id, b.id], severity: 'error',
-        message: `${tag(a)} overlaps ${tag(b)} by ${m2(area)}`, at: centroid(clip),
+        message: 'Overlap', at: centroid(clip),
       });
     }
   }
@@ -266,10 +264,9 @@ export function findConflicts(p: Project): Conflict[] {
     const b = boxes[i];
     const excess = Math.max(-b.x0, -b.y0, b.x1 - W, b.y1 - D);
     if (excess > 1e-3) {
-      const fully = b.x0 >= W || b.y0 >= D || b.x1 <= 0 || b.y1 <= 0;
       out.push({
         id: `outside:${it.id}`, kind: 'outside', ids: [it.id], severity: 'error', at: it.position,
-        message: fully ? `${tag(it)} is outside the hall` : `${tag(it)} sticks ${m(excess)} outside the hall`,
+        message: 'Outside hall',
       });
       return;
     }
@@ -278,7 +275,7 @@ export function findConflicts(p: Project): Conflict[] {
       if (polysOverlap(fps[i], wallRect(w))) {
         out.push({
           id: `outside:${it.id}:${w.id}`, kind: 'outside', ids: [it.id], severity: 'error', at: it.position,
-          message: `${tag(it)} crosses a wall`,
+          message: 'Across wall',
         });
         break;
       }
@@ -295,10 +292,10 @@ export function findConflicts(p: Project): Conflict[] {
       const clip = clipConvex(z.polygon, fps[i]);
       const area = clip.length >= 3 ? polygonArea(clip) : 0;
       if (area < MIN_AREA) return;
-      let message = `${tag(it)} is in ${z.name} (${m2(area)})`;
+      let message = corridor ? 'In corridor' : z.kind === 'keepout' ? 'In keep-out' : 'In no-go zone';
       if (corridor && (z.minClearWidth ?? 0) > 0) {
         const w = widthWith(z, [it]);
-        if (!w.ok) message = `${tag(it)} narrows ${z.name} to ${m(w.min)} (needs ${m(w.required)})`;
+        if (!w.ok) message = 'Corridor blocked';
       }
       out.push({
         id: `${corridor ? 'corridor' : 'keepout'}:${it.id}:${z.id}`, kind: corridor ? 'corridor' : 'keepout',
@@ -319,7 +316,7 @@ export function findConflicts(p: Project): Conflict[] {
       if (!hit || hit.need - hit.gap < 1e-3) return;
       out.push({
         id: `clearance:${a.id}:${b.id}`, kind: 'clearance', ids: [a.id, b.id], severity: 'warn', at: hit.at,
-        message: `${tag(b)} leaves ${m(hit.gap)} ${SIDE_WORDS[hit.side]} ${tag(a)} (needs ${m(hit.need)})`,
+        message: 'Access tight',
       });
     });
   });

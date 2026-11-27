@@ -1,0 +1,8 @@
+.bar { display: flex; align-items: center; gap: 2px; animation: in 180ms ease-out; }
+@keyframes in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.bar .slot { width: 40px; height: 44px; gap: 0; }
+.bar .slot.on { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
+.badge { position: absolute; right: 3px; bottom: 3px; min-width: 12px; height: 12px; padding: 0 2px; box-sizing: border-box; display: grid; place-items: center; border-radius: 4px; font-size: 9px; font-weight: 600; line-height: 1; color: var(--muted); background: var(--panel); box-shadow: 0 0 0 1px var(--line); font-variant-numeric: tabular-nums; pointer-events: none; }
+.bar .slot.on .badge { color: var(--accent); }
+@media (max-width: 720px) { .bar, .bar + :global(.sep) { display: none; } }
+@media (prefers-reduced-motion: reduce) { .bar { animation: none; } }

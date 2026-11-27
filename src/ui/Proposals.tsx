@@ -19,8 +19,6 @@ function metricsOf(p: Project): M {
   return { free: m.freeArea, conflicts: m.conflicts, corridor: Number.isFinite(c) ? c : null, flow };
 }
 
-const f0 = (n: number) => Math.round(n).toLocaleString('en');
-const fc = (c: number | null) => (c == null ? '–' : `${c.toFixed(1)} m`);
 const ago = (t: number) => {
   const m = Math.round((Date.now() - t) / 60000);
   if (m < 1) return 'just now';
@@ -29,16 +27,15 @@ const ago = (t: number) => {
   return h < 24 ? `${h} h ago` : new Date(t).toLocaleDateString('en');
 };
 
-function Delta({ label, a, b, fmt, higherBetter }: { label: string; a: number | null; b: number | null; fmt: (n: number) => string; higherBetter: boolean }) {
+function Delta({ label, a, b, higherBetter }: { label: string; a: number | null; b: number | null; higherBetter: boolean }) {
   if (a == null || b == null) return null;
   const d = b - a;
   const same = Math.abs(d) < 0.005;
   const cls = same ? s.same : (d > 0) === higherBetter ? s.better : s.worse;
   const Icon = same ? Minus : d > 0 ? ArrowUp : ArrowDown;
   return (
-    <span className={`${cls} ${s.delta}`} title={label}>
-      <Icon size={11} aria-hidden />{same ? '0' : fmt(Math.abs(d))}
-      <span className={s.time}>&nbsp;{label}</span>
+    <span className={`${cls} ${s.delta}`}>
+      <Icon size={11} aria-hidden />{label}
     </span>
   );
 }
@@ -120,9 +117,9 @@ export default function Proposals() {
               <div className={s.cardHead}><span className={s.name}>{pr.name}</span><span className={s.time}>{ago(pr.createdAt)}</span></div>
               {m && curMet && (
                 <div className={s.metrics}>
-                  <Delta label="free" a={curMet.free} b={m.free} fmt={n => `${f0(n)} m²`} higherBetter />
-                  <Delta label="conflicts" a={curMet.conflicts} b={m.conflicts} fmt={n => String(Math.round(n))} higherBetter={false} />
-                  <Delta label="m/day" a={curMet.flow} b={m.flow} fmt={n => f0(n)} higherBetter={false} />
+                  <Delta label="Space" a={curMet.free} b={m.free} higherBetter />
+                  <Delta label="Conflicts" a={curMet.conflicts} b={m.conflicts} higherBetter={false} />
+                  <Delta label="Flow" a={curMet.flow} b={m.flow} higherBetter={false} />
                 </div>
               )}
               <div className={s.actions}>
@@ -144,7 +141,7 @@ export default function Proposals() {
                     </div>
                   </div>
                   <ul className={s.changes}>
-                    {d.moved.map(x => <li key={`m${x.id}`}><span className={s.tag}>Moved</span>{x.label} {x.dist.toFixed(2)} m{Math.abs(x.drot) > 0.01 ? `, ${x.drot > 0 ? '+' : ''}${Math.round(x.drot)}°` : ''}</li>)}
+                    {d.moved.map(x => <li key={`m${x.id}`}><span className={s.tag}>Moved</span>{x.label}</li>)}
                     {d.added.map(i => <li key={`a${i.id}`}><span className={s.tag}>Added</span>{i.label} {i.name}</li>)}
                     {d.removed.map(i => <li key={`r${i.id}`}><span className={s.tag}>Removed</span>{i.label} {i.name}</li>)}
                     {d.resized.map(x => <li key={`z${x.id}`}><span className={s.tag}>Resized</span>{x.label}</li>)}

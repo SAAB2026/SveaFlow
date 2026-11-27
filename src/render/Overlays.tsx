@@ -1,24 +1,20 @@
-import { useEffect, useMemo, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import * as THREE from 'three';
-import { Html, Text } from '@react-three/drei';
+import { useFrame, useThree } from '@react-three/fiber';
+import { Billboard, Html, Text } from '@react-three/drei';
 import { useStore } from '../core/store';
-import { footprint, bounds, fmtM, rad } from '../core/geometry';
-import type { Item, Vec2 } from '../core/types';
-import { clearanceZone, corridorWidth, nearestGaps } from '../analysis/checks';
+import { footprint, bounds, rad, toPlan } from '../core/geometry';
+import type { Hall, Item, Vec2, Zone } from '../core/types';
+import { zoneNameRect } from './scene/Zones';
 import { useAnalysis } from '../analysis/useAnalysis';
+import { allStatuses, clearanceSides, corridorStretches, STATUS_COLOR, type Status } from '../analysis/status';
+
+// Categorical overlays: colour and shape say ok / tight / blocked. No numbers in the default view.
 
 const ACCENT = '#0b5fff';
-const RED = '#e11d48';
-const AMBER = '#f59e0b';
 const MAX_PILLS = 4;
+const MAX_BANDS = 12;     // selected items that show their access zone
 const noRaycast = () => {};
-
-function polyGeo(poly: Vec2[]) {
-  const sh = new THREE.Shape(poly.map(p => new THREE.Vector2(p.x, -p.y)));
-  const g = new THREE.ShapeGeometry(sh);
-  g.rotateX(-Math.PI / 2);
-  return g;
-}
 
 function outlineSegs(polys: Vec2[][], y: number) {
   const out: number[] = [];
@@ -31,32 +27,6 @@ function outlineSegs(polys: Vec2[][], y: number) {
   return out;
 }
 
-/** Diagonal hatch lines for a convex polygon. */
-function hatchSegs(poly: Vec2[], y: number, step = 0.18): number[] {
-  const out: number[] = [];
-  const b = bounds(poly);
-  for (let c = b.x0 + b.y0; c <= b.x1 + b.y1; c += step) {
-    const hits: Vec2[] = [];
-    for (let i = 0; i < poly.length; i++) {
-      const p = poly[i], q = poly[(i + 1) % poly.length];
-      const sp = p.x + p.y - c, sq = q.x + q.y - c;
-      if ((sp < 0) !== (sq < 0)) {
-        const t = sp / (sp - sq);
-        hits.push({ x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t });
-      }
-    }
-    if (hits.length >= 2) out.push(hits[0].x, y, hits[0].y, hits[1].x, y, hits[1].y);
-  }
-  return out;
-}
-
-/** A dimension line with end ticks, on the floor. */
-function dimSegs(a: Vec2, b: Vec2, y: number, tick = 0.08): number[] {
-  const dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy) || 1;
-  const nx = (-dy / L) * tick, ny = (dx / L) * tick;
-  return [a.x, y, a.y, b.x, y, b.y, a.x - nx, y, a.y - ny, a.x + nx, y, a.y + ny, b.x - nx, y, b.y - ny, b.x + nx, y, b.y + ny];
-}
-
 function Lines({ segs, color, opacity = 1, onTop = false }: { segs: number[]; color: string; opacity?: number; onTop?: boolean }) {
   const g = useMemo(() => {
     const geo = new THREE.BufferGeometry();
@@ -66,58 +36,234 @@ function Lines({ segs, color, opacity = 1, onTop = false }: { segs: number[]; co
   useEffect(() => () => g.dispose(), [g]);
   if (!segs.length) return null;
   return (
-    <lineSegments geometry={g} renderOrder={onTop ? 10 : 2} raycast={noRaycast}>
-      <lineBasicMaterial color={color} transparent opacity={opacity} depthTest={!onTop} toneMapped={false} />
+    <lineSegments geometry={g} renderOrder={onTop ? 10 : 4} raycast={noRaycast}>
+      <lineBasicMaterial color={color} transparent opacity={opacity} depthTest={!onTop} depthWrite={false} toneMapped={false} />
     </lineSegments>
   );
 }
 
-function Fill({ poly, color, opacity, y }: { poly: Vec2[]; color: string; opacity: number; y: number }) {
-  const g = useMemo(() => polyGeo(poly), [poly]);
+/** Flat triangles on the floor, one draw call per colour. */
+function Tris({ pos, color, opacity, order }: { pos: number[]; color: string; opacity: number; order: number }) {
+  const g = useMemo(() => {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+    return geo;
+  }, [pos]);
   useEffect(() => () => g.dispose(), [g]);
+  if (!pos.length) return null;
   return (
-    <mesh geometry={g} position-y={y} renderOrder={1} raycast={noRaycast}>
-      <meshBasicMaterial color={color} transparent opacity={opacity} depthWrite={false} side={THREE.DoubleSide} toneMapped={false} />
+    <mesh geometry={g} renderOrder={order} raycast={noRaycast}>
+      <meshBasicMaterial color={color} transparent opacity={opacity} depthWrite={false} side={THREE.DoubleSide} toneMapped={false}
+        polygonOffset polygonOffsetFactor={-4} polygonOffsetUnits={-4} />
     </mesh>
   );
 }
 
-let glowTex: THREE.CanvasTexture | null = null;
-/** Soft radial falloff, white with alpha, tinted by the material colour. */
-function glowTexture() {
-  if (glowTex) return glowTex;
-  const c = document.createElement('canvas');
-  c.width = c.height = 128;
-  const ctx = c.getContext('2d')!;
-  const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
-  g.addColorStop(0, 'rgba(255,255,255,1)');
-  g.addColorStop(0.45, 'rgba(255,255,255,0.75)');
-  g.addColorStop(0.75, 'rgba(255,255,255,0.25)');
-  g.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 128, 128);
-  glowTex = new THREE.CanvasTexture(c);
-  glowTex.colorSpace = THREE.SRGBColorSpace;
-  return glowTex;
+function fanTris(poly: Vec2[], y: number, out: number[]) {
+  for (let i = 1; i < poly.length - 1; i++) out.push(poly[0].x, y, poly[0].y, poly[i].x, y, poly[i].y, poly[i + 1].x, y, poly[i + 1].y);
 }
 
-/** Soft coloured pool of light on the floor under an item in conflict. */
-function Glow({ item, color, opacity }: { item: Item; color: string; opacity: number }) {
+// ---------------------------------------------------------------- halo
+
+const HALO_Y = 0.02;
+/**
+ * Ring profile outward from the footprint edge: [pad m, corner radius m, alpha].
+ * A faint wash hugging the item, then a crisp 5 cm line with a hard edge (no soft falloff).
+ */
+const HALO: [number, number, number][] = [[0, 0.02, 0.14], [0.1, 0.1, 0.14], [0.1, 0.1, 1], [0.15, 0.15, 1]];
+
+/** Soft rounded ring hugging each footprint, alpha in the vertex colours; one mesh per status. */
+function haloGeometry(items: Item[]) {
+  const pos: number[] = [], col: number[] = [];
+  for (const it of items) {
+    const rings = HALO.map(([pad, r, a]) => ({
+      pts: roundRect(0, 0, it.size.w + pad * 2, it.size.d + pad * 2, r, 4).map(v => toPlan(it, v.x, v.y)), a,
+    }));
+    for (let k = 0; k + 1 < rings.length; k++) {
+      const A = rings[k], B = rings[k + 1], n = A.pts.length;
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n, a = A.pts[i], b = A.pts[j], c = B.pts[j], d = B.pts[i];
+        pos.push(a.x, HALO_Y, a.y, b.x, HALO_Y, b.y, c.x, HALO_Y, c.y, a.x, HALO_Y, a.y, c.x, HALO_Y, c.y, d.x, HALO_Y, d.y);
+        col.push(1, 1, 1, A.a, 1, 1, 1, A.a, 1, 1, 1, B.a, 1, 1, 1, A.a, 1, 1, 1, B.a, 1, 1, 1, B.a);
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
+  return g;
+}
+
+function Halos({ items, color, opacity }: { items: Item[]; color: string; opacity: number }) {
+  const g = useMemo(() => haloGeometry(items), [items]);
+  useEffect(() => () => g.dispose(), [g]);
+  if (!items.length) return null;
   return (
-    <mesh position={[item.position.x, 0.014, item.position.y]} rotation={[-Math.PI / 2, 0, rad(item.rotation)]}
-      scale={[item.size.w * 1.25 + 1.0, item.size.d * 1.25 + 1.0, 1]} renderOrder={6} raycast={noRaycast}>
-      <planeGeometry />
-      <meshBasicMaterial map={glowTexture()} color={color} transparent opacity={opacity} depthWrite={false} toneMapped={false} />
+    <mesh geometry={g} renderOrder={5} raycast={noRaycast}>
+      <meshBasicMaterial color={color} vertexColors transparent opacity={opacity} depthWrite={false} side={THREE.DoubleSide}
+        toneMapped={false} polygonOffset polygonOffsetFactor={-4} polygonOffsetUnits={-4} />
     </mesh>
   );
 }
 
-function SpotGlow({ at, color }: { at: Vec2; color: string }) {
+// ---------------------------------------------------------------- status badge
+
+const tmpV = new THREE.Vector3();
+const BADGE_PX = 10; // disc radius in screen pixels
+
+/** Billboard disc with a cross (blocked) or an exclamation mark (tight), kept at a steady screen size. */
+function Badge({ item, status, dark }: { item: Item; status: Exclude<Status, 'ok'>; dark: boolean }) {
+  const ref = useRef<THREE.Group>(null);
+  const b = bounds(footprint(item));
+  useFrame(({ camera, size }) => {
+    const g = ref.current;
+    if (!g) return;
+    let wpp: number;
+    const o = camera as THREE.OrthographicCamera;
+    if (o.isOrthographicCamera) wpp = (o.top - o.bottom) / o.zoom / size.height;
+    else {
+      const pc = camera as THREE.PerspectiveCamera;
+      wpp = (2 * pc.position.distanceTo(g.getWorldPosition(tmpV)) * Math.tan(rad(pc.fov) / 2)) / size.height;
+    }
+    g.scale.setScalar(wpp * BADGE_PX);
+  });
+  const mat = (color: string) => (
+    <meshBasicMaterial color={color} depthTest={false} depthWrite={false} transparent toneMapped={false} />
+  );
   return (
-    <mesh position={[at.x, 0.016, at.y]} rotation-x={-Math.PI / 2} scale={1.3} renderOrder={6} raycast={noRaycast}>
-      <planeGeometry />
-      <meshBasicMaterial map={glowTexture()} color={color} transparent opacity={0.7} depthWrite={false} toneMapped={false} />
-    </mesh>
+    // Beside the item at mid-height, so the floating name tag above it never covers the badge.
+    <Billboard position={[b.x1 + 0.2, item.elevation + item.size.h * 0.55, (b.y0 + b.y1) / 2]}>
+      <group ref={ref}>
+        <mesh renderOrder={30} raycast={noRaycast}><circleGeometry args={[1.22, 28]} />{mat(dark ? '#161b24' : '#ffffff')}</mesh>
+        <mesh renderOrder={31} raycast={noRaycast}><circleGeometry args={[1, 28]} />{mat(STATUS_COLOR[status])}</mesh>
+        {status === 'blocked' ? (
+          <>
+            <mesh renderOrder={32} rotation-z={Math.PI / 4} raycast={noRaycast}><planeGeometry args={[1.15, 0.26]} />{mat('#ffffff')}</mesh>
+            <mesh renderOrder={32} rotation-z={-Math.PI / 4} raycast={noRaycast}><planeGeometry args={[1.15, 0.26]} />{mat('#ffffff')}</mesh>
+          </>
+        ) : (
+          <>
+            <mesh renderOrder={32} position-y={0.17} raycast={noRaycast}><planeGeometry args={[0.26, 0.82]} />{mat('#ffffff')}</mesh>
+            <mesh renderOrder={32} position-y={-0.5} raycast={noRaycast}><circleGeometry args={[0.15, 12]} />{mat('#ffffff')}</mesh>
+          </>
+        )}
+      </group>
+    </Billboard>
+  );
+}
+
+/* Plan labels: solid pills sized in screen pixels, placed outside small footprints with a greedy collision pass. */
+const LBL = { font: 10.5, h: 16, padX: 6, gap: 3, line: 1, inset: 3 };
+const MIN_AREA = 0.5;    // m2; smaller items are labelled only on hover or selection
+type Rect = { x0: number; y0: number; x1: number; y1: number };
+interface PlanLabel { id: string; text: string; x: number; y: number; w: number; h: number }
+
+let measureCtx: CanvasRenderingContext2D | null | undefined;
+const widthCache = new Map<string, number>();
+function textPx(s: string) {
+  let v = widthCache.get(s);
+  if (v === undefined) {
+    if (measureCtx === undefined) measureCtx = document.createElement('canvas').getContext('2d');
+    if (measureCtx) {
+      measureCtx.font = `500 ${LBL.font}px Inter, Roboto, ui-sans-serif, system-ui, sans-serif`;
+      v = measureCtx.measureText(s).width;
+    } else v = s.length * LBL.font * 0.62;
+    widthCache.set(s, v);
+  }
+  return v;
+}
+
+const hits = (a: Rect, b: Rect) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+const overlap = (a: Rect, b: Rect) =>
+  Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)) * Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0));
+
+/** mpp = plan metres per screen pixel. Larger items claim their spot first; small ones try N, S, E, W. */
+function layoutLabels(items: Item[], zones: Zone[], hall: Hall, mpp: number): PlanLabel[] {
+  const boxes = items.map(item => ({ item, b: bounds(footprint(item)) }));
+  const soft = zones.map(zoneNameRect).filter((r): r is Rect => !!r);
+  const H = LBL.h * mpp, gap = LBL.gap * mpp, inset = LBL.inset * mpp;
+  const placed: Rect[] = [], out: PlanLabel[] = [];
+  const area = (i: Item) => i.size.w * i.size.d;
+  const order = boxes.filter(o => area(o.item) >= MIN_AREA).sort((a, b) => area(b.item) - area(a.item));
+  for (const o of order) {
+    const { b } = o;
+    const W = (textPx(o.item.label) + LBL.padX * 2) * mpp;
+    const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
+    const cands: [number, number][] = [];
+    if (b.x1 - b.x0 >= W + inset * 2 && b.y1 - b.y0 >= H + inset * 2) cands.push([cx, cy]);
+    cands.push([cx, b.y0 - gap - H / 2], [cx, b.y1 + gap + H / 2], [b.x1 + gap + W / 2, cy], [b.x0 - gap - W / 2, cy]);
+    let best: Rect | null = null, bestCost = Infinity;
+    for (let k = 0; k < cands.length; k++) {
+      const [x, y] = cands[k];
+      const r = { x0: x - W / 2, y0: y - H / 2, x1: x + W / 2, y1: y + H / 2 };
+      if (placed.some(p => hits(r, p))) continue;
+      let cost = k * 0.02;
+      for (const q of boxes) if (q !== o) cost += overlap(r, q.b) / (W * H);
+      for (const z of soft) cost += (0.6 * overlap(r, z)) / (W * H);
+      if (r.x0 < 0 || r.y0 < 0 || r.x1 > hall.width || r.y1 > hall.depth) cost += 1;
+      if (cost < bestCost) { bestCost = cost; best = r; }
+    }
+    if (!best) continue;
+    const r: Rect = best;
+    placed.push({ x0: r.x0 - mpp * 2, y0: r.y0 - mpp * 2, x1: r.x1 + mpp * 2, y1: r.y1 + mpp * 2 });
+    out.push({ id: o.item.id, text: o.item.label, x: (r.x0 + r.x1) / 2, y: (r.y0 + r.y1) / 2, w: W, h: H });
+  }
+  return out;
+}
+
+/** Rounded-rect outline as a closed polygon (radius clamped to half the height). */
+function roundRect(cx: number, cy: number, w: number, h: number, r: number, seg = 5): Vec2[] {
+  r = Math.max(0, Math.min(r, h / 2, w / 2));
+  const pts: Vec2[] = [];
+  const corners: [number, number, number][] = [
+    [cx + w / 2 - r, cy - h / 2 + r, -Math.PI / 2], [cx + w / 2 - r, cy + h / 2 - r, 0],
+    [cx - w / 2 + r, cy + h / 2 - r, Math.PI / 2], [cx - w / 2 + r, cy - h / 2 + r, Math.PI],
+  ];
+  for (const [x, y, a0] of corners) for (let k = 0; k <= seg; k++) {
+    const a = a0 + (k / seg) * (Math.PI / 2);
+    pts.push({ x: x + Math.cos(a) * r, y: y + Math.sin(a) * r });
+  }
+  return pts;
+}
+
+const LABEL_Y = 0.06;
+const tmpColor = new THREE.Color();
+
+/** All plan pills: one merged background mesh (hairline + fill via vertex colours) and a text per label. */
+function PlanLabels({ labels, mpp, dark }: { labels: PlanLabel[]; mpp: number; dark: boolean }) {
+  const geo = useMemo(() => {
+    const pos: number[] = [], col: number[] = [];
+    const push = (poly: Vec2[], c: string) => {
+      const n0 = pos.length;
+      fanTris(poly, LABEL_Y, pos);
+      tmpColor.set(c);
+      for (let k = n0; k < pos.length; k += 3) col.push(tmpColor.r, tmpColor.g, tmpColor.b);
+    };
+    const line = LBL.line * mpp;
+    for (const l of labels) {
+      push(roundRect(l.x, l.y, l.w, l.h, l.h / 2), dark ? '#3a4252' : '#c3cad5');
+      push(roundRect(l.x, l.y, l.w - line * 2, l.h - line * 2, l.h / 2 - line), dark ? '#1a202b' : '#ffffff');
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    return g;
+  }, [labels, mpp, dark]);
+  useEffect(() => () => geo.dispose(), [geo]);
+  if (!labels.length) return null;
+  return (
+    <group>
+      <mesh geometry={geo} renderOrder={20} raycast={noRaycast}>
+        <meshBasicMaterial vertexColors transparent depthTest={false} depthWrite={false} side={THREE.DoubleSide} toneMapped={false} />
+      </mesh>
+      {labels.map(l => (
+        <Text key={l.id} position={[l.x, LABEL_Y + 0.01, l.y + mpp * 0.5]} rotation={[-Math.PI / 2, 0, 0]} scale={mpp} fontSize={LBL.font}
+          color={dark ? '#e6e9ef' : '#0f172a'} anchorX="center" anchorY="middle" renderOrder={21} raycast={noRaycast}
+          material-depthTest={false} material-depthWrite={false} material-toneMapped={false}>
+          {l.text}
+        </Text>
+      ))}
+    </group>
   );
 }
 
@@ -126,50 +272,36 @@ const pillStyle = (dark: boolean): CSSProperties => ({
   background: dark ? '#161b24' : '#ffffff', color: dark ? '#e6e9ef' : '#0f172a',
   border: `1px solid ${dark ? 'rgba(255,255,255,.1)' : 'rgba(15,23,42,.08)'}`,
   boxShadow: dark ? '0 6px 18px rgba(0,0,0,.45)' : '0 6px 18px rgba(15,23,42,.12)',
-  font: '500 11px Inter, ui-sans-serif, system-ui, sans-serif', whiteSpace: 'nowrap',
+  fontWeight: 500, fontSize: 11, fontFamily: 'Inter, ui-sans-serif, system-ui, sans-serif', whiteSpace: 'nowrap',
   transform: 'translate(-50%, calc(-100% - 6px))', pointerEvents: 'none', userSelect: 'none',
 });
 const chipStyle = (on: boolean, dark: boolean): CSSProperties => ({
   padding: '1px 6px', borderRadius: 999, fontWeight: 650, fontSize: 10.5, letterSpacing: '.01em',
   background: on ? ACCENT : dark ? 'rgba(255,255,255,.1)' : '#eef1f5', color: on ? '#fff' : 'inherit',
 });
-const tagStyle = (color: string, dark: boolean): CSSProperties => ({
-  font: '600 11px Inter, ui-sans-serif, system-ui, sans-serif', color, background: dark ? '#161b24' : '#ffffff',
-  padding: '1px 6px', borderRadius: 999, whiteSpace: 'nowrap', pointerEvents: 'none', userSelect: 'none',
-  boxShadow: dark ? '0 2px 8px rgba(0,0,0,.4)' : '0 2px 8px rgba(15,23,42,.12)',
-});
 
-/** Small floating name tag above a hovered or selected item. */
-function Pill({ item, selected, dark }: { item: Item; selected: boolean; dark: boolean }) {
+/** Floating tag above a hovered or selected item: the short label, plus the name while hovered. */
+function Pill({ item, selected, named, dark, plan }: { item: Item; selected: boolean; named: boolean; dark: boolean; plan: boolean }) {
+  // In plan the tag sits just above the footprint's north edge; in 3D it floats over the item.
+  const at: [number, number, number] = plan
+    ? [item.position.x, item.elevation + item.size.h, bounds(footprint(item)).y0]
+    : [item.position.x, item.elevation + item.size.h + 0.12, item.position.y];
   return (
-    <Html position={[item.position.x, item.elevation + item.size.h + 0.12, item.position.y]} zIndexRange={[8, 0]} style={{ pointerEvents: 'none' }}>
-      <div style={pillStyle(dark)}>
-        <span style={chipStyle(selected, dark)}>{item.label}</span>
-        <span>{item.name}</span>
-      </div>
+    <Html position={at} zIndexRange={[8, 0]} style={{ pointerEvents: 'none' }}>
+      {named ? (
+        <div style={pillStyle(dark)}>
+          <span style={chipStyle(selected, dark)}>{item.label}</span>
+          <span>{item.name}</span>
+        </div>
+      ) : (
+        <div style={{ ...pillStyle(dark), ...chipStyle(selected, dark), padding: '2px 7px' }}>{item.label}</div>
+      )}
     </Html>
   );
 }
 
-/** Label painted flat on top of the item, for the plan view. */
-function FlatLabel({ item, dark }: { item: Item; dark: boolean }) {
-  const size = Math.min(0.26, Math.max(0.12, Math.min(item.size.w, item.size.d) * 0.3));
-  return (
-    <Text position={[item.position.x, item.elevation + item.size.h + 0.03, item.position.y]} rotation={[-Math.PI / 2, 0, 0]}
-      fontSize={size} color={dark ? '#e6e9ef' : '#1e293b'} outlineWidth={size * 0.12} outlineColor={dark ? '#0f1218' : '#ffffff'}
-      anchorX="center" anchorY="middle" renderOrder={7} material-toneMapped={false}>
-      {item.label}
-    </Text>
-  );
-}
-
-function FloorTag({ at, text, color, dark }: { at: Vec2; text: string; color: string; dark: boolean }) {
-  return (
-    <Html position={[at.x, 0.1, at.y]} center zIndexRange={[8, 0]} style={{ pointerEvents: 'none' }}>
-      <div style={tagStyle(color, dark)}>{text}</div>
-    </Html>
-  );
-}
+type Bands = Record<Status, { fill: number[]; edge: number[] }>;
+const BAND_Y = 0.03;
 
 export default function Overlays() {
   const project = useStore(s => s.project);
@@ -178,108 +310,148 @@ export default function Overlays() {
   const xray = useStore(s => s.xray);
   const view = useStore(s => s.view);
   const dark = useStore(s => s.theme === 'dark');
-  const dragging = useStore(s => s.gestureBase !== null);
   const { conflicts } = useAnalysis();
   const plan = view === 'plan';
+  const orthoLive = useThree(s => (s.camera as THREE.OrthographicCamera).isOrthographicCamera === true);
+
+  // Plan zoom in quarter-octave steps, so pills keep a steady pixel size without re-laying out every frame.
+  const [zoomStep, setZoomStep] = useState<number | null>(null);
+  const zoomRef = useRef<number | null>(null);
+  useFrame(({ camera }) => {
+    const cam = camera as THREE.OrthographicCamera;
+    if (!cam.isOrthographicCamera) return;
+    const z = Math.round(Math.log2(Math.max(1e-3, cam.zoom)) * 4);
+    if (z !== zoomRef.current) { zoomRef.current = z; setZoomStep(z); }
+  });
+  const mpp = zoomStep === null ? 0 : 1 / Math.pow(2, zoomStep / 4);
+  const showLabels = plan && orthoLive && mpp > 0;
+  const labels = useMemo(() => (showLabels ? layoutLabels(project.items, project.zones, project.hall, mpp) : []),
+    [showLabels, project.items, project.zones, project.hall, mpp]);
 
   const byId = useMemo(() => new Map(project.items.map(i => [i.id, i])), [project.items]);
   const sel = useMemo(() => selection.map(id => byId.get(id)).filter(Boolean) as Item[], [selection, byId]);
+  const statuses = useMemo(() => allStatuses(project, conflicts), [project, conflicts]);
 
   const pills = useMemo(() => {
-    const out: { item: Item; selected: boolean }[] = [];
-    if (sel.length <= MAX_PILLS) for (const i of sel) out.push({ item: i, selected: true });
+    const out: { item: Item; selected: boolean; named: boolean }[] = [];
+    if (sel.length <= MAX_PILLS) for (const i of sel) out.push({ item: i, selected: true, named: i.id === hover });
     const h = hover ? byId.get(hover) : undefined;
-    if (h && !selection.includes(h.id)) out.push({ item: h, selected: false });
+    if (h && !selection.includes(h.id)) out.push({ item: h, selected: false, named: true });
     return out;
   }, [sel, hover, byId, selection]);
 
+  // The hover/selection tag replaces that item's plan pill.
+  const visibleLabels = useMemo(() => {
+    if (!pills.length) return labels;
+    const tagged = new Set(pills.map(p => p.item.id));
+    return labels.filter(l => !tagged.has(l.id));
+  }, [labels, pills]);
+
   const selSegs = useMemo(() => outlineSegs(sel.map(i => footprint(i)), 0.02), [sel]);
 
-  // Live gaps around a single selected item. While it is being dragged the drag feedback shows them instead.
-  const gaps = useMemo(() => (sel.length === 1 && !dragging ? nearestGaps(project, sel[0].id) : []), [project, sel, dragging]);
-  const gapSegs = useMemo(() => {
-    const ok: number[] = [], bad: number[] = [];
-    for (const g of gaps) (g.distance < 0.6 ? bad : ok).push(...dimSegs(g.from, g.to, 0.1));
-    return { ok, bad };
-  }, [gaps]);
+  // Calm by default: only tight and blocked items get a halo.
+  const halos = useMemo(() => {
+    const tight: Item[] = [], blocked: Item[] = [];
+    for (const it of project.items) {
+      const s = statuses.get(it.id)?.status;
+      if (s === 'tight') tight.push(it);
+      else if (s === 'blocked') blocked.push(it);
+    }
+    return { tight, blocked };
+  }, [project.items, statuses]);
 
-  const glows = useMemo(() => {
-    const err = new Set<string>(), warn = new Set<string>();
-    for (const c of conflicts) for (const id of c.ids) (c.severity === 'error' ? err : warn).add(id);
-    warn.forEach(id => { if (err.has(id)) warn.delete(id); });
-    const mk = (s: Set<string>) => [...s].map(id => byId.get(id)).filter((i): i is Item => !!i);
-    return { err: mk(err), warn: mk(warn) };
-  }, [conflicts, byId]);
+  // Status badges only for the hovered or selected items that need attention.
+  const badges = useMemo(() => {
+    const ids = new Set(selection.length <= MAX_PILLS ? selection : []);
+    if (hover) ids.add(hover);
+    const out: { item: Item; status: Exclude<Status, 'ok'> }[] = [];
+    for (const id of ids) {
+      const it = byId.get(id), s = statuses.get(id)?.status;
+      if (it && s && s !== 'ok') out.push({ item: it, status: s });
+    }
+    return out;
+  }, [selection, hover, byId, statuses]);
 
-  // Corridors only speak up when they are too narrow.
-  const narrow = useMemo(() => project.zones.filter(z => z.kind === 'corridor').flatMap(z => {
-    const r = corridorWidth(project, z);
-    if (!r || !isFinite(r.min) || r.ok) return [];
-    const b = bounds(z.polygon);
-    const alongX = b.x1 - b.x0 >= b.y1 - b.y0;
-    const d = alongX ? { x: 0, y: 1 } : { x: 1, y: 0 }, h = r.min / 2;
-    const a = { x: r.at.x - d.x * h, y: r.at.y - d.y * h }, c = { x: r.at.x + d.x * h, y: r.at.y + d.y * h };
-    return [{ id: z.id, segs: dimSegs(a, c, 0.1, 0.14), at: r.at, text: `${fmtM(r.min)} clear · needs ${fmtM(r.required)}` }];
-  }), [project]);
-  const narrowSegs = useMemo(() => narrow.flatMap(n => n.segs), [narrow]);
+  // Access zones: every item in X-ray, otherwise the selected (or carried) items.
+  const bands = useMemo<Bands | null>(() => {
+    const items = xray ? project.items : sel.length <= MAX_BANDS ? sel : [];
+    if (!items.length) return null;
+    const out: Bands = { ok: { fill: [], edge: [] }, tight: { fill: [], edge: [] }, blocked: { fill: [], edge: [] } };
+    for (const it of items) {
+      for (const s of clearanceSides(project, it)) {
+        fanTris(s.poly, BAND_Y, out[s.status].fill);
+        if (s.status !== 'ok') out[s.status].edge.push(...outlineSegs([s.poly], BAND_Y));
+      }
+    }
+    return out;
+  }, [xray, project, sel]);
 
-  const xr = useMemo(() => {
+  // Corridors only speak up where equipment narrows them.
+  const stretches = useMemo(() => {
+    const out: Record<'tight' | 'blocked', { fill: number[]; edge: number[] }> = { tight: { fill: [], edge: [] }, blocked: { fill: [], edge: [] } };
+    for (const s of corridorStretches(project)) {
+      if (s.status === 'ok') continue;
+      fanTris(s.poly, 0.016, out[s.status].fill);
+      out[s.status].edge.push(...outlineSegs([s.poly], 0.016));
+    }
+    return out;
+  }, [project]);
+
+  const reach = useMemo(() => {
     if (!xray) return null;
-    const zones = project.items.map(i => clearanceZone(i));
-    const segs: number[] = [], hatch: number[] = [], reach: number[] = [];
-    for (const z of zones) { segs.push(...outlineSegs([z], 0.03)); hatch.push(...hatchSegs(z, 0.03)); }
-    const circles: { c: Vec2; r: number }[] = [];
+    const segs: number[] = [], circles: { c: Vec2; r: number }[] = [];
     for (const i of project.items) {
       if (!/robot/i.test(i.assetId) && !/robot/i.test(i.name)) continue;
       const r = i.size.w < 0.5 ? 0.58 : i.size.w * 2.5;
       circles.push({ c: i.position, r });
       for (let k = 0; k < 48; k++) {
         const a0 = (k / 48) * Math.PI * 2, a1 = ((k + 1) / 48) * Math.PI * 2;
-        reach.push(
+        segs.push(
           i.position.x + Math.cos(a0) * r, 0.04, i.position.y + Math.sin(a0) * r,
           i.position.x + Math.cos(a1) * r, 0.04, i.position.y + Math.sin(a1) * r,
         );
       }
     }
-    return { zones, segs, hatch, reach, circles };
+    return { segs, circles };
   }, [xray, project.items]);
+
+  const okFill = xray ? (dark ? 0.16 : 0.12) : dark ? 0.22 : 0.16;
 
   return (
     <group>
-      {plan && project.items.map(i => <FlatLabel key={i.id} item={i} dark={dark} />)}
-      {view !== 'walk' && pills.map(p => <Pill key={p.item.id} item={p.item} selected={p.selected} dark={dark} />)}
+      {showLabels && <PlanLabels labels={visibleLabels} mpp={mpp} dark={dark} />}
+      {view !== 'walk' && pills.map(p => <Pill key={p.item.id} item={p.item} selected={p.selected} named={p.named} dark={dark} plan={plan} />)}
+      {view !== 'walk' && badges.map(b => <Badge key={b.item.id} item={b.item} status={b.status} dark={dark} />)}
 
       <Lines segs={selSegs} color={ACCENT} opacity={0.75} onTop />
-      {gaps.length > 0 && (
+
+      <Halos items={halos.tight} color={STATUS_COLOR.tight} opacity={0.95} />
+      <Halos items={halos.blocked} color={STATUS_COLOR.blocked} opacity={0.95} />
+
+      <Tris pos={stretches.tight.fill} color={STATUS_COLOR.tight} opacity={0.26} order={4} />
+      <Tris pos={stretches.blocked.fill} color={STATUS_COLOR.blocked} opacity={0.3} order={4} />
+      <Lines segs={stretches.tight.edge} color={STATUS_COLOR.tight} opacity={0.8} />
+      <Lines segs={stretches.blocked.edge} color={STATUS_COLOR.blocked} opacity={0.85} />
+
+      {bands && (
         <>
-          <Lines segs={gapSegs.ok} color={ACCENT} onTop />
-          <Lines segs={gapSegs.bad} color={RED} onTop />
-          {gaps.map((g, k) => (
-            <FloorTag key={k} at={{ x: (g.from.x + g.to.x) / 2, y: (g.from.y + g.to.y) / 2 }}
-              text={fmtM(g.distance)} color={g.distance < 0.6 ? RED : ACCENT} dark={dark} />
-          ))}
+          <Tris pos={bands.ok.fill} color={STATUS_COLOR.ok} opacity={okFill} order={3} />
+          <Tris pos={bands.tight.fill} color={STATUS_COLOR.tight} opacity={0.32} order={3} />
+          <Tris pos={bands.blocked.fill} color={STATUS_COLOR.blocked} opacity={0.36} order={3} />
+          <Lines segs={bands.tight.edge} color={STATUS_COLOR.tight} opacity={0.7} />
+          <Lines segs={bands.blocked.edge} color={STATUS_COLOR.blocked} opacity={0.75} />
         </>
       )}
 
-      {glows.err.map(i => <Glow key={'e' + i.id} item={i} color={RED} opacity={dark ? 0.6 : 0.5} />)}
-      {glows.warn.map(i => <Glow key={'w' + i.id} item={i} color={AMBER} opacity={dark ? 0.5 : 0.42} />)}
-      {conflicts.map(c => <SpotGlow key={c.id} at={c.at} color={c.severity === 'error' ? RED : AMBER} />)}
-
-      <Lines segs={narrowSegs} color={RED} onTop />
-      {narrow.map(n => <FloorTag key={n.id} at={{ x: n.at.x, y: n.at.y }} text={n.text} color={RED} dark={dark} />)}
-
-      {xr && (
+      {reach && (
         <>
-          {xr.zones.map((z, k) => <Fill key={k} poly={z} color={ACCENT} opacity={0.12} y={0.03} />)}
-          <Lines segs={xr.hatch} color={ACCENT} opacity={0.35} />
-          <Lines segs={xr.segs} color={ACCENT} opacity={0.8} />
-          {xr.circles.map((c, k) => (
+          {reach.circles.map((c, k) => (
             <mesh key={k} position={[c.c.x, 0.035, c.c.y]} rotation-x={-Math.PI / 2} renderOrder={1} raycast={noRaycast}>
               <circleGeometry args={[c.r, 48]} />
-              <meshBasicMaterial color={AMBER} transparent opacity={0.12} depthWrite={false} toneMapped={false} />
+              <meshBasicMaterial color={ACCENT} transparent opacity={0.08} depthWrite={false} toneMapped={false} />
             </mesh>
           ))}
-          <Lines segs={xr.reach} color={AMBER} opacity={0.9} />
+          <Lines segs={reach.segs} color={ACCENT} opacity={0.7} />
         </>
       )}
     </group>

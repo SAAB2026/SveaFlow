@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { asSiteProject } from './site';
-import type { Item, Project } from './types';
-import { entersZone, firstIssue, moveIssues, nextLabel, placementIssues, snapBox, snapMove, prefixOf } from './snap';
+import type { Building, Item, Project } from './types';
+import {
+  buildingCentre, entersZone, firstIssue, kerbs, moveIssues, nextLabel, placementIssues, quarterTurn, snapBox, snapBuilding,
+  snapBuildingAt, snapMove, snapSiteBox, prefixOf,
+} from './snap';
 import { rect } from './geometry';
 
 const item = (id: string, x: number, y: number, w: number, d: number, extra: Partial<Item> = {}): Item => ({
@@ -144,5 +147,85 @@ describe('labels', () => {
     expect(nextLabel([{ label: 'M1' }, { label: 'M11' }, { label: 'MIG' }, { label: 'A5' }], 'M')).toBe('M12');
     expect(nextLabel([{ label: 'M1' }], 'A')).toBe('A1');
     expect(prefixOf('M10')).toBe('M');
+  });
+});
+
+describe('site snapping', () => {
+  const bld = (id: string, x: number, y: number, w: number, d: number, rotation = 0): Building => ({
+    id, name: id, kind: 'workshop', origin: { x, y }, rotation, color: '#000',
+    doc: { hall: { width: w, depth: d, height: 6, walls: [], openings: [] }, zones: [], items: [], flows: [] },
+  });
+  const siteProject = (buildings: Building[]): Project => ({
+    ...project([]),
+    site: {
+      width: 100, depth: 80, flows: [],
+      elements: [{ id: 'r', kind: 'road', path: [{ x: 10, y: 0 }, { x: 10, y: 80 }], width: 6 }],
+    },
+    // The active building's live hall is the project's top-level one.
+    hall: buildings[0].doc.hall, buildings, activeBuildingId: buildings[0].id,
+  });
+
+  it('finds both kerbs of a straight road', () => {
+    const { xs, ys } = kerbs(siteProject([bld('a', 40, 40, 10, 10)]).site);
+    expect(xs.map(k => k.v).sort((a, b) => a - b)).toEqual([7, 13]);
+    expect(ys).toHaveLength(0);
+  });
+
+  it('lands a box edge on the nearby kerb, outside the road, and snaps the other axis to the grid', () => {
+    const p = siteProject([bld('a', 40, 40, 10, 10)]);
+    const r = snapSiteBox(p.site, { x0: 0, y0: 0, x1: 4, y1: 4 }, { x: 14.2, y: 20.4 });
+    close(r.delta.x, 13); // west edge on the east kerb
+    close(r.delta.y, 20);
+    expect(r.guides).toHaveLength(1);
+    close(r.guides[0].a.x, 13);
+    const west = snapSiteBox(p.site, { x0: 0, y0: 0, x1: 4, y1: 4 }, { x: 4.4, y: 20 });
+    close(west.delta.x + 4, 7); // east edge on the west kerb
+  });
+
+  it('ignores kerbs that are far away or not alongside', () => {
+    const p = siteProject([bld('a', 40, 40, 10, 10)]);
+    const far = snapSiteBox(p.site, { x0: 0, y0: 0, x1: 4, y1: 4 }, { x: 20.3, y: 20 });
+    close(far.delta.x, 20);
+    expect(far.guides).toHaveLength(0);
+    const below = snapSiteBox(p.site, { x0: 0, y0: 0, x1: 4, y1: 4 }, { x: 14.2, y: 90 });
+    close(below.delta.x, 14);
+  });
+
+  it('moves a building by its centre on the 1 m grid and blocks overlap', () => {
+    const p = siteProject([bld('a', 40, 40, 10, 10), bld('b', 60, 40, 10, 10)]);
+    const ok = snapBuilding(p, 'a', { x: 45.4, y: 20.3 }, 0)!;
+    close(ok.origin.x, 40);
+    close(ok.origin.y, 15);
+    expect(ok.blocked).toBe(false);
+    expect(snapBuilding(p, 'a', { x: 62, y: 45 }, 0)!.blocked).toBe(true);
+    // Wall to wall is allowed.
+    expect(snapBuilding(p, 'a', { x: 55, y: 45 }, 0)!.blocked).toBe(false);
+  });
+
+  it('turns a building about its centre in quarter turns', () => {
+    const p = siteProject([bld('a', 40, 40, 20, 10)]);
+    const c = buildingCentre(p.buildings[0]);
+    const r = snapBuilding(p, 'a', c, 95)!;
+    expect(r.rotation).toBe(90);
+    const turned = { ...p.buildings[0], origin: r.origin, rotation: r.rotation };
+    close(buildingCentre(turned).x, c.x);
+    close(buildingCentre(turned).y, c.y);
+    expect(quarterTurn(-90)).toBe(270);
+  });
+
+  it('places a new building that is not on the site yet', () => {
+    const p = siteProject([bld('a', 40, 40, 10, 10)]);
+    const r = snapBuildingAt(p, bld('new', 0, 0, 8, 6), { x: 17.3, y: 30 }, 0);
+    close(r.origin.x, 13); // pulled onto the kerb
+    expect(r.blocked).toBe(false);
+    expect(snapBuildingAt(p, bld('new', 0, 0, 8, 6), { x: 44, y: 44 }, 0).blocked).toBe(true);
+  });
+
+  it('blocks leaving the compound', () => {
+    const p = siteProject([bld('a', 40, 40, 10, 10)]);
+    const r = snapBuilding(p, 'a', { x: 97, y: 40 }, 0)!;
+    expect(r.outside).toBe(true);
+    expect(r.overlap).toBe(false);
+    expect(r.blocked).toBe(true);
   });
 });

@@ -1,8 +1,10 @@
 import { useEffect } from 'react';
-import { useStore, uid } from '../core/store';
-import type { Id, Item, ViewMode } from '../core/types';
-import { nextLabel, prefixOf } from '../core/snap';
-import { dropFx, usePlaceFx } from '../render/fx/state';
+import { useStore } from '../core/store';
+import type { Id, ViewMode } from '../core/types';
+import * as A from '../core/actions';
+import { buildingKey, enterBuildingView, hand, turnHeld } from '../render/fx/state';
+import { holdRecent } from './Hotbar';
+import { openRadialOnSelection } from './RadialMenu';
 import * as sfx from './sfx';
 
 const isTyping = (t: EventTarget | null) => {
@@ -13,24 +15,21 @@ const isTyping = (t: EventTarget | null) => {
 
 const r4 = (v: number) => +v.toFixed(4);
 
-/** Rotate items about their common centre by `deg` (CCW from above). */
-function rotatePatches(items: Item[], deg: number) {
-  const cx = items.reduce((a, i) => a + i.position.x, 0) / items.length;
-  const cy = items.reduce((a, i) => a + i.position.y, 0) / items.length;
-  const t = (deg * Math.PI) / 180, c = Math.cos(t), s = Math.sin(t);
-  return items.map(i => {
-    const dx = i.position.x - cx, dy = i.position.y - cy;
-    return {
-      id: i.id,
-      patch: {
-        rotation: r4((((i.rotation + deg) % 360) + 360) % 360),
-        position: { x: r4(cx + dx * c + dy * s), y: r4(cy - dx * s + dy * c) },
-      },
-    };
-  });
-}
+/** Hovered, then selected building (site view). */
+const pointedBuilding = (): Id | null => {
+  const s = useStore.getState();
+  return buildingKey(s.hover) ?? s.selection.map(buildingKey).find((x): x is Id => !!x) ?? null;
+};
 
-const VIEWS: Record<string, ViewMode> = { '1': 'plan', '2': 'orbit', '3': 'walk' };
+const onControl = (t: EventTarget | null) => !!(t as HTMLElement | null)?.closest?.('button, a, [role="button"], [role="option"], [role="menuitem"], [role="tab"]');
+
+/** Tab cycles the views only while nothing in particular has focus (the page or the 3D view). */
+const onStage = (t: EventTarget | null) => {
+  const el = t as HTMLElement | null;
+  return !el || el === document.body || el === document.documentElement || el.tagName === 'CANVAS';
+};
+
+const VIEW_CYCLE: ViewMode[] = ['site', 'plan', 'orbit', 'walk'];
 
 export function useShortcuts() {
   useEffect(() => {
@@ -40,6 +39,7 @@ export function useShortcuts() {
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
       const sel = s.project.items.filter(i => s.selection.includes(i.id));
+      const ids = sel.map(i => i.id);
       const free = sel.filter(i => !i.locked);
       const handled = () => e.preventDefault();
 
@@ -53,42 +53,46 @@ export function useShortcuts() {
         if (key === 'z' && !e.shiftKey) { handled(); if (s.past.length) { s.undo(); sfx.undo(); } }
         else if ((key === 'z' && e.shiftKey) || key === 'y') { handled(); if (s.future.length) { s.redo(); sfx.redo(); } }
         else if (key === 'a') { handled(); s.select(s.project.items.map(i => i.id)); }
-        else if (key === 'd') {
-          handled();
-          if (!sel.length) return;
-          const groups = new Map<Id, Id>();
-          const all = [...s.project.items];
-          const copies: Item[] = sel.map(i => {
-            const copy: Item = {
-              ...i, id: uid('it'), label: nextLabel(all, prefixOf(i.label)), locked: false,
-              position: { x: r4(i.position.x + 0.5), y: r4(i.position.y + 0.5) },
-              groupId: i.groupId ? groups.get(i.groupId) ?? (groups.set(i.groupId, uid('g')).get(i.groupId)) : undefined,
-              props: { ...i.props }, size: { ...i.size },
-            };
-            all.push(copy);
-            return copy;
-          });
-          s.apply({ t: 'addItems', items: copies }, 'Duplicate');
-          s.select(copies.map(c => c.id));
-        }
+        else if (key === 'd') { handled(); A.duplicate(ids); }
         return;
       }
       if (e.altKey) return;
 
+      if (e.key === 'Tab') {
+        if (!onStage(e.target) || hand.cancel) return;
+        handled();
+        const i = VIEW_CYCLE.indexOf(s.view);
+        const next = i < 0 ? VIEW_CYCLE[0] : VIEW_CYCLE[(i + (e.shiftKey ? -1 : 1) + VIEW_CYCLE.length) % VIEW_CYCLE.length];
+        s.set({ view: next, hover: null });
+        return;
+      }
+
+      if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+        if (onControl(e.target)) return;
+        if (openRadialOnSelection()) handled();
+        return;
+      }
+
       switch (e.key) {
         case 'Escape':
+          if (hand.cancel) { handled(); hand.cancel(); return; }
+          if (s.placing) sfx.undo();
           s.set({ placing: null, tool: 'select' });
           s.select([]);
           return;
+        case 'Enter': {
+          if (s.view !== 'site' || onControl(e.target)) return;
+          const id = pointedBuilding();
+          if (id) { handled(); enterBuildingView(id); }
+          return;
+        }
         case 'Delete':
         case 'Backspace': {
+          const bid = s.view === 'site' ? s.selection.map(buildingKey).find((x): x is Id => !!x) : null;
+          if (bid) { handled(); A.removeBuilding(bid); return; }
           if (!free.length) return;
           handled();
-          const gone = new Set(free.map(i => i.id));
-          const flows = s.project.flows.map(f => ({ ...f, steps: f.steps.filter(st => !gone.has(st.itemId)) }));
-          const changed = flows.some((f, k) => f.steps.length !== s.project.flows[k].steps.length);
-          s.apply(changed ? [{ t: 'removeItems', ids: [...gone] }, { t: 'setFlows', flows }] : { t: 'removeItems', ids: [...gone] }, 'Delete');
-          s.select(s.selection.filter(id => !gone.has(id)));
+          A.remove(ids);
           return;
         }
         case 'ArrowUp': case 'ArrowDown': case 'ArrowLeft': case 'ArrowRight': {
@@ -106,16 +110,29 @@ export function useShortcuts() {
           return;
       }
 
-      if (VIEWS[e.key]) { s.set({ view: VIEWS[e.key] }); return; }
+      // 1-9: take a recently placed asset in hand.
+      if (/^[1-9]$/.test(e.key)) {
+        if (holdRecent(+e.key - 1)) handled();
+        return;
+      }
 
       switch (key) {
-        case 'r':
-          if (s.placing) { handled(); usePlaceFx.getState().rotate(e.shiftKey ? -90 : 90); return; }
-          if (!free.length) return;
+        case 'r': case 'q': case 'e': {
+          // Q and R turn counter-clockwise, E clockwise; Shift turns 15°.
+          const deg = (key === 'e' ? -1 : 1) * (e.shiftKey ? 15 : 90);
+          if (turnHeld(deg)) { handled(); sfx.snap(); return; }
+          if (!free.length || (s.view !== 'plan' && s.view !== 'orbit')) return;
           handled();
-          s.apply({ t: 'updateItems', patches: rotatePatches(free, e.shiftKey ? 15 : 90) }, 'Rotate');
-          dropFx(useStore.getState().project.items.filter(i => free.some(f => f.id === i.id)));
+          A.rotate(ids, deg);
           return;
+        }
+        case 'b': {
+          handled();
+          if (s.view === 'site') enterBuildingView(pointedBuilding() ?? s.project.activeBuildingId);
+          else { s.set({ view: 'site', placing: null, hover: null }); s.select([]); }
+          sfx.pick();
+          return;
+        }
         case 'v': s.set({ tool: 'select' }); return;
         case 'x': s.set({ xray: !s.xray }); return;
         case 'f': { const on = !s.showFlow; s.set({ showFlow: on, animateFlow: on }); return; }
@@ -123,13 +140,7 @@ export function useShortcuts() {
         case 'g':
           if (!sel.length) return;
           handled();
-          if (e.shiftKey) {
-            if (!sel.some(i => i.groupId)) return;
-            s.apply({ t: 'updateItems', patches: sel.map(i => ({ id: i.id, patch: { groupId: undefined } })) }, 'Ungroup');
-          } else if (sel.length > 1) {
-            const g = uid('g');
-            s.apply({ t: 'updateItems', patches: sel.map(i => ({ id: i.id, patch: { groupId: g } })) }, 'Group');
-          }
+          A.group(ids, e.shiftKey);
           return;
       }
     };

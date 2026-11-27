@@ -4,6 +4,7 @@ import {
   type Material, type Side, type Texture,
 } from 'three';
 import type { Role } from './kit';
+import { patchLook } from '../look/patchLook';
 
 export const ACCENT = '#0b5fff';
 
@@ -110,9 +111,10 @@ export function roleMaterial(role: Role, color: string, look: Look): Material {
   const hit = mats.get(key);
   if (hit) return hit;
   const b = baseFor(role, color);
-  const m = new MeshStandardMaterial({
+  // Lens shading (Status, Flow, Safety, Blueprint) and the soft style pass; switching lenses never recompiles.
+  const m = patchLook(new MeshStandardMaterial({
     color: b.color, roughness: b.rough, metalness: b.metal, flatShading: true, side: b.side ?? FrontSide,
-  });
+  }));
   const map = b.map?.();
   if (map) m.map = map;
   if (b.emissive) { m.emissive.set(b.emissive); m.emissiveIntensity = b.ei ?? 0.3; }

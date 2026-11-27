@@ -1,46 +1,37 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { Html, Line } from '@react-three/drei';
-import { useStore, uid } from '../core/store';
+import { applyOp, useStore, uid } from '../core/store';
 import type { Id, Item, Project, Vec2 } from '../core/types';
-import { bounds, fmtM, footprint, rad, rect } from '../core/geometry';
+import { bounds, footprint, rad, rect } from '../core/geometry';
 import {
   firstIssue, labelPrefix, moveIssues, nextLabel, placementIssues, snapBox, snapMove,
   type Gap, type Guide, type Issue, type MoveIssues, type SnapOpts,
 } from '../core/snap';
+import { isSiteAsset } from '../catalog/siteCatalog';
 import ItemModel from './ItemModel';
 import DropRing from './fx/DropRing';
 import { useItemFx } from './fx/useItemFx';
-import { dropFx, fx, shakeFx, usePlaceFx } from './fx/state';
+import { useHand } from './fx/useHand';
+import { ACCENT, CarryShadow, FootPlate, RotateHint, WARN, tag, type Plate } from './fx/Hints';
+import { cancelGesture, clearHand, dropFx, finishSpringBack, fx, hand, shakeFx, springBack, usePlaceFx } from './fx/state';
+import { remove as removeItems, rotatePatches, withGroups } from '../core/actions';
+import { openRadial } from '../ui/RadialMenu';
 import * as sfx from '../ui/sfx';
 
-const ACCENT = '#0b5fff';
-const VALID = '#16a34a';
-const WARN = '#e11d48';
 const DRAG_PX = 3;
 const Y = 0.02;
 const CARRY = 0.04;
 const SHAKE_MS = 320;
+/** A right press shorter and stiller than this opens the radial menu; longer or moving pans the camera. */
+const RIGHT_MS = 300;
+/** Touch press held still this long opens the radial menu. */
+const LONG_MS = 450;
 const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 const tmp = new THREE.Vector3();
 const ndc = new THREE.Vector2();
 const caster = new THREE.Raycaster();
-const noRaycast = () => {};
-
-// Footprint plate: one shared unit quad plus outline, scaled per item.
-const plateGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-const edgeGeo = new THREE.BufferGeometry().setFromPoints(
-  [[-0.5, -0.5], [0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [0.5, 0.5], [-0.5, 0.5], [-0.5, 0.5], [-0.5, -0.5]].map(([x, z]) => new THREE.Vector3(x, 0, z)),
-);
-const plateMat = (color: string) => new THREE.MeshBasicMaterial({
-  color, transparent: true, opacity: 0.25, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
-});
-const PLATE = { ok: plateMat(VALID), bad: plateMat(WARN) };
-const EDGE = {
-  ok: new THREE.LineBasicMaterial({ color: VALID, transparent: true, opacity: 0.8, depthWrite: false }),
-  bad: new THREE.LineBasicMaterial({ color: WARN, transparent: true, opacity: 0.85, depthWrite: false }),
-};
 
 function itemIdOf(o: THREE.Object3D | null): Id | null {
   for (let x = o; x; x = x.parent) if (typeof x.userData?.itemId === 'string') return x.userData.itemId as Id;
@@ -49,28 +40,26 @@ function itemIdOf(o: THREE.Object3D | null): Id | null {
 
 const hitFloor = (ray: THREE.Ray): Vec2 | null => (ray.intersectPlane(floorPlane, tmp) ? { x: tmp.x, y: tmp.z } : null);
 
-/** Ids plus every item sharing a group with one of them. */
-function withGroups(items: Item[], ids: Id[]): Id[] {
-  const groups = new Set(items.filter(i => ids.includes(i.id) && i.groupId).map(i => i.groupId));
-  return items.filter(i => ids.includes(i.id) || (i.groupId && groups.has(i.groupId))).map(i => i.id);
-}
-
 const snapOpts = (alt: boolean): SnapOpts => (useStore.getState().snap && !alt ? {} : { grid: 0, align: false });
 const angleOf = (c: Vec2, p: Vec2) => (Math.atan2(-(p.y - c.y), p.x - c.x) * 180) / Math.PI;
 const norm = (deg: number) => +(((deg % 360) + 360) % 360).toFixed(3);
+/** Views of the inside of the active building, where this layer is live. */
+const inHall = () => { const v = useStore.getState().view; return v === 'plan' || v === 'orbit' || v === 'walk'; };
+/** The hall layer handles equipment; site things are placed by the site layer. */
+const holdsEquipment = () => { const p = useStore.getState().placing; return !!p && !isSiteAsset(p); };
 
 /** Stable key of the lines a box is aligned to, so a tick plays once per new alignment. */
 const guideKey = (gs: Guide[]) => gs.map(g => (Math.abs(g.a.x - g.b.x) < 1e-6 ? `x${g.a.x.toFixed(3)}` : `y${g.a.y.toFixed(3)}`)).sort().join('|');
 
-type Drag = { cx: number; cy: number; active: boolean; shift: boolean; mod: boolean } & (
-  | { kind: 'item'; start: Vec2; base: Project; ids: Id[]; onClick: Id[] | null }
+type Drag = { cx: number; cy: number; active: boolean; shift: boolean; mod: boolean; pointerId: number } & (
+  | { kind: 'item'; start: Vec2; base: Project; ids: Id[]; onClick: Id[] | null; last: { p: Vec2; alt: boolean } | null }
   | { kind: 'box'; start: Vec2 }
   | { kind: 'rotate'; id: Id; centre: Vec2; a0: number; rot0: number }
   | { kind: 'click' }
   | { kind: 'place' }
 );
+type ItemDrag = Extract<Drag, { kind: 'item' }>;
 
-interface Plate { x: number; y: number; rot: number; w: number; d: number }
 interface Feedback { guides: Guide[]; gaps: Gap[]; plates: Plate[]; issue: string | null }
 interface GhostState extends Feedback { pos: Vec2; rot: number }
 
@@ -78,16 +67,6 @@ const loop = (poly: Vec2[], y = Y) => [...poly, poly[0]].map(p => [p.x, y, p.y] 
 
 const issueText = (issue: Issue | null, i: MoveIssues): string | null =>
   issue === 'outside' ? 'Outside hall' : issue === 'overlap' ? 'Overlaps' : issue === 'zone' ? i.zoneName ?? 'Blocked zone' : null;
-
-/** Footprint tint, padded so a rim stays visible around an opaque item seen from above. */
-function FootPlate({ p, bad, pad = 0.08 }: { p: Plate; bad: boolean; pad?: number }) {
-  return (
-    <group position={[p.x, 0.012, p.y]} rotation-y={rad(p.rot)} scale={[p.w + 2 * pad, 1, p.d + 2 * pad]}>
-      <mesh geometry={plateGeo} material={bad ? PLATE.bad : PLATE.ok} raycast={noRaycast} renderOrder={1} />
-      <lineSegments geometry={edgeGeo} material={bad ? EDGE.bad : EDGE.ok} raycast={noRaycast} renderOrder={1} />
-    </group>
-  );
-}
 
 export default function Interaction({ children }: { children?: ReactNode }) {
   const get = useThree(s => s.get);
@@ -102,16 +81,18 @@ export default function Interaction({ children }: { children?: ReactNode }) {
   const [box, setBox] = useState<{ a: Vec2; b: Vec2 } | null>(null);
   const [ghost, setGhostState] = useState<GhostState | null>(null);
   const ghostRef = useRef<GhostState | null>(null);
-  const [angle, setAngle] = useState<number | null>(null);
   const [ringHot, setRingHot] = useState(false);
+  const longPress = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  const placing = useStore(s => s.placing);
+  const placingAny = useStore(s => s.placing);
+  const placing = placingAny && !isSiteAsset(placingAny) ? placingAny : null;
   const view = useStore(s => s.view);
   const tool = useStore(s => s.tool);
   const hall = useStore(s => s.project.hall);
   const ringItem = useStore(s => (s.selection.length === 1 ? s.project.items.find(i => i.id === s.selection[0]) ?? null : null));
 
   useItemFx(root);
+  useHand(() => inHall() && useStore.getState().tool === 'select');
 
   const setGhost = (g: GhostState | null) => { ghostRef.current = g; setGhostState(g); };
 
@@ -143,7 +124,7 @@ export default function Interaction({ children }: { children?: ReactNode }) {
   const updateGhost = (p: Vec2, alt: boolean) => {
     const s = useStore.getState();
     const a = s.placing;
-    if (!a) return;
+    if (!a || isSiteAsset(a)) return;
     lastPt.current = { p, alt };
     const rot = usePlaceFx.getState().rot;
     const local = bounds(footprint({ position: { x: 0, y: 0 }, rotation: rot, size: a.size }));
@@ -160,7 +141,7 @@ export default function Interaction({ children }: { children?: ReactNode }) {
     const s = useStore.getState();
     const a = s.placing;
     const g = ghostRef.current;
-    if (!a || !g) return;
+    if (!a || !g || isSiteAsset(a)) return;
     if (g.issue) { sfx.invalid(); shakeFx(); return; }
     const item: Item = {
       id: uid('it'), assetId: a.id, label: nextLabel(s.project.items, labelPrefix(a.category)), name: a.name,
@@ -176,6 +157,51 @@ export default function Interaction({ children }: { children?: ReactNode }) {
     else s.set({ placing: null });
   };
 
+  /** Preview the carried items moved so the grab point follows the pointer. */
+  const moveCarried = (d: ItemDrag, p: Vec2, alt: boolean) => {
+    d.last = { p, alt };
+    const s = useStore.getState();
+    const r = snapMove(d.base, d.ids, { x: p.x - d.start.x, y: p.y - d.start.y }, snapOpts(alt));
+    const byId = new Map(d.base.items.map(i => [i.id, i]));
+    s.preview({ t: 'updateItems', patches: d.ids.map(id => {
+      const o = byId.get(id)!;
+      return { id, patch: { rotation: o.rotation, position: { x: +(o.position.x + r.delta.x).toFixed(4), y: +(o.position.y + r.delta.y).toFixed(4) } } };
+    }) });
+    const issues = moveIssues(d.base, d.ids, r.delta);
+    const issue = issueText(firstIssue(issues), issues);
+    lastBad.current = !!issue;
+    tick(r.guides);
+    cursor(issue ? 'not-allowed' : 'grabbing');
+    const plates = d.ids.map(id => {
+      const i = byId.get(id)!;
+      return { x: i.position.x + r.delta.x, y: i.position.y + r.delta.y, rot: i.rotation, w: i.size.w, d: i.size.d };
+    });
+    // A single item's gaps are already labelled by the selection overlay.
+    setFb({ guides: r.guides, gaps: d.ids.length > 1 ? r.gaps : [], plates, issue });
+  };
+
+  /** Turn the carried items about their common centre and keep them under the pointer. */
+  const rotateCarried = (deg: number) => {
+    const d = drag.current;
+    if (!d || d.kind !== 'item' || !d.active || !d.ids.length) return;
+    d.base = applyOp(d.base, { t: 'updateItems', patches: rotatePatches(d.base.items.filter(i => d.ids.includes(i.id)), deg) });
+    if (d.last) moveCarried(d, d.last.p, d.last.alt);
+  };
+
+  /** Glide items from where they are now back to where the gesture started, then spring them. */
+  const returnItems = (ids: Id[]) => {
+    const s = useStore.getState();
+    const base = s.gestureBase;
+    if (!base) return;
+    const from = new Map(s.project.items.filter(i => ids.includes(i.id)).map(i => [i.id, i.position]));
+    const to = new Map(base.items.filter(i => ids.includes(i.id)).map(i => [i.id, i]));
+    const live = ids.filter(id => from.has(id) && to.has(id));
+    springBack(e => ({ t: 'updateItems', patches: live.map(id => {
+      const a = from.get(id)!, b = to.get(id)!;
+      return { id, patch: { rotation: b.rotation, position: { x: a.x + (b.position.x - a.x) * e, y: a.y + (b.position.y - a.y) * e } } };
+    }) }), () => dropFx(base.items.filter(i => live.includes(i.id))));
+  };
+
   // Handlers read through a ref so window and DOM listeners always see the latest closures.
   const latest = useRef({ updateGhost, placeAt, floorAt });
   latest.current = { updateGhost, placeAt, floorAt };
@@ -188,7 +214,7 @@ export default function Interaction({ children }: { children?: ReactNode }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [placing]);
 
-  // Turning the ghost with R re-snaps it where it is.
+  // Turning the ghost re-snaps it where it is.
   useEffect(() => usePlaceFx.subscribe((st, prev) => {
     if (st.rot !== prev.rot && lastPt.current) latest.current.updateGhost(lastPt.current.p, lastPt.current.alt);
   }), []);
@@ -197,14 +223,14 @@ export default function Interaction({ children }: { children?: ReactNode }) {
   useEffect(() => {
     const el = get().gl.domElement;
     const over = (e: DragEvent) => {
-      if (!useStore.getState().placing) return;
+      if (!holdsEquipment() || !inHall()) return;
       e.preventDefault();
       if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
       const p = latest.current.floorAt(e.clientX, e.clientY);
       if (p) latest.current.updateGhost(p, e.altKey);
     };
     const drop = (e: DragEvent) => {
-      if (!useStore.getState().placing) return;
+      if (!holdsEquipment() || !inHall()) return;
       e.preventDefault();
       const p = latest.current.floorAt(e.clientX, e.clientY);
       if (p) latest.current.updateGhost(p, e.altKey);
@@ -230,36 +256,95 @@ export default function Interaction({ children }: { children?: ReactNode }) {
     else { g.position.x = 0.07 * Math.sin(k * Math.PI * 7) * (1 - k); invalidate(); }
   });
 
+  /** End the current drag without committing anything and restore the camera and cursor. */
+  const release = (): Drag | null => {
+    const d = drag.current;
+    drag.current = null;
+    clearTimeout(longPress.current);
+    fx.carried = [];
+    clearHand();
+    window.removeEventListener('pointermove', onWinMove);
+    window.removeEventListener('pointerup', onWinUp);
+    window.removeEventListener('pointercancel', onWinUp);
+    if (d) { try { get().gl.domElement.releasePointerCapture(d.pointerId); } catch { /* not captured */ } }
+    setControls(true);
+    cursor('auto');
+    setFb(null); setBox(null);
+    lastGuides.current = '';
+    return d;
+  };
+
+  /** Right-click while carrying: the carried items are removed (one undo step brings them back where they were). */
+  const removeCarried = () => {
+    const d = release();
+    if (!d || d.kind !== 'item' || !d.ids.length) return;
+    cancelGesture();
+    removeItems(d.ids);
+  };
+
+  /** Open the radial menu on an item: on the whole selection when the item is in it, else on the item and its group. */
+  const openMenuFor = (id: Id, x: number, y: number, held: boolean) => {
+    const s = useStore.getState();
+    const live = new Set(s.project.items.map(i => i.id));
+    if (!live.has(id)) return;
+    const ids = s.selection.includes(id) ? s.selection.filter(x => live.has(x)) : withGroups(s.project.items, [id]);
+    if (!s.selection.includes(id)) s.select(ids);
+    openRadial(x, y, { kind: 'items', ids }, held);
+  };
+
+  /** A quick, still right-click on an item opens the radial menu; a right-drag keeps panning the camera. */
+  const onRightDown = (e: ThreeEvent<PointerEvent>) => {
+    const s = useStore.getState();
+    if (!inHall() || s.view === 'walk' || s.tool !== 'select' || s.placing || drag.current) return;
+    const id = itemIdOf(e.object);
+    if (!id) return;
+    e.stopPropagation();
+    const r = { id, cx: e.clientX, cy: e.clientY, t: performance.now() };
+    const far = (ev: PointerEvent) => Math.hypot(ev.clientX - r.cx, ev.clientY - r.cy) >= DRAG_PX;
+    const done = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+    };
+    const move = (ev: PointerEvent) => { if (far(ev)) done(); };
+    const up = (ev: PointerEvent) => {
+      if (ev.button !== 2) return;
+      done();
+      if (!far(ev) && performance.now() - r.t < RIGHT_MS && !drag.current) openMenuFor(r.id, r.cx, r.cy, false);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+
+  /** Esc while carrying: back to where they were picked up. */
+  const cancelCarried = () => {
+    const d = release();
+    if (!d) return;
+    if (d.kind === 'item') returnItems(d.ids);
+    else if (d.kind === 'rotate') returnItems([d.id]);
+    sfx.undo();
+  };
+
   const onWinMove = (ev: PointerEvent) => {
     const d = drag.current;
     if (!d) return;
     if (!d.active) {
       if (Math.hypot(ev.clientX - d.cx, ev.clientY - d.cy) < DRAG_PX) return;
       d.active = true;
-      if (d.kind === 'item' && d.ids.length) { fx.carried = d.ids; lastGuides.current = ''; sfx.pick(); }
+      if (d.kind === 'item' && d.ids.length) {
+        fx.carried = d.ids;
+        lastGuides.current = '';
+        hand.rotate = rotateCarried;
+        hand.secondary = removeCarried;
+        hand.cancel = cancelCarried;
+        sfx.pick();
+      } else if (d.kind === 'rotate') hand.cancel = cancelCarried;
+      else if (d.kind === 'box') hand.secondary = hand.cancel = () => { release(); };
     }
     const p = latest.current.floorAt(ev.clientX, ev.clientY);
     if (!p) return;
     const s = useStore.getState();
     if (d.kind === 'item') {
-      if (!d.ids.length) return;
-      cursor('grabbing');
-      const r = snapMove(d.base, d.ids, { x: p.x - d.start.x, y: p.y - d.start.y }, snapOpts(ev.altKey));
-      const byId = new Map(d.base.items.map(i => [i.id, i]));
-      s.preview({ t: 'updateItems', patches: d.ids.map(id => {
-        const o = byId.get(id)!.position;
-        return { id, patch: { position: { x: +(o.x + r.delta.x).toFixed(4), y: +(o.y + r.delta.y).toFixed(4) } } };
-      }) });
-      const issues = moveIssues(d.base, d.ids, r.delta);
-      const issue = issueText(firstIssue(issues), issues);
-      lastBad.current = !!issue;
-      tick(r.guides);
-      const plates = d.ids.map(id => {
-        const i = byId.get(id)!;
-        return { x: i.position.x + r.delta.x, y: i.position.y + r.delta.y, rot: i.rotation, w: i.size.w, d: i.size.d };
-      });
-      // A single item's gaps are already labelled by the selection overlay.
-      setFb({ guides: r.guides, gaps: d.ids.length > 1 ? r.gaps : [], plates, issue });
+      if (d.ids.length) moveCarried(d, p, ev.altKey);
     } else if (d.kind === 'box') {
       setBox({ a: d.start, b: p });
     } else if (d.kind === 'rotate') {
@@ -268,32 +353,27 @@ export default function Interaction({ children }: { children?: ReactNode }) {
       rot = norm(rot);
       if (lastAngle.current !== null && lastAngle.current !== rot && !ev.shiftKey) sfx.snap();
       lastAngle.current = rot;
-      setAngle(rot);
       s.preview({ t: 'updateItems', patches: [{ id: d.id, patch: { rotation: rot } }] });
     }
   };
 
   const onWinUp = (ev: PointerEvent) => {
-    const d = drag.current;
-    drag.current = null;
-    fx.carried = [];
-    window.removeEventListener('pointermove', onWinMove);
-    window.removeEventListener('pointerup', onWinUp);
-    window.removeEventListener('pointercancel', onWinUp);
-    try { get().gl.domElement.releasePointerCapture(ev.pointerId); } catch { /* not captured */ }
-    setControls(true);
-    cursor('auto');
-    setFb(null); setBox(null); setAngle(null);
-    lastGuides.current = '';
+    const bad = lastBad.current;
+    const d = release();
     if (!d) return;
     const s = useStore.getState();
     if (d.kind === 'item' || d.kind === 'rotate') {
       if (d.active) {
-        s.endGesture();
         const ids = d.kind === 'item' ? d.ids : [d.id];
+        if (d.kind === 'item' && bad) {
+          // Never drop in a blocked spot: the items spring back to where they were picked up.
+          sfx.invalid();
+          returnItems(ids);
+          return;
+        }
+        s.endGesture();
         const moved = useStore.getState().project.items.filter(i => ids.includes(i.id));
-        const bad = d.kind === 'item' && lastBad.current;
-        if (moved.length) { dropFx(moved, bad ? WARN : ACCENT); if (bad) sfx.invalid(); else sfx.drop(); }
+        if (moved.length) { dropFx(moved, ACCENT); sfx.drop(); }
       } else if (d.kind === 'item' && d.onClick) s.select(d.onClick);
     } else if (d.kind === 'box') {
       if (!d.active) { if (!d.mod) s.select([]); return; }
@@ -309,13 +389,13 @@ export default function Interaction({ children }: { children?: ReactNode }) {
     }
   };
 
-  const begin = (d: Drag, pointerId: number, lockControls: boolean) => {
+  const begin = (d: Drag, lockControls: boolean) => {
     drag.current = d;
     lastBad.current = false;
     lastAngle.current = null;
     if (lockControls) {
       setControls(false);
-      try { get().gl.domElement.setPointerCapture(pointerId); } catch { /* pointer already gone */ }
+      try { get().gl.domElement.setPointerCapture(d.pointerId); } catch { /* pointer already gone */ }
     }
     window.addEventListener('pointermove', onWinMove);
     window.addEventListener('pointerup', onWinUp);
@@ -327,19 +407,24 @@ export default function Interaction({ children }: { children?: ReactNode }) {
     window.removeEventListener('pointerup', onWinUp);
     window.removeEventListener('pointercancel', onWinUp);
     fx.carried = [];
+    clearHand();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const onDown = (e: ThreeEvent<PointerEvent>) => {
+    if (e.button === 2) { onRightDown(e); return; }
+    if (!inHall() || e.button !== 0 || drag.current) return;
+    finishSpringBack();
     const s = useStore.getState();
-    if (s.tool !== 'select' || e.button !== 0 || drag.current) return;
+    if (s.tool !== 'select') return;
     e.stopPropagation();
     const mod = e.ctrlKey || e.metaKey;
-    const base = { cx: e.clientX, cy: e.clientY, active: false, shift: e.shiftKey || mod, mod };
+    const base = { cx: e.clientX, cy: e.clientY, active: false, shift: e.shiftKey || mod, mod, pointerId: e.pointerId };
     if (s.placing) {
+      if (isSiteAsset(s.placing)) return;
       const p = hitFloor(e.ray);
       if (p) updateGhost(p, e.altKey);
-      begin({ ...base, kind: 'place' }, e.pointerId, false);
+      begin({ ...base, kind: 'place' }, false);
       return;
     }
     const id = itemIdOf(e.object);
@@ -357,54 +442,76 @@ export default function Interaction({ children }: { children?: ReactNode }) {
       const sel = useStore.getState().selection;
       const ids = s.project.items.filter(i => sel.includes(i.id) && !i.locked).map(i => i.id);
       const movable = s.view !== 'walk';
-      begin({ ...base, kind: 'item', start, base: s.project, ids: movable ? ids : [], onClick }, e.pointerId, movable);
+      begin({ ...base, kind: 'item', start, base: useStore.getState().project, ids: movable ? ids : [], onClick, last: null }, movable);
+      if (movable && e.nativeEvent.pointerType === 'touch') {
+        // Long-press without moving: the radial menu, with the finger still down to slide onto a wedge.
+        const d = drag.current as Drag | null; // set by begin() just above
+        longPress.current = setTimeout(() => {
+          if (!d || drag.current !== d || d.active) return;
+          release();
+          openMenuFor(id, base.cx, base.cy, true);
+        }, LONG_MS);
+      }
     } else if (s.view === 'plan' && e.shiftKey) {
       // Plain left-drag pans the plan, Shift+drag draws a selection box.
-      begin({ ...base, kind: 'box', start }, e.pointerId, true);
+      begin({ ...base, kind: 'box', start }, true);
     } else {
-      begin({ ...base, kind: 'click' }, e.pointerId, false);
+      begin({ ...base, kind: 'click' }, false);
     }
   };
 
   const onMove = (e: ThreeEvent<PointerEvent>) => {
     const s = useStore.getState();
-    if (s.tool !== 'select') return;
+    if (!inHall() || s.tool !== 'select') return;
     e.stopPropagation();
     if (drag.current) return;
     if (s.placing) {
+      if (isSiteAsset(s.placing)) return;
       const p = hitFloor(e.ray);
       if (p) updateGhost(p, e.altKey);
       return;
     }
     const id = itemIdOf(e.object);
     if (s.hover !== id) s.set({ hover: id });
-    cursor(id && s.view !== 'walk' ? 'pointer' : 'auto');
+    const locked = id && s.project.items.find(i => i.id === id)?.locked;
+    cursor(id && s.view !== 'walk' ? (locked ? 'pointer' : 'grab') : 'auto');
   };
 
   const onOut = () => {
-    if (drag.current) return;
+    if (drag.current || !inHall()) return;
     if (useStore.getState().hover) useStore.getState().set({ hover: null });
     setGhost(null);
     cursor('auto');
   };
 
-  const onRingDown = (e: ThreeEvent<PointerEvent>) => {
-    if (!ringItem || e.button !== 0) return;
+  const onDouble = (e: ThreeEvent<MouseEvent>) => {
+    const s = useStore.getState();
+    if (!inHall() || s.view === 'walk' || s.placing || s.tool !== 'select') return;
+    const id = itemIdOf(e.object);
+    if (!id) return;
     e.stopPropagation();
+    s.set({ focus: { kind: 'item', id, t: Date.now() } });
+  };
+
+  const onRingDown = (e: ThreeEvent<PointerEvent>) => {
+    if (!ringItem || e.button !== 0 || drag.current) return;
+    e.stopPropagation();
+    finishSpringBack();
     const p = hitFloor(e.ray);
     if (!p) return;
-    begin({ cx: e.clientX, cy: e.clientY, active: false, shift: e.shiftKey, mod: false, kind: 'rotate', id: ringItem.id, centre: ringItem.position, a0: angleOf(ringItem.position, p), rot0: ringItem.rotation }, e.pointerId, true);
+    begin({ cx: e.clientX, cy: e.clientY, active: false, shift: e.shiftKey, mod: false, pointerId: e.pointerId, kind: 'rotate', id: ringItem.id, centre: ringItem.position, a0: angleOf(ringItem.position, p), rot0: ringItem.rotation }, true);
   };
 
   const showRing = !!ringItem && !ringItem.locked && !placing && view !== 'walk' && tool === 'select' && !fb;
   const ringR = ringItem ? Math.hypot(ringItem.size.w, ringItem.size.d) / 2 + 0.3 : 1;
   const feedback: Feedback | null = placing && ghost ? { ...ghost, plates: [] } : fb;
   const size = Math.max(hall.width, hall.depth) * 20 + 200;
-  const tagAt = fb?.plates.length ? bounds(fb.plates.map(p => ({ x: p.x, y: p.y }))) : null;
+  const carriedBox = fb?.plates.length ? bounds(fb.plates.flatMap(p => footprint({ position: { x: p.x, y: p.y }, rotation: p.rot, size: { w: p.w, d: p.d, h: 0 } }))) : null;
+  const ghostR = placing ? Math.hypot(placing.size.w, placing.size.d) / 2 + 0.35 : 1;
 
   return (
     <>
-      <group onPointerDown={onDown} onPointerMove={onMove} onPointerUp={e => e.stopPropagation()} onPointerOver={onMove} onPointerOut={onOut}>
+      <group onPointerDown={onDown} onPointerMove={onMove} onPointerUp={e => e.stopPropagation()} onPointerOver={onMove} onPointerOut={onOut} onDoubleClick={onDouble}>
         <group ref={root}>{children}</group>
         <mesh rotation-x={-Math.PI / 2} position={[hall.width / 2, 0, hall.depth / 2]} visible={false}>
           <planeGeometry args={[size, size]} />
@@ -421,33 +528,36 @@ export default function Interaction({ children }: { children?: ReactNode }) {
             <ringGeometry args={[ringR, ringR + 0.1, 72]} />
             <meshBasicMaterial color={ACCENT} transparent opacity={ringHot ? 0.85 : 0.5} depthWrite={false} side={THREE.DoubleSide} />
           </mesh>
-          {angle !== null && (
-            <Html position={[0, 0.1, -ringR - 0.35]} center style={{ pointerEvents: 'none' }} zIndexRange={[20, 0]}>
-              <div style={tag(ACCENT)}>{Math.round(angle)}°</div>
-            </Html>
-          )}
         </group>
       )}
 
       {placing && ghost && ghostItem && (
-        <group position={[ghost.pos.x, 0, ghost.pos.y]} rotation-y={rad(ghost.rot)}>
-          <group ref={shakeRef}>
-            <group position-y={CARRY}>
-              <ItemModel item={ghostItem} ghost selected={false} hovered={false} />
+        <>
+          <group position={[ghost.pos.x, 0, ghost.pos.y]} rotation-y={rad(ghost.rot)}>
+            <group ref={shakeRef}>
+              <group position-y={CARRY}>
+                <ItemModel item={ghostItem} ghost selected={false} hovered={false} />
+              </group>
+              <FootPlate p={ghost.plates[0]} bad={!!ghost.issue} pad={0.03} />
             </group>
-            <FootPlate p={ghost.plates[0]} bad={!!ghost.issue} pad={0.03} />
+            {ghost.issue && (
+              <Html position={[0, placing.size.h + 0.35, 0]} center style={{ pointerEvents: 'none' }} zIndexRange={[20, 0]}>
+                <div style={tag(WARN)}>{ghost.issue}</div>
+              </Html>
+            )}
           </group>
-          {ghost.issue && (
-            <Html position={[0, placing.size.h + 0.35, 0]} center style={{ pointerEvents: 'none' }} zIndexRange={[20, 0]}>
-              <div style={tag(WARN)}>{ghost.issue}</div>
-            </Html>
-          )}
-        </group>
+          <RotateHint x={ghost.pos.x} y={ghost.pos.y} r={ghostR} />
+        </>
       )}
 
+      {fb && fb.plates.map((p, k) => <CarryShadow key={`s${k}`} p={p} spread={0.12} />)}
       {fb && fb.plates.map((p, k) => <FootPlate key={k} p={p} bad={!!fb.issue} />)}
-      {fb?.issue && tagAt && (
-        <Html position={[(tagAt.x0 + tagAt.x1) / 2, 0.1, (tagAt.y0 + tagAt.y1) / 2]} center style={{ pointerEvents: 'none' }} zIndexRange={[20, 0]}>
+      {fb && carriedBox && (
+        <RotateHint x={(carriedBox.x0 + carriedBox.x1) / 2} y={(carriedBox.y0 + carriedBox.y1) / 2}
+          r={Math.hypot(carriedBox.x1 - carriedBox.x0, carriedBox.y1 - carriedBox.y0) / 2 + 0.35} color={fb.issue ? WARN : ACCENT} />
+      )}
+      {fb?.issue && carriedBox && (
+        <Html position={[(carriedBox.x0 + carriedBox.x1) / 2, 0.1, (carriedBox.y0 + carriedBox.y1) / 2]} center style={{ pointerEvents: 'none' }} zIndexRange={[20, 0]}>
           <div style={{ ...tag(WARN), transform: 'translateY(-28px)' }}>{fb.issue}</div>
         </Html>
       )}
@@ -458,12 +568,7 @@ export default function Interaction({ children }: { children?: ReactNode }) {
             <Line key={`g${k}`} points={[[g.a.x, Y + 0.005, g.a.y], [g.b.x, Y + 0.005, g.b.y]]} color={ACCENT} lineWidth={1} transparent opacity={0.9} />
           ))}
           {feedback.gaps.map((g, k) => (
-            <group key={`d${k}`}>
-              <Line points={[[g.a.x, Y, g.a.y], [g.b.x, Y, g.b.y]]} color={ACCENT} lineWidth={1} dashed dashSize={0.08} gapSize={0.06} />
-              <Html position={[(g.a.x + g.b.x) / 2, 0.06, (g.a.y + g.b.y) / 2]} center style={{ pointerEvents: 'none' }} zIndexRange={[20, 0]}>
-                <div style={tag(ACCENT)}>{fmtM(g.d)}</div>
-              </Html>
-            </group>
+            <Line key={`d${k}`} points={[[g.a.x, Y, g.a.y], [g.b.x, Y, g.b.y]]} color={ACCENT} lineWidth={1} dashed dashSize={0.08} gapSize={0.06} />
           ))}
         </group>
       )}
@@ -483,8 +588,3 @@ export default function Interaction({ children }: { children?: ReactNode }) {
     </>
   );
 }
-
-const tag = (bg: string): CSSProperties => ({
-  font: '600 11px Inter, system-ui, sans-serif', color: '#fff', background: bg, padding: '2px 6px',
-  borderRadius: 6, whiteSpace: 'nowrap',
-});

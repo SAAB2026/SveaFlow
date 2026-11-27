@@ -1,5 +1,6 @@
 import { Matrix4 } from 'three';
 import { Kit, cachedModel, type Built, type Role } from './kit';
+import { AIRCRAFT_BUILDERS } from './aircraft';
 
 /**
  * Procedural low-poly equipment. Each builder works in local item space
@@ -908,6 +909,7 @@ export const BUILDERS: Record<string, Builder> = {
   box, 'cnc-mill': cncMill, lathe, drill, bandsaw, cabinet, bench, bin, 'welding-table': weldingTable, welder,
   'press-brake': pressBrake, rack, compressor, tank, desk, trolley, 'assembly-table': assemblyTable, press,
   washer, pallet, jig, robot, person,
+  ...AIRCRAFT_BUILDERS,
 };
 
 /** Shapes whose contact shadow reads better round. */
@@ -938,6 +940,7 @@ const MATCH: [string, RegExp][] = [
   ['jig', /\bjig|fixture/],
   ['robot', /robot|\bcobot|\barm\b/],
   ['person', /person|operator|worker|human|people/],
+  ['fighter-complete', /fighter/],
 ];
 
 const CATEGORY_FALLBACK: Record<string, string> = {

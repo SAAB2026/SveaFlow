@@ -2,8 +2,10 @@ import { useState } from 'react';
 import { ChevronDown, Pause, Play, X } from 'lucide-react';
 import { useStore } from '../core/store';
 import { routeFlowsMemo } from '../analysis/route';
+import { STATUS_COLOR } from '../analysis/status';
 import s from './FlowPanel.module.css';
 
+const lengthClass = (perDay: number) => (perDay < 300 ? 'Short' : perDay < 800 ? 'Medium' : 'Long');
 const fmt = (m: number) => (m >= 100 ? m.toFixed(0) : m.toFixed(1));
 
 export default function FlowPanel() {
@@ -44,10 +46,20 @@ export default function FlowPanel() {
                   <ChevronDown size={14} style={{ transform: open ? 'rotate(180deg)' : undefined, transition: 'transform 150ms' }} />
                 </button>
               </div>
-              <div className={s.sub}>
-                {fmt(r?.total ?? 0)} m per batch · {fmt(r?.perDay ?? 0)} m/day
-                {r && r.blockedCount > 0 && <span className={s.red}> · {r.blockedCount} blocked</span>}
+              <div className={s.chips}>
+                {(() => {
+                  const blocked = !!r && r.blockedCount > 0;
+                  const lc = lengthClass(r?.perDay ?? 0);
+                  const stat = blocked ? 'blocked' : lc === 'Long' ? 'tight' : 'ok';
+                  return (
+                    <>
+                      <span className={s.tag} style={{ ['--c' as string]: STATUS_COLOR[stat] }}><i className={s.dot} />{blocked ? 'Blocked' : lc}</span>
+                      {blocked && <span className={s.tag} style={{ ['--c' as string]: STATUS_COLOR.tight }}>{lc}</span>}
+                    </>
+                  );
+                })()}
               </div>
+              {open && <div className={s.sub}>{fmt(r?.total ?? 0)} m per batch · {fmt(r?.perDay ?? 0)} m/day</div>}
               {open && (
                 <ol className={s.steps}>
                   {flow.steps.map((st, i) => {

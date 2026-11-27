@@ -27,6 +27,6 @@
 .better { color: var(--ok); font-weight: 600; }
 .worse { color: var(--warn); font-weight: 600; }
 .same { color: var(--muted); }
-.delta { display: inline-flex; align-items: center; gap: 1px; }
+.delta { display: inline-flex; align-items: center; gap: 3px; }
 .changes { margin: 0; padding: 0; list-style: none; font-size: 12px; display: flex; flex-direction: column; gap: 2px; max-height: 120px; overflow-y: auto; }
 .tag { display: inline-block; min-width: 56px; color: var(--muted); }

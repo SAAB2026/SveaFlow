@@ -69,6 +69,7 @@ button, input { font: inherit; color: inherit; }
 .toast { position: absolute; left: var(--stage-mid); bottom: 80px; z-index: 70; transform: translateX(-50%); max-width: min(480px, calc(100vw - 32px)); background: var(--ink); color: var(--bg); padding: 9px 16px; border-radius: 999px; font-size: 13px; box-shadow: var(--shadow-lg); animation: rise var(--med) var(--ease); }
 
 /* View switch, top centre */
+:root { --crumb-max: calc((100vw - var(--sidebar-w, 280px)) / 2 - 200px); }
 .view-pill { position: absolute; top: 14px; left: var(--stage-mid); transform: translateX(-50%); z-index: 20; height: var(--h-control); padding: 3px; gap: 0; }
 .view-pill .thumb { position: absolute; top: 3px; left: 3px; width: 58px; height: 28px; border-radius: 999px; background: var(--accent-soft); transition: transform var(--med) var(--ease); }
 .view-pill button { position: relative; width: 58px; height: 28px; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font-weight: 500; cursor: pointer; transition: color var(--fast); }
@@ -107,6 +108,21 @@ button, input { font: inherit; color: inherit; }
 [data-theme='dark'] .dock .tip .kbd { border-color: rgba(0, 0, 0, .25); }
 .dock button:hover .tip, .dock button:focus-visible .tip { opacity: 1; transform: translate(-50%, 0); transition-delay: 350ms; }
 
+/* Site status chips */
+.site-status { display: flex; align-items: center; gap: 6px; }
+.site-status .chip { gap: 6px; height: var(--h-control); padding: 0 12px; font-weight: 500; }
+.site-status .chip .dot { width: 8px; height: 8px; border-radius: 50%; }
+.site-status .chip.amber { color: #b45309; border-color: rgba(245, 158, 11, .45); }
+[data-theme='dark'] .site-status .chip.amber { color: var(--amber); }
+
+/* Presenting: all chrome fades out */
+.app > aside, .top-right, .view-pill, .dock, [data-chrome] { transition: opacity 300ms var(--ease), visibility 300ms; }
+[data-presenting='1'] .app > aside, .app[data-presenting='1'] > aside,
+[data-presenting='1'] .top-right, [data-presenting='1'] .view-pill, [data-presenting='1'] .dock,
+[data-presenting='1'] .nav-toggle, [data-presenting='1'] [data-chrome] {
+  opacity: 0; visibility: hidden; pointer-events: none;
+}
+
 @keyframes pop { from { opacity: 0; transform: scale(.96) translateY(-4px); } }
 @keyframes rise { from { opacity: 0; transform: translate(-50%, 8px); } }
 
@@ -131,3 +147,6 @@ button, input { font: inherit; color: inherit; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; transition-delay: 0ms !important; scroll-behavior: auto !important; }
 }
+
+/* Presenting: only the 3D stage (and the tour overlay, portalled outside .app) stays visible. */
+[data-presenting='1'] .app > *:not(.stage) { opacity: 0; pointer-events: none; transition: opacity 300ms ease; }

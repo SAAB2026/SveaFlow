@@ -20,7 +20,7 @@ export interface Clearance { front: number; back: number; left: number; right: n
 
 export type Category =
   | 'machine' | 'bench' | 'jig' | 'robot' | 'storage' | 'cabinet'
-  | 'transport' | 'utility' | 'safety' | 'generic';
+  | 'transport' | 'utility' | 'safety' | 'generic' | 'product';
 
 export type ModelRef =
   | { kind: 'procedural'; shape: string }
@@ -93,7 +93,7 @@ export interface Underlay {
 }
 
 export interface FlowStep { itemId: Id; op: string; minutes: number }
-export interface Flow { id: Id; name: string; color: string; batchesPerDay: number; steps: FlowStep[] }
+export interface Flow { id: Id; name: string; color: string; batchesPerDay: number; steps: FlowStep[]; mover?: Mover }
 
 export interface Comment { id: Id; position: Vec2; z: number; text: string; createdAt: number }
 
@@ -117,7 +117,7 @@ export interface DocCore {
 // Site coords: metres, x east, y south, same orientation as plan coords.
 // A building's local plan coords map to site coords by its origin and rotation (degrees CCW, multiples of 90).
 
-export type BuildingKind = 'workshop' | 'assembly' | 'warehouse' | 'office' | 'paint' | 'utility';
+export type BuildingKind = 'workshop' | 'assembly' | 'warehouse' | 'office' | 'paint' | 'utility' | 'hangar' | 'composite';
 
 export interface BuildingDoc extends DocCore { underlay?: Underlay }
 
@@ -131,7 +131,8 @@ export interface Building {
   doc: BuildingDoc;  // stale for the active building: its live copy is the project's top-level DocCore
 }
 
-export type SiteElementKind = 'road' | 'walkway' | 'parking' | 'gate' | 'dock' | 'fence' | 'tree' | 'lawn' | 'yard' | 'container';
+export type SiteElementKind = 'road' | 'walkway' | 'parking' | 'gate' | 'dock' | 'fence' | 'tree' | 'lawn' | 'yard' | 'container'
+  | 'runway' | 'taxiway' | 'apron' | 'compass' | 'pen';
 export interface SiteElement {
   id: Id;
   kind: SiteElementKind;
@@ -144,7 +145,7 @@ export interface SiteElement {
   size?: Size3;
 }
 
-export type Mover = 'truck' | 'forklift' | 'agv' | 'tugger' | 'person';
+export type Mover = 'truck' | 'forklift' | 'agv' | 'tugger' | 'person' | 'aircraft';
 
 /** A stop on a site-level route: a building opening (door/gate), a site element (gate, dock, parking), or a free point. */
 export interface SiteStop { buildingId?: Id; openingId?: Id; elementId?: Id; point?: Vec2; label?: string }
@@ -158,12 +159,40 @@ export interface SiteFlow {
   stops: SiteStop[];
 }
 
+/** Climate summary cached with the project so a shared layout opens offline with the same values. */
+export interface ClimateSummary {
+  source: string;          // e.g. "Open-Meteo archive 2021-2025"
+  fetched: string;         // ISO date
+  tempMeanC: number;
+  heatingDegreeDays: number;
+  snowDays: number;
+  stormDays: number;
+  radiationKWhM2: number;  // annual global horizontal
+  windRose: number[][];    // 16 sectors (from N clockwise) x 4 speed classes, fractions of hours
+  coldWindRose?: number[]; // 16 sectors, share of cold (<5 C) hours with wind >= 5 m/s
+  future?: { source: string; tempMeanC: number; snowDays: number; heatingDegreeDays: number };
+}
+
+export interface SiteLocation {
+  lat: number;
+  lon: number;
+  name: string;
+  northDeg: number;        // rotation of site +y (south) relative to true south; 0 = site axes aligned with compass
+  elevationM?: number;
+  timeZone?: string;
+  climate?: ClimateSummary;
+}
+
 export interface Site {
   width: number;   // compound extent x
   depth: number;   // compound extent y
   elements: SiteElement[];
   flows: SiteFlow[];
+  location?: SiteLocation;
 }
+
+/** Working day used by the day simulation, minutes from midnight. */
+export interface WorkDay { start: number; end: number; breaks: { start: number; end: number }[] }
 
 export interface Project extends DocCore {
   schema: 'sveaflow/1';
@@ -176,7 +205,8 @@ export interface Project extends DocCore {
   site: Site;
   buildings: Building[];
   activeBuildingId: Id;  // its live content is the top-level hall/zones/items/flows/underlay
+  day?: WorkDay;
 }
 
-export type ViewMode = 'site' | 'plan' | 'orbit' | 'walk';
+export type ViewMode = 'world' | 'site' | 'plan' | 'orbit' | 'walk';
 export type Tool = 'select' | 'measure' | 'area' | 'comment' | 'route';

@@ -71,11 +71,11 @@ interface State {
   started: boolean;             // start screen dismissed
   toast: string | null;
   placing: AssetDef | null;     // catalog asset following the pointer, click to place
-  panel: 'none' | 'proposals' | 'flow';
+  panel: 'none' | 'proposals' | 'flow' | 'env';
   modal: 'none' | 'import' | 'assistant';
   intro: number;                // timestamp of last plan-to-3D lift animation start
   sidebarTab: 'library' | 'hall';
-  focus: { kind: 'zone' | 'item' | 'building' | 'hall'; id?: string; t: number } | null; // camera target request
+  focus: { kind: 'zone' | 'item' | 'building' | 'hall' | 'pose'; id?: string; t: number; pose?: { position: [number, number, number]; target: [number, number, number] } } | null; // camera target request
   muted: boolean;
 
   apply: (ops: Op | Op[], label?: string) => void;
