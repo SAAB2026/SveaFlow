@@ -1,0 +1,123 @@
+import { create } from 'zustand';
+import type { Id, Item, Project, Tool, ViewMode, Zone, Flow, Proposal, Comment, AssetDef, Underlay, Hall } from './types';
+import { sampleWorkshop } from '../data/sampleWorkshop';
+
+// Every edit, manual or proposed, goes through these operations so undo, validation and views agree.
+export type Op =
+  | { t: 'addItems'; items: Item[] }
+  | { t: 'removeItems'; ids: Id[] }
+  | { t: 'updateItems'; patches: { id: Id; patch: Partial<Item> }[] }
+  | { t: 'setZones'; zones: Zone[] }
+  | { t: 'setFlows'; flows: Flow[] }
+  | { t: 'setHall'; hall: Hall }
+  | { t: 'setUnderlay'; underlay?: Underlay }
+  | { t: 'addAsset'; asset: AssetDef }
+  | { t: 'setComments'; comments: Comment[] }
+  | { t: 'setProposals'; proposals: Proposal[] }
+  | { t: 'rename'; name: string };
+
+export function applyOp(p: Project, op: Op): Project {
+  switch (op.t) {
+    case 'addItems': return { ...p, items: [...p.items, ...op.items] };
+    case 'removeItems': { const s = new Set(op.ids); return { ...p, items: p.items.filter(i => !s.has(i.id)) }; }
+    case 'updateItems': {
+      const m = new Map(op.patches.map(x => [x.id, x.patch]));
+      return { ...p, items: p.items.map(i => (m.has(i.id) ? { ...i, ...m.get(i.id) } : i)) };
+    }
+    case 'setZones': return { ...p, zones: op.zones };
+    case 'setFlows': return { ...p, flows: op.flows };
+    case 'setHall': return { ...p, hall: op.hall };
+    case 'setUnderlay': return { ...p, underlay: op.underlay };
+    case 'addAsset': return { ...p, library: [...p.library.filter(a => a.id !== op.asset.id), op.asset] };
+    case 'setComments': return { ...p, comments: op.comments };
+    case 'setProposals': return { ...p, proposals: op.proposals };
+    case 'rename': return { ...p, name: op.name };
+  }
+}
+
+export interface Ghost { items: Item[]; label: string }
+
+interface State {
+  project: Project;
+  past: Project[];
+  future: Project[];
+  gestureBase: Project | null;
+  selection: Id[];
+  hover: Id | null;
+  view: ViewMode;
+  tool: Tool;
+  xray: boolean;
+  showFlow: boolean;
+  animateFlow: boolean;
+  snap: boolean;
+  theme: 'light' | 'dark';
+  ghost: Ghost | null;          // previewed proposal, not yet applied
+  started: boolean;             // start screen dismissed
+  toast: string | null;
+  placing: AssetDef | null;     // catalog asset following the pointer, click to place
+  panel: 'none' | 'proposals' | 'flow';
+  modal: 'none' | 'import' | 'assistant';
+  intro: number;                // timestamp of last plan-to-3D lift animation start
+
+  apply: (ops: Op | Op[], label?: string) => void;
+  /** Live edit without a history entry (drag in progress). Call endGesture when done. */
+  preview: (ops: Op | Op[]) => void;
+  endGesture: () => void;
+  undo: () => void;
+  redo: () => void;
+  load: (p: Project) => void;
+  select: (ids: Id[], additive?: boolean) => void;
+  set: (patch: Partial<Pick<State, 'hover' | 'view' | 'tool' | 'xray' | 'showFlow' | 'animateFlow' | 'snap' | 'theme' | 'ghost' | 'started' | 'toast' | 'placing' | 'panel' | 'modal' | 'intro'>>) => void;
+}
+
+const run = (p: Project, ops: Op | Op[]) => (Array.isArray(ops) ? ops : [ops]).reduce(applyOp, p);
+
+export const useStore = create<State>((set, get) => ({
+  project: sampleWorkshop(),
+  past: [], future: [], gestureBase: null,
+  selection: [], hover: null,
+  view: 'orbit', tool: 'select',
+  xray: false, showFlow: true, animateFlow: false, snap: true,
+  theme: 'light', ghost: null, started: false, toast: null,
+  placing: null, panel: 'none', modal: 'none', intro: 0,
+
+  apply: (ops) => {
+    const s = get();
+    const base = s.gestureBase ?? s.project;
+    set({ project: run(s.project, ops), past: [...s.past, base].slice(-200), future: [], gestureBase: null });
+  },
+  preview: (ops) => {
+    const s = get();
+    set({ gestureBase: s.gestureBase ?? s.project, project: run(s.project, ops) });
+  },
+  endGesture: () => {
+    const s = get();
+    if (!s.gestureBase) return;
+    if (s.gestureBase !== s.project) set({ past: [...s.past, s.gestureBase].slice(-200), future: [] });
+    set({ gestureBase: null });
+  },
+  undo: () => {
+    const s = get();
+    const prev = s.past[s.past.length - 1];
+    if (!prev) return;
+    set({ project: prev, past: s.past.slice(0, -1), future: [s.project, ...s.future], selection: s.selection.filter(id => prev.items.some(i => i.id === id)) });
+  },
+  redo: () => {
+    const s = get();
+    const next = s.future[0];
+    if (!next) return;
+    set({ project: next, future: s.future.slice(1), past: [...s.past, s.project] });
+  },
+  load: (p) => set({ project: p, past: [], future: [], selection: [], ghost: null }),
+  select: (ids, additive) => {
+    const cur = get().selection;
+    if (!additive) return set({ selection: ids });
+    const s = new Set(cur);
+    ids.forEach(id => (s.has(id) ? s.delete(id) : s.add(id)));
+    set({ selection: [...s] });
+  },
+  set: (patch) => set(patch),
+}));
+
+export const uid = (p = 'id') => `${p}_${Math.random().toString(36).slice(2, 9)}`;
+export const selectedItems = (s: State) => s.project.items.filter(i => s.selection.includes(i.id));
