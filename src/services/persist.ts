@@ -19,7 +19,10 @@ export function serialize(p: Project): string {
 }
 
 /** Validates untrusted JSON text into a Project. Throws a friendly Error. */
+const MAX_PROJECT_CHARS = 20_000_000;
+
 export function parseProject(text: string): Project {
+  if (text.length > MAX_PROJECT_CHARS) throw new Error('This layout file is too large to open.');
   let raw: unknown;
   try { raw = JSON.parse(text); } catch { throw new Error('This file is not valid JSON.'); }
   if (!isObj(raw) || raw.schema !== 'sveaflow/1') throw new Error('This is not a SveaFlow layout file.');
@@ -50,7 +53,10 @@ export function parseProject(text: string): Project {
     comments: arr(raw.comments),
     proposals: arr(raw.proposals),
   } as unknown as Project;
-  if (!isObj(raw.underlay)) delete p.underlay;
+  const u = raw.underlay;
+  // Underlays are images only: an embedded image or a file served by the app itself.
+  const safeUrl = isObj(u) && typeof u.url === 'string' && (u.url.startsWith('data:image/') || /^\/[\w\-./]+$/.test(u.url));
+  if (!safeUrl) delete p.underlay;
   return p;
 }
 
@@ -66,6 +72,7 @@ export function encodeShare(p: Project): string {
 
 export function decodeShare(s: string): Project | null {
   try {
+    if (s.length > MAX_PROJECT_CHARS) return null;
     const t = decompressFromEncodedURIComponent(s);
     return t ? parseProject(t) : null;
   } catch { return null; }
@@ -79,6 +86,7 @@ export function openProjectFile(): Promise<Project> {
     inp.onchange = async () => {
       const f = inp.files?.[0];
       if (!f) return reject(new Error('No file chosen.'));
+      if (f.size > MAX_PROJECT_CHARS) return reject(new Error('This layout file is too large to open.'));
       try { resolve(parseProject(await f.text())); } catch (e) { reject(e); }
     };
     inp.oncancel = () => reject(new Error('No file chosen.'));
