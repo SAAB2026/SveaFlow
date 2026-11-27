@@ -11,7 +11,7 @@ import { SHADOW_LAYER } from './Shadows';
 const CUT = 0.9;
 
 const PALETTE = {
-  light: { body: '#f4f2ee', cap: '#a9a39a', plan: '#2f343c', door: '#d3cec6', exit: '#22a35a' },
+  light: { body: '#f4f2ee', cap: '#bcb6ac', plan: '#2f343c', door: '#d3cec6', exit: '#22a35a' },
   dark: { body: '#2c323e', cap: '#7c8596', plan: '#c3cad6', door: '#3a4250', exit: '#22a35a' },
 };
 

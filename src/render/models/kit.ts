@@ -10,7 +10,7 @@ export type Role =
   | 'wood' | 'cardboard' | 'crateA' | 'crateB' | 'crateC' | 'skin' | 'cloth' | 'screen' | 'led'
   | 'bottle' | 'panel' | 'stripe';
 
-/** Hazard stripe period in metres (one yellow + one black band). */
+/** Hazard stripe period in metres: one yellow and one black band. */
 const STRIPE_PERIOD = 0.16;
 
 export type V3 = [number, number, number];

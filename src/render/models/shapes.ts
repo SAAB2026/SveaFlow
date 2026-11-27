@@ -68,7 +68,7 @@ function beacon(k: Kit, x: number, y0: number, z: number, hMax: number) {
   k.dome('led', x, y0 + hh * 0.93, z, r, hh * 0.07, false, 10);
 }
 
-/** Rubber tyre with a steel hub, axle along X. */
+/** Rubber tyre with a steel hub; the axle runs along X. */
 function wheelX(k: Kit, x: number, cy: number, z: number, r: number, wd: number) {
   k.cylX('rubber', x, cy, z, r, wd, 14);
   k.cylX('metal', x, cy, z, r * 0.5, wd + 0.002, 8);

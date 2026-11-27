@@ -44,7 +44,12 @@ export function useAutosave() {
         try {
           const id = await getLastId();
           const p = id ? await repository.load(id) : null;
-          if (p && alive) st.getState().load(p);
+          if (p && alive) {
+            // A returning user goes straight back to their own layout instead of the start screen.
+            st.getState().load(p);
+            st.getState().set({ started: true, intro: Date.now() });
+            toast('Welcome back');
+          }
         } catch { /* ignore */ }
       }
     })();

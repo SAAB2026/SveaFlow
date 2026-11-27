@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, type RefObject } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
-import { agvGeometry, blobTexture, cartGeometry, loadGeometry, personGeometry, ringMaterial } from './assets';
+import { CART_X, agvGeometry, blobTexture, cartGeometry, loadGeometry, personGeometry, ringMaterial } from './assets';
 import { evalPlan, type CarrierState, type Plan } from './timeline';
 import type { Pose } from './path';
 import type { Coin } from './Stations';
@@ -16,9 +16,9 @@ const flatQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0)
 const I = new THREE.Quaternion();
 const LOCAL = {
   loadAgv: new THREE.Matrix4().compose(new THREE.Vector3(0, 0.2, 0), I, new THREE.Vector3(0.46, 0.3, 0.38)),
-  loadCart: new THREE.Matrix4().compose(new THREE.Vector3(0.02, 0.195, 0), I, new THREE.Vector3(0.42, 0.28, 0.36)),
+  loadCart: new THREE.Matrix4().compose(new THREE.Vector3(CART_X + 0.02, 0.195, 0), I, new THREE.Vector3(0.42, 0.28, 0.36)),
   blobAgv: new THREE.Matrix4().compose(new THREE.Vector3(0, 0.045, 0), flatQ, new THREE.Vector3(1.05, 0.8, 1)),
-  blobWalker: new THREE.Matrix4().compose(new THREE.Vector3(-0.28, 0.045, 0), flatQ, new THREE.Vector3(1.7, 0.85, 1)),
+  blobWalker: new THREE.Matrix4().compose(new THREE.Vector3(CART_X - 0.28, 0.045, 0), flatQ, new THREE.Vector3(1.7, 0.85, 1)),
 };
 const M = new THREE.Matrix4(), W = new THREE.Matrix4(), B = new THREE.Matrix4();
 const pos = new THREE.Vector3(), quat = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), sc = new THREE.Vector3();

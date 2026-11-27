@@ -4,7 +4,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 
 // Shared textures, low-poly carrier geometry and the progress ring shader. Built once, reused.
 
-export const RIBBON_W = 0.5;      // m, full ribbon incl. glow
+export const RIBBON_W = 0.4;      // m, full ribbon incl. glow
 export const TILE = 0.7;          // m of path per texture tile
 
 function canvas(w: number, h: number) {
@@ -31,7 +31,7 @@ function paintBand(ctx: CanvasRenderingContext2D, w: number, h: number, core: nu
     let g = 255, a: number;
     if (d < core) { g = 205; a = 0.78; }
     else if (d < core + 0.06) { g = 255; a = 0.95; }
-    else a = 0.34 * Math.pow(1 - (d - core) / (1 - core), 2);
+    else a = 0.24 * Math.pow(1 - (d - core) / (1 - core), 2);
     for (let x = 0; x < w; x++) {
       const k = (y * w + x) * 4;
       img.data[k] = img.data[k + 1] = img.data[k + 2] = g;
@@ -47,7 +47,7 @@ export function flowTexture(): THREE.CanvasTexture {
   if (flowTex) return flowTex;
   const W = 128, H = 64;
   const { c, ctx } = canvas(W, H);
-  paintBand(ctx, W, H, 0.3);
+  paintBand(ctx, W, H, 0.36);
   ctx.fillStyle = '#ffffff';
   ctx.beginPath();
   const cx = 70, hh = 15, arm = 13, depth = 16;
@@ -127,24 +127,26 @@ export const agvGeometry = () => once('agv', () => merge([
   part(new THREE.BoxGeometry(0.02, 0.025, 0.3), '#38bdf8', 0.375, 0.155, 0),
 ]));
 
-/** Operator walking behind a hand cart; cart centre at origin, forward = +x. */
+export const CART_X = 0.66;       // m from the operator to the cart centre
+
+/** Operator walking behind a hand cart; operator at origin, cart ahead, forward = +x. */
 export const personGeometry = () => once('person', () => merge([
-  part(new THREE.CapsuleGeometry(0.075, 0.62, 3, 8), '#334155', -0.66, 0.39, 0.085),
-  part(new THREE.CapsuleGeometry(0.075, 0.62, 3, 8), '#334155', -0.66, 0.39, -0.085),
-  part(new THREE.CapsuleGeometry(0.165, 0.34, 4, 10), '#f97316', -0.66, 1.04, 0),
-  part(new THREE.BoxGeometry(0.3, 0.06, 0.06), '#f97316', -0.47, 0.98, 0.15),
-  part(new THREE.BoxGeometry(0.3, 0.06, 0.06), '#f97316', -0.47, 0.98, -0.15),
-  part(new THREE.SphereGeometry(0.115, 12, 8), '#e5b48a', -0.66, 1.43, 0),
-  part(new THREE.SphereGeometry(0.125, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), '#f8fafc', -0.66, 1.46, 0),
+  part(new THREE.CapsuleGeometry(0.075, 0.62, 3, 8), '#334155', 0, 0.39, 0.085),
+  part(new THREE.CapsuleGeometry(0.075, 0.62, 3, 8), '#334155', 0, 0.39, -0.085),
+  part(new THREE.CapsuleGeometry(0.165, 0.34, 4, 10), '#f97316', 0, 1.04, 0),
+  part(new THREE.BoxGeometry(0.3, 0.06, 0.06), '#f97316', 0.19, 0.98, 0.15),
+  part(new THREE.BoxGeometry(0.3, 0.06, 0.06), '#f97316', 0.19, 0.98, -0.15),
+  part(new THREE.SphereGeometry(0.115, 12, 8), '#e5b48a', 0, 1.43, 0),
+  part(new THREE.SphereGeometry(0.125, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), '#f8fafc', 0, 1.46, 0),
 ]));
 
 export const cartGeometry = () => once('cart', () => merge([
-  part(new THREE.BoxGeometry(0.64, 0.045, 0.46), '#94a3b8', 0, 0.17, 0),
-  part(new THREE.BoxGeometry(0.03, 0.82, 0.03), '#475569', -0.31, 0.58, 0.19),
-  part(new THREE.BoxGeometry(0.03, 0.82, 0.03), '#475569', -0.31, 0.58, -0.19),
-  part(new THREE.BoxGeometry(0.035, 0.035, 0.42), '#475569', -0.31, 0.99, 0),
+  part(new THREE.BoxGeometry(0.64, 0.045, 0.46), '#94a3b8', CART_X, 0.17, 0),
+  part(new THREE.BoxGeometry(0.03, 0.82, 0.03), '#475569', CART_X - 0.31, 0.58, 0.19),
+  part(new THREE.BoxGeometry(0.03, 0.82, 0.03), '#475569', CART_X - 0.31, 0.58, -0.19),
+  part(new THREE.BoxGeometry(0.035, 0.035, 0.42), '#475569', CART_X - 0.31, 0.99, 0),
   ...[[0.23, 0.18], [0.23, -0.18], [-0.23, 0.18], [-0.23, -0.18]].map(([x, z]) =>
-    part(new THREE.CylinderGeometry(0.07, 0.07, 0.04, 10), '#111827', x, 0.07, z, Math.PI / 2)),
+    part(new THREE.CylinderGeometry(0.07, 0.07, 0.04, 10), '#111827', CART_X + x, 0.07, z, Math.PI / 2)),
 ]));
 
 /** Load box, unit size with its base on the origin; scaled per carrier type. */
@@ -167,13 +169,13 @@ export const coinGeometry = () => once('coin', () => {
   g.rotateX(Math.PI / 2);
   return g;
 });
-export const rimGeometry = () => once('rim', () => new THREE.TorusGeometry(0.15, 0.022, 6, 28));
 
-/** Thin pole from the floor to the coin, with a floor puck. Height 1 (scaled per stack level). */
-export const poleGeometry = () => once('pole', () => merge([
-  part(new THREE.CylinderGeometry(0.012, 0.012, 1, 6), '#ffffff', 0, 0.5, 0),
-  part(new THREE.CylinderGeometry(0.11, 0.13, 0.03, 20), '#ffffff', 0, 0.015, 0),
-]));
+/** Thin pole from the floor to the coin. Height 1 (scaled per stack level). */
+export const poleGeometry = () => once('pole', () => {
+  const g = new THREE.CylinderGeometry(0.012, 0.012, 1, 6);
+  g.translate(0, 0.5, 0);
+  return g;
+});
 
 // ---------- progress ring ----------
 

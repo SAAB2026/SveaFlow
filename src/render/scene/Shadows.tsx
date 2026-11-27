@@ -14,6 +14,7 @@ export const shadowBake = { dirty: true };
 const PAD = 3;        // metres of shadow canvas around the hall
 const FAR = 1.4;      // shadow fades out for geometry this high above the floor
 const Y = 0.003;
+const BELOW = 0.08;
 const RES = 1024;
 
 /**
@@ -37,15 +38,16 @@ export default function LayoutShadows() {
     const rtBlur = new THREE.WebGLRenderTarget(rw, rh, opts);
     rt.texture.generateMipmaps = rtBlur.texture.generateMipmaps = false;
 
-    const cam = new THREE.OrthographicCamera(-W / 2, W / 2, D / 2, -D / 2, 0, FAR);
+    // Looks up from just under the floor so bases standing on it are caught; the lowest surface above wins.
+    const cam = new THREE.OrthographicCamera(-W / 2, W / 2, D / 2, -D / 2, 0, FAR + BELOW);
     cam.layers.set(SHADOW_LAYER);
     cam.up.set(0, 0, 1);
-    cam.position.set(hall.width / 2, Y, hall.depth / 2);
-    cam.lookAt(hall.width / 2, Y + 1, hall.depth / 2);
+    cam.position.set(hall.width / 2, -BELOW, hall.depth / 2);
+    cam.lookAt(hall.width / 2, 1, hall.depth / 2);
     cam.updateMatrixWorld(true);
 
     const depth = new THREE.MeshDepthMaterial();
-    depth.depthTest = depth.depthWrite = false;
+    depth.side = THREE.DoubleSide;
     depth.onBeforeCompile = shader => {
       shader.fragmentShader = shader.fragmentShader.replace(
         'vec4( vec3( 1.0 - fragCoordZ ), opacity );',
@@ -109,7 +111,7 @@ export default function LayoutShadows() {
 
   return (
     <mesh geometry={kit.geo} position={[hall.width / 2, Y, hall.depth / 2]} renderOrder={1} raycast={() => {}}>
-      <meshBasicMaterial map={kit.rt.texture} color={dark ? '#000000' : '#2a2216'} transparent opacity={dark ? 0.75 : 0.5}
+      <meshBasicMaterial map={kit.rt.texture} color={dark ? '#000000' : '#2a2216'} transparent opacity={dark ? 0.75 : 0.55}
         depthWrite={false} toneMapped={false} />
     </mesh>
   );

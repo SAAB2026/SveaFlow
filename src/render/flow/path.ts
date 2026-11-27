@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Item, Vec2 } from '../../core/types';
+import type { Hall, Item, Vec2 } from '../../core/types';
 import { footprint, pointInPoly } from '../../core/geometry';
 
 // Polyline helpers in plan coordinates (x right, y down). 3D: X = x, Z = y.
@@ -81,16 +81,24 @@ export const sample = (t: Track, s: number): Pose => sampleInto(t, s, { x: 0, y:
 /** Three rotation.y for a plan heading. */
 export const yaw = (dx: number, dy: number) => Math.atan2(-dy, dx);
 
+function segDist(p: Vec2, a: Vec2, b: Vec2): number {
+  const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
+  const t = l2 > 0 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)) : 0;
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
+
 /**
- * Arc length along a straight blocked leg where it first enters equipment that stands on the floor.
- * Falls back to the midpoint (the obstruction is then a wall).
+ * Arc length along a straight blocked leg where it first meets floor-standing equipment or a solid wall
+ * (door and gate spans are free). Falls back to the midpoint.
  */
-export function obstructionAt(path: Vec2[], items: Item[]): number {
+export function obstructionAt(path: Vec2[], items: Item[], hall: Hall): number {
   const t = track(path);
   const polys = items.filter(i => i.elevation < 2 && i.size.w > 0 && i.size.d > 0).map(i => footprint(i));
+  const inOpening = (p: Vec2) => hall.openings.some(o => segDist(p, o.a, o.b) < 0.4);
+  const onWall = (p: Vec2) => hall.walls.some(w => segDist(p, w.a, w.b) <= w.thickness / 2 + 0.05) && !inOpening(p);
   for (let s = 0; s <= t.total; s += 0.1) {
     const p = sample(t, s);
-    if (polys.some(poly => pointInPoly(p, poly))) return s;
+    if (polys.some(poly => pointInPoly(p, poly)) || onWall(p)) return s;
   }
   return t.total / 2;
 }

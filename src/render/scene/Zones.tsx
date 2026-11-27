@@ -1,46 +1,89 @@
 import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
+import { Text } from '@react-three/drei';
 import { useStore } from '../../core/store';
+import { bounds } from '../../core/geometry';
 import type { Zone } from '../../core/types';
 
-function dashedOutline(zone: Zone, y: number) {
-  const pts = zone.polygon.map(p => new THREE.Vector3(p.x, y, p.y));
-  const line = new THREE.LineLoop(
-    new THREE.BufferGeometry().setFromPoints(pts),
-    new THREE.LineDashedMaterial({ color: '#eab308', dashSize: 0.45, gapSize: 0.3 }),
-  );
-  line.computeLineDistances();
-  line.renderOrder = 4;
-  return line;
+const STRIPE = 0.08;   // painted aisle line width, metres
+const INSET = 0.06;
+
+/** Painted floor lines along the long edges of a corridor, laid just inside the polygon. */
+function stripeGeo(zone: Zone): THREE.BufferGeometry | null {
+  const poly = zone.polygon;
+  if (poly.length < 3) return null;
+  const b = bounds(poly);
+  const minDim = Math.min(b.x1 - b.x0, b.y1 - b.y0);
+  const cx = poly.reduce((s, p) => s + p.x, 0) / poly.length, cy = poly.reduce((s, p) => s + p.y, 0) / poly.length;
+  const pos: number[] = [];
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i], c = poly[(i + 1) % poly.length];
+    const dx = c.x - a.x, dy = c.y - a.y, L = Math.hypot(dx, dy);
+    if (L < minDim * 1.5) continue;
+    let nx = -dy / L, ny = dx / L;
+    if ((cx - a.x) * nx + (cy - a.y) * ny < 0) { nx = -nx; ny = -ny; }
+    const o0 = INSET, o1 = INSET + STRIPE;
+    const p = (q: { x: number; y: number }, o: number) => [q.x + nx * o, 0, q.y + ny * o];
+    const A0 = p(a, o0), B0 = p(c, o0), B1 = p(c, o1), A1 = p(a, o1);
+    pos.push(...A0, ...B0, ...B1, ...A0, ...B1, ...A1);
+  }
+  if (!pos.length) return null;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  return g;
 }
 
-function ZoneDecal({ zone, layer }: { zone: Zone; layer: number }) {
-  const y = 0.008 + layer * 0.003;
+function ZoneDecal({ zone, layer, dark }: { zone: Zone; layer: number; dark: boolean }) {
+  const y = 0.008 + layer * 0.002;
+  const corridor = zone.kind === 'corridor';
   const geo = useMemo(() => {
     const g = new THREE.ShapeGeometry(new THREE.Shape(zone.polygon.map(p => new THREE.Vector2(p.x, p.y))));
     g.rotateX(Math.PI / 2); // shape x,y -> world x,z
     return g;
   }, [zone.polygon]);
-  const edge = useMemo(() => (zone.kind === 'corridor' ? dashedOutline(zone, y + 0.002) : null), [zone, y]);
+  const stripes = useMemo(() => (corridor ? stripeGeo(zone) : null), [zone, corridor]);
   useEffect(() => () => geo.dispose(), [geo]);
-  useEffect(() => () => {
-    if (!edge) return;
-    edge.geometry.dispose();
-    (edge.material as THREE.Material).dispose();
-  }, [edge]);
+  useEffect(() => () => stripes?.dispose(), [stripes]);
 
   return (
     <>
-      <mesh geometry={geo} position-y={y} renderOrder={2 + layer}>
-        <meshBasicMaterial color={zone.color} transparent opacity={0.35} depthWrite={false} side={THREE.DoubleSide}
+      <mesh geometry={geo} position-y={y} renderOrder={2 + layer} raycast={() => {}}>
+        <meshBasicMaterial color={zone.color} transparent opacity={corridor ? 0.1 : dark ? 0.12 : 0.18} depthWrite={false} side={THREE.DoubleSide}
           polygonOffset polygonOffsetFactor={-1} polygonOffsetUnits={-1 - layer} toneMapped={false} />
       </mesh>
-      {edge && <primitive object={edge} />}
+      {stripes && (
+        <mesh geometry={stripes} position-y={y + 0.002} renderOrder={3 + layer} raycast={() => {}}>
+          <meshBasicMaterial color={dark ? '#c99a06' : '#e8b100'} transparent opacity={0.9} depthWrite={false} side={THREE.DoubleSide}
+            polygonOffset polygonOffsetFactor={-2} polygonOffsetUnits={-2 - layer} toneMapped={false} />
+        </mesh>
+      )}
     </>
+  );
+}
+
+/** Zone name painted small on the floor at the zone's top-left corner (plan view only). */
+function ZoneName({ zone, dark }: { zone: Zone; dark: boolean }) {
+  const b = bounds(zone.polygon);
+  const w = b.x1 - b.x0, h = b.y1 - b.y0;
+  if (w < 1.2 || h < 0.8) return null;
+  const size = Math.min(0.3, Math.max(0.16, Math.min(w, h) * 0.08));
+  return (
+    <Text position={[b.x0 + 0.22, 0.03, b.y0 + 0.2]} rotation={[-Math.PI / 2, 0, 0]} fontSize={size} maxWidth={w - 0.4}
+      color={dark ? '#7d879a' : '#8b8680'} anchorX="left" anchorY="top" letterSpacing={0.01} renderOrder={6}
+      material-depthWrite={false} material-toneMapped={false}>
+      {zone.name}
+    </Text>
   );
 }
 
 export default function Zones() {
   const zones = useStore(s => s.project.zones);
-  return <group>{zones.map((z, i) => <ZoneDecal key={z.id} zone={z} layer={i} />)}</group>;
+  const plan = useStore(s => s.view === 'plan');
+  const dark = useStore(s => s.theme === 'dark');
+  return (
+    <group>
+      {zones.map((z, i) => <ZoneDecal key={z.id} zone={z} layer={i} dark={dark} />)}
+      {plan && zones.map(z => <ZoneName key={z.id} zone={z} dark={dark} />)}
+    </group>
+  );
 }

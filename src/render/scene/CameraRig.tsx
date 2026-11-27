@@ -8,6 +8,7 @@ import { useStore } from '../../core/store';
 import { sceneRef } from '../sceneRef';
 import WalkMode from '../WalkMode';
 import { lift, clamp01, easeInOut } from './lift';
+import { itemsRoot } from './Items';
 
 const PLAN_FOV = 12;      // perspective stand-in for the plan view during transitions
 const ORBIT_FOV = 40;
@@ -15,6 +16,11 @@ const PLAN_HEIGHT = 120;
 const TRANSITION_MS = 600;
 const INTRO_MS = 1800;
 const TOP = 1e-4;         // polar angle of the top view: straight down, north up
+const FRAME_MS = 650;
+const ORBIT_PHI = 0.96;   // ~35 degrees above the horizon
+const ORBIT_THETA = -0.5;
+const FILL = 0.8;         // share of the visible stage the hall fills
+const PAN_KEYS = new Set(['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']);
 
 interface Pose { target: THREE.Vector3; r: number; phi: number; theta: number; fov: number }
 interface Size { width: number; height: number }
@@ -26,29 +32,53 @@ const sph = new THREE.Spherical();
 const tmp = new THREE.Vector3();
 const halfTan = (fov: number) => Math.tan(THREE.MathUtils.degToRad(fov) / 2);
 const clonePose = (p: Pose): Pose => ({ ...p, target: p.target.clone() });
+const ndc = new THREE.Vector2();
+const caster = new THREE.Raycaster();
+const fwd = new THREE.Vector3();
+const side = new THREE.Vector3();
 
-/** Plan framing that keeps the hall clear of the side panels. */
-function planFrame(hall: Hall, size: Size) {
-  const wide = size.width > 900;
-  const padL = wide ? 300 : 24, padR = wide ? 40 : 24, padT = 76, padB = 56;
+/** Width in px of the opaque sidebar covering the left of the stage (0 on narrow screens). */
+function sidebarPx(el: HTMLElement | null, width: number) {
+  if (width < 760) return 0;
+  const v = el ? parseFloat(getComputedStyle(el).getPropertyValue('--sidebar-w')) : NaN;
+  return Number.isFinite(v) && v >= 0 ? v : 280;
+}
+
+const isTyping = () => {
+  const el = document.activeElement as HTMLElement | null;
+  return !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+};
+
+function itemIdOf(o: THREE.Object3D | null): string | null {
+  for (let x = o; x; x = x.parent) if (typeof x.userData?.itemId === 'string') return x.userData.itemId as string;
+  return null;
+}
+
+/**
+ * Plan framing in the visible stage. The projection is already shifted right of the sidebar (view offset),
+ * so only the top controls and bottom dock need padding.
+ */
+function planFrame(hall: Hall, size: Size, side: number) {
+  const padX = 40, padT = 76, padB = 88;
   const zoom = Math.max(2, Math.min(
-    Math.max(200, size.width - padL - padR) / (hall.width + 1.5),
+    Math.max(200, size.width - side - padX * 2) / (hall.width + 1.5),
     Math.max(200, size.height - padT - padB) / (hall.depth + 1.5),
   ));
-  const target = new THREE.Vector3(hall.width / 2 - (padL - padR) / 2 / zoom, 0, hall.depth / 2 - (padT - padB) / 2 / zoom);
+  const target = new THREE.Vector3(hall.width / 2, 0, hall.depth / 2 - (padT - padB) / 2 / zoom);
   return { target, zoom };
 }
 
 const planPose = (target: THREE.Vector3, zoom: number, size: Size): Pose =>
   ({ target: target.clone(), r: size.height / zoom / (2 * halfTan(PLAN_FOV)), phi: TOP, theta: 0, fov: PLAN_FOV });
 
-function orbitDefault(hall: Hall, size: Size): Pose {
-  const tv = halfTan(ORBIT_FOV), th = tv * (size.width / Math.max(1, size.height));
-  const phi = 0.98, theta = -0.42;
+/** Inviting three-quarter view that fills most of the visible stage (right of the sidebar). */
+function orbitDefault(hall: Hall, size: Size, side: number): Pose {
+  const tv = halfTan(ORBIT_FOV), th = tv * (Math.max(200, size.width - side) / Math.max(1, size.height));
+  const phi = ORBIT_PHI, theta = ORBIT_THETA;
   const projW = hall.width * Math.abs(Math.cos(theta)) + hall.depth * Math.abs(Math.sin(theta));
   const projD = hall.width * Math.abs(Math.sin(theta)) + hall.depth * Math.abs(Math.cos(theta));
-  const projH = projD * Math.cos(phi) + hall.height * Math.sin(phi);
-  const r = Math.max((projW * 1.4) / (2 * th), (projH * 1.45) / (2 * tv), 6);
+  const projH = projD * Math.cos(phi) + 1.5 * Math.sin(phi);
+  const r = Math.max(projW / (2 * th * FILL), projH / (2 * tv * 0.72), 6);
   return { target: new THREE.Vector3(hall.width / 2, 0, hall.depth / 2), r, phi, theta, fov: ORBIT_FOV };
 }
 
@@ -90,6 +120,8 @@ export default function CameraRig() {
   const view = useStore(s => s.view);
   const intro = useStore(s => s.intro);
   const dragging = useStore(s => s.gestureBase !== null);
+  const started = useStore(s => s.started);
+  const gl = useThree(s => s.gl);
   const hallW = useStore(s => s.project.hall.width);
   const hallD = useStore(s => s.project.hall.depth);
   const size = useThree(s => s.size);
@@ -111,6 +143,8 @@ export default function CameraRig() {
   const live = useRef<Pose>({ target: new THREE.Vector3(), r: 20, phi: 1, theta: 0, fov: ORBIT_FOV });
   const sizeRef = useRef(size);
   sizeRef.current = size;
+  const sideRef = useRef(0);
+  const keys = useRef(new Set<string>());
   const lastIntro = useRef(useStore.getState().intro);
   const inited = useRef(false);
   const firstHall = useRef(true);
@@ -124,20 +158,23 @@ export default function CameraRig() {
     goal.current.set(target.x, 0, target.z);
   };
 
+  // Shift the projection so the view centre sits in the middle of the stage area right of the sidebar.
   useLayoutEffect(() => {
-    persp.aspect = size.width / Math.max(1, size.height);
-    persp.updateProjectionMatrix();
-    Object.assign(ortho, { left: -size.width / 2, right: size.width / 2, top: size.height / 2, bottom: -size.height / 2 });
-    ortho.updateProjectionMatrix();
+    const w = Math.max(1, size.width), h = Math.max(1, size.height);
+    const sidePx = sidebarPx(gl.domElement, w);
+    sideRef.current = sidePx;
+    persp.setViewOffset(w, h, -sidePx / 2, 0, w, h);
+    Object.assign(ortho, { left: -w / 2, right: w / 2, top: h / 2, bottom: -h / 2 });
+    ortho.setViewOffset(w, h, -sidePx / 2, 0, w, h);
     invalidate();
-  }, [size, persp, ortho, invalidate]);
+  }, [size, persp, ortho, gl, invalidate]);
 
   useLayoutEffect(() => {
     if (inited.current) return;
     inited.current = true;
     const hall = useStore.getState().project.hall;
-    if (modeRef.current === 'plan') { const f = planFrame(hall, size); placeOrtho(f.target, f.zoom); }
-    else { const p = orbitDefault(hall, size); applyPose(persp, p); goal.current.copy(p.target); }
+    if (modeRef.current === 'plan') { const f = planFrame(hall, size, sideRef.current); placeOrtho(f.target, f.zoom); }
+    else { const p = orbitDefault(hall, size, sideRef.current); applyPose(persp, p); goal.current.copy(p.target); }
   }, []);
 
   const active = mode === 'plan' && !animating ? ortho : persp;
@@ -209,9 +246,9 @@ export default function CameraRig() {
     }
     let to: Pose;
     if (view === 'plan') {
-      const f = planSaved.current ?? planFrame(hall, s);
+      const f = planSaved.current ?? planFrame(hall, s, sideRef.current);
       to = planPose(f.target, f.zoom, s);
-    } else to = orbitSaved.current ?? orbitDefault(hall, s);
+    } else to = orbitSaved.current ?? orbitDefault(hall, s, sideRef.current);
     start(from, to, TRANSITION_MS, false, () => finish(view, to));
   }, [view]);
 
@@ -221,11 +258,95 @@ export default function CameraRig() {
     planSaved.current = null;
     if (anim.current) return;
     const s = sizeRef.current, hall = useStore.getState().project.hall;
-    if (modeRef.current === 'plan') { const f = planFrame(hall, s); placeOrtho(f.target, f.zoom); }
-    else if (modeRef.current === 'orbit') { const p = orbitDefault(hall, s); applyPose(persp, p); goal.current.copy(p.target); }
+    if (modeRef.current === 'plan') { const f = planFrame(hall, s, sideRef.current); placeOrtho(f.target, f.zoom); }
+    else if (modeRef.current === 'orbit') { const p = orbitDefault(hall, s, sideRef.current); applyPose(persp, p); goal.current.copy(p.target); }
     if (ctrl.current) { ctrl.current.target.copy(goal.current); ctrl.current.update(); }
     invalidate();
   }, [hallW, hallD]);
+
+  /** Smoothly move the current view (plan or 3D) to a new pose. */
+  const glide = (to: Pose) => {
+    const m = modeRef.current;
+    if (m === 'walk') return;
+    remember();
+    const from = currentPose();
+    stopAnim();
+    start(from, to, FRAME_MS, false, () => finish(m, to));
+  };
+
+  const frameHall = () => {
+    const s = sizeRef.current, hall = useStore.getState().project.hall;
+    orbitSaved.current = null;
+    planSaved.current = null;
+    if (modeRef.current === 'plan') { const f = planFrame(hall, s, sideRef.current); glide(planPose(f.target, f.zoom, s)); }
+    else glide(orbitDefault(hall, s, sideRef.current));
+  };
+
+  const frameItem = (id: string) => {
+    const it = useStore.getState().project.items.find(i => i.id === id);
+    if (!it) return;
+    const s = sizeRef.current, ext = Math.max(it.size.w, it.size.d, it.size.h * 0.8, 0.5);
+    if (modeRef.current === 'plan') {
+      const zoom = THREE.MathUtils.clamp(Math.min(s.width - sideRef.current, s.height) / (ext * 3.2 + 2.5), 3, 600);
+      glide(planPose(new THREE.Vector3(it.position.x, 0, it.position.y), zoom, s));
+    } else {
+      const cur = currentPose();
+      glide({
+        target: new THREE.Vector3(it.position.x, it.elevation + it.size.h * 0.35, it.position.y),
+        r: THREE.MathUtils.clamp(ext * 3 + 3, 4, 60),
+        phi: THREE.MathUtils.clamp(cur.phi, 0.7, 1.1), theta: cur.theta, fov: ORBIT_FOV,
+      });
+    }
+  };
+  const frameHallRef = useRef(frameHall);
+  frameHallRef.current = frameHall;
+  const frameItemRef = useRef(frameItem);
+  frameItemRef.current = frameItem;
+
+  // Game-style keys: WASD / arrows pan, Home frames the hall. Arrows stay with nudging while something movable is selected.
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || isTyping()) return;
+      const s = useStore.getState();
+      if (!s.started || s.modal !== 'none' || modeRef.current === 'walk') return;
+      const k = e.key.toLowerCase();
+      if (k === 'home') { e.preventDefault(); frameHallRef.current(); return; }
+      if (!PAN_KEYS.has(k)) return;
+      if (k.startsWith('arrow') && s.project.items.some(i => !i.locked && s.selection.includes(i.id))) return;
+      if (k.startsWith('arrow')) e.preventDefault();
+      keys.current.add(k);
+      invalidate();
+    };
+    const up = (e: KeyboardEvent) => { keys.current.delete(e.key.toLowerCase()); };
+    const clear = () => keys.current.clear();
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', clear);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', clear);
+    };
+  }, [invalidate]);
+
+  // Double-click a piece of equipment to fly to it.
+  useEffect(() => {
+    const el = gl.domElement;
+    const dbl = (e: MouseEvent) => {
+      const s = useStore.getState();
+      const root = itemsRoot.current;
+      if (!root || modeRef.current === 'walk' || s.placing || s.tool !== 'select') return;
+      const r = el.getBoundingClientRect();
+      ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+      caster.setFromCamera(ndc, sceneRef.camera ?? persp);
+      for (const h of caster.intersectObject(root, true)) {
+        const id = itemIdOf(h.object);
+        if (id) { frameItemRef.current(id); return; }
+      }
+    };
+    el.addEventListener('dblclick', dbl);
+    return () => el.removeEventListener('dblclick', dbl);
+  }, [gl, persp]);
 
   // Signature moment: the flat plan lifts into the 3D hall.
   useEffect(() => {
@@ -233,9 +354,9 @@ export default function CameraRig() {
     lastIntro.current = intro;
     const s = sizeRef.current, hall = useStore.getState().project.hall;
     stopAnim();
-    const f = planFrame(hall, s);
+    const f = planFrame(hall, s, sideRef.current);
     const from = planPose(f.target, f.zoom, s);
-    const to = orbitDefault(hall, s);
+    const to = orbitDefault(hall, s, sideRef.current);
     orbitSaved.current = null;
     planSaved.current = null;
     lift.active = true;
@@ -249,8 +370,33 @@ export default function CameraRig() {
     });
   }, [intro]);
 
-  useFrame(() => {
+  useFrame((_, delta) => {
     const a = anim.current;
+    const c = ctrl.current;
+    if (!a && c && keys.current.size && modeRef.current !== 'walk') {
+      const k = keys.current;
+      const f = (k.has('w') || k.has('arrowup') ? 1 : 0) - (k.has('s') || k.has('arrowdown') ? 1 : 0);
+      const rt = (k.has('d') || k.has('arrowright') ? 1 : 0) - (k.has('a') || k.has('arrowleft') ? 1 : 0);
+      if (f || rt) {
+        let speed: number;
+        if (modeRef.current === 'plan') {
+          fwd.set(0, 0, -1);
+          speed = (sizeRef.current.height / ortho.zoom) * 0.5;
+        } else {
+          fwd.subVectors(c.target, persp.position).setY(0);
+          if (fwd.lengthSq() < 1e-8) fwd.set(0, 0, -1);
+          fwd.normalize();
+          speed = Math.max(2, persp.position.distanceTo(c.target)) * 0.5;
+        }
+        side.set(-fwd.z, 0, fwd.x);
+        const step = fwd.multiplyScalar(f).addScaledVector(side, rt).normalize().multiplyScalar(speed * Math.min(delta, 0.05));
+        c.target.add(step);
+        c.object.position.add(step);
+        keepNearHall();
+        c.update();
+      }
+      invalidate();
+    }
     if (a) {
       const raw = clamp01((performance.now() - a.t0) / a.dur);
       let ct = raw;
@@ -294,7 +440,8 @@ export default function CameraRig() {
     <>
       {!animating && mode === 'orbit' && (
         <OrbitControls key="orbit" ref={ctrl} camera={persp} makeDefault enableDamping dampingFactor={0.12} enabled={!dragging}
-          screenSpacePanning={false} maxPolarAngle={Math.PI / 2 - 0.08} minDistance={1.5} maxDistance={150} zoomToCursor onChange={keepNearHall} />
+          screenSpacePanning={false} maxPolarAngle={Math.PI / 2 - 0.08} minDistance={1.5} maxDistance={150} zoomToCursor onChange={keepNearHall}
+          autoRotate={!started} autoRotateSpeed={0.45} />
       )}
       {!animating && mode === 'plan' && (
         <OrbitControls key="plan" ref={ctrl} camera={ortho} makeDefault enableRotate={false} enableDamping dampingFactor={0.2} enabled={!dragging}

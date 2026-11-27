@@ -48,9 +48,9 @@ export default function FlowLayer() {
         const path = offsetPolyline(l.blocked ? l.path : roundCorners(l.path), lane);
         const t: Track = track(path);
         if (!l.blocked) return { path, track: t, blocked: false, stopS: t.total };
-        const hitS = Math.min(t.total, obstructionAt(l.path, project.items));
+        const hitS = Math.min(t.total, obstructionAt(l.path, project.items, project.hall));
         const h = sample(t, hitS);
-        hits.push({ x: h.x, y: h.y });
+        if (!hits.some(o => Math.hypot(o.x - h.x, o.y - h.y) < 0.6)) hits.push({ x: h.x, y: h.y });
         blockedPaths.push(path);
         return { path, track: t, blocked: true, stopS: Math.max(0, hitS - STOP_BEFORE) };
       });
@@ -72,7 +72,7 @@ export default function FlowLayer() {
       const color = new THREE.Color(flow.color);
       const mat = new THREE.MeshLambertMaterial({
         color, emissive: color, emissiveIntensity: 0.45, map: flowTexture(), emissiveMap: flowTexture(),
-        transparent: true, depthWrite: false, side: THREE.DoubleSide,
+        transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false,
         polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
       });
       const blocked = legs.some(l => l.blocked);
@@ -88,11 +88,11 @@ export default function FlowLayer() {
     const warnGeo = ribbonGeometry(blockedPaths, RIBBON_W * 0.9, Y + 0.006);
     const warnMat = new THREE.MeshLambertMaterial({
       color: WARN, emissive: WARN, emissiveIntensity: 0.5, map: blockedTexture(), emissiveMap: blockedTexture(),
-      transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false,
       polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
     });
     return { flows, coins, hits, warnGeo, warnMat, movers: flows.map(f => f.mover) };
-  }, [routes, project.items, project.flows]);
+  }, [routes, project.items, project.flows, project.hall]);
 
   useEffect(() => () => {
     data.flows.forEach(f => { f.geo.dispose(); f.mat.dispose(); });
@@ -100,28 +100,20 @@ export default function FlowLayer() {
     data.warnMat.dispose();
   }, [data]);
 
-  // Warning cones at obstructions, with a pulse ring on the floor.
+  // Warning cones at obstructions; they pulse while parts are playing.
   const coneRef = useRef<THREE.InstancedMesh>(null);
-  const pulseRef = useRef<THREE.InstancedMesh>(null);
   const coneMat = useMemo(() => new THREE.MeshLambertMaterial({ vertexColors: true, emissive: WARN, emissiveIntensity: 0.15 }), []);
-  const pulseMat = useMemo(() => new THREE.MeshBasicMaterial({ color: WARN, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide }), []);
-  const pulseGeo = useMemo(() => new THREE.RingGeometry(0.3, 0.38, 40).rotateX(-Math.PI / 2), []);
   const nHits = data.hits.length;
 
   const placeCones = (t: number) => {
-    const c = coneRef.current, p = pulseRef.current;
-    if (!c || !p) return;
-    const k = (t * 0.9) % 1;
-    const bounce = 1 + 0.07 * Math.max(0, Math.sin(t * 7));
-    data.hits.forEach((h, i) => {
-      c.setMatrixAt(i, m4.compose(v3.set(h.x, 0, h.y), qI, s3.set(1, bounce, 1)));
-      p.setMatrixAt(i, m4.compose(v3.set(h.x, Y + 0.012, h.y), qI, s3.setScalar(0.8 + k * 1.6)));
-    });
-    pulseMat.opacity = 0.7 * (1 - k);
+    const c = coneRef.current;
+    if (!c) return;
+    const k = Math.max(0, Math.sin(t * 6));
+    data.hits.forEach((h, i) => c.setMatrixAt(i, m4.compose(v3.set(h.x, 0, h.y), qI, s3.set(1, 1 + 0.08 * k, 1))));
+    coneMat.emissiveIntensity = 0.15 + 0.5 * k;
     c.instanceMatrix.needsUpdate = true;
-    p.instanceMatrix.needsUpdate = true;
   };
-  useLayoutEffect(() => { placeCones(0.35); invalidate(); });
+  useLayoutEffect(() => { placeCones(0); invalidate(); });
 
   // One clock for ribbons, carriers and warnings; it only runs while parts are playing.
   const clock = useRef(0);
@@ -130,9 +122,8 @@ export default function FlowLayer() {
     if (!animate || !showFlow) return;
     const dt = Math.min(delta, 0.1);
     clock.current += dt;
-    const ft = flowTexture(), bt = blockedTexture();
+    const ft = flowTexture();
     ft.offset.x = (ft.offset.x - (SCROLL * dt) / TILE) % 1;
-    bt.offset.x = (bt.offset.x - (0.5 * SCROLL * dt) / TILE) % 1;
     if (nHits) placeCones(clock.current);
     invalidate();
   });
@@ -143,12 +134,7 @@ export default function FlowLayer() {
     <group name="flow-layer">
       {data.flows.map((f, i) => <mesh key={f.id} geometry={f.geo} material={f.mat} renderOrder={2 + i * 0.01} />)}
       {nHits > 0 && <mesh geometry={data.warnGeo} material={data.warnMat} renderOrder={3} />}
-      {nHits > 0 && (
-        <>
-          <instancedMesh key={`c${nHits}`} ref={coneRef} args={[coneGeometry(), coneMat, nHits]} frustumCulled={false} />
-          <instancedMesh key={`p${nHits}`} ref={pulseRef} args={[pulseGeo, pulseMat, nHits]} frustumCulled={false} renderOrder={4} />
-        </>
-      )}
+      {nHits > 0 && <instancedMesh key={`c${nHits}`} ref={coneRef} args={[coneGeometry(), coneMat, nHits]} frustumCulled={false} />}
       <Stations coins={data.coins} />
       {animate && <Movers flows={data.movers} coins={data.coins} clock={clock} />}
     </group>
