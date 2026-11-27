@@ -1,0 +1,82 @@
+.root {
+  position: relative; display: inline-flex; flex: none;
+  --sb-bg: #fff; --sb-track: rgba(15, 23, 42, .08);
+  --sb-good: var(--ok, #16a34a); --sb-mid: #f59e0b; --sb-bad: var(--warn, #e11d48);
+  --sb-shadow: 0 6px 24px rgba(15, 23, 42, .08);
+}
+:global([data-theme='dark']) .root {
+  --sb-bg: #151a23; --sb-track: rgba(255, 255, 255, .1);
+  --sb-shadow: 0 6px 24px rgba(0, 0, 0, .4);
+}
+
+.pill {
+  height: 40px; display: inline-flex; align-items: center; gap: 8px; padding: 0 10px 0 4px;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--sb-bg); box-shadow: var(--sb-shadow);
+  color: var(--ink); font: inherit; cursor: pointer; transition: transform .18s ease-out, box-shadow .18s ease-out;
+}
+.pill:active { transform: scale(.98); }
+.pill:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.ring { position: relative; width: 32px; height: 32px; flex: none; }
+.ring svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+.track { stroke: var(--sb-track); }
+.arc { stroke-linecap: round; transition: stroke-dashoffset .3s ease-out, stroke .3s ease-out; }
+.num {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  font-size: 12px; font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums;
+}
+.label { font-size: 12px; font-weight: 550; }
+.chev { color: var(--muted); margin-left: -2px; transition: transform .18s ease-out; }
+.open .chev { transform: rotate(180deg); }
+
+.pop {
+  position: absolute; right: calc(100% + 8px); top: 50%; height: 24px; padding: 0 9px;
+  display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; pointer-events: none;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--sb-bg); box-shadow: var(--sb-shadow);
+  font-size: 12px; font-variant-numeric: tabular-nums;
+  animation: rise 1.4s cubic-bezier(.2, .7, .2, 1) forwards;
+}
+.pop b { font-weight: 650; }
+.up b { color: var(--sb-good); }
+.down b { color: var(--sb-bad); }
+.why { color: var(--muted); }
+@keyframes rise {
+  0% { opacity: 0; transform: translateY(-20%) scale(.9); }
+  12% { opacity: 1; transform: translateY(-50%) scale(1); }
+  70% { opacity: 1; transform: translateY(-80%); }
+  100% { opacity: 0; transform: translateY(-150%); }
+}
+
+.card {
+  position: absolute; top: calc(100% + 8px); right: 0; z-index: 30; width: 260px; padding: 12px 14px 10px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--sb-bg);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, .14); color: var(--ink);
+  transform-origin: top right; animation: drop .18s ease-out;
+}
+:global([data-theme='dark']) .card { box-shadow: 0 12px 32px rgba(0, 0, 0, .5); }
+@keyframes drop { from { opacity: 0; transform: translateY(-4px) scale(.98); } }
+
+.parts { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.line { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; margin-bottom: 5px; }
+.value { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bar { height: 3px; border-radius: 999px; background: var(--sb-track); overflow: hidden; }
+.bar i { display: block; height: 100%; border-radius: 999px; transition: width .3s ease-out, background .3s ease-out; }
+
+.bn {
+  width: calc(100% + 12px); margin: 12px -6px 0; padding: 8px 6px; display: flex; align-items: center; gap: 6px;
+  border: 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent;
+  color: var(--ink); font: inherit; font-size: 12px; text-align: left; cursor: pointer;
+}
+.bn:hover { background: var(--hover); border-radius: 8px; }
+.bn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 8px; }
+.bnKey { color: var(--muted); flex: none; }
+.bnName { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
+.note { margin-top: 6px; font-size: 11px; color: var(--muted); }
+.bn + .note { margin-top: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .pill, .arc, .chev, .bar i { transition: none; }
+  .pill:active { transform: none; }
+  .card { animation: none; }
+  .pop { animation: none; transform: translateY(-50%); }
+}

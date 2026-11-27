@@ -19,29 +19,23 @@ export default function WalkHud() {
     [items, pose],
   );
   if (view !== 'walk') return null;
-  const n = near[0];
-  const glass: CSSProperties = {
-    background: 'var(--panel)', backdropFilter: 'blur(14px)', border: '1px solid var(--line)',
-    borderRadius: 'var(--radius)', boxShadow: '0 6px 24px rgba(15,23,42,.12)',
+  const pill: CSSProperties = {
+    background: '#fff', border: '1px solid var(--line)', borderRadius: 999,
+    boxShadow: '0 6px 24px rgba(15,23,42,.08)', color: 'var(--ink)',
   };
 
   return (
-    <div style={{ position: 'absolute', left: 0, right: 0, bottom: 44, display: 'flex', justifyContent: 'center', pointerEvents: 'none', zIndex: 20 }}>
-      <div style={{ ...glass, padding: '10px 14px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, maxWidth: 'min(640px, 92vw)', fontSize: 13, color: 'var(--ink)' }}>
-        <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center' }}>
-          <span>WASD · drag to look · Esc</span>
-          {n && <span style={{ color: 'var(--muted)' }}>Nearest: <b style={{ color: 'var(--ink)' }}>{n.it.label} {n.it.name}</b> · {n.d.toFixed(1)} m</span>}
-        </div>
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'center', pointerEvents: 'auto' }}>
-          {near.map(({ it }) => (
-            <button key={it.id} title={it.name}
-              onClick={() => window.dispatchEvent(new CustomEvent(WALK_TO_EVENT, { detail: { id: it.id } }))}
-              style={{ font: 'inherit', fontWeight: 600, padding: '3px 10px', borderRadius: 999, border: '1px solid var(--line)', background: 'rgba(11,95,255,.08)', color: 'var(--accent)', cursor: 'pointer' }}>
-              {it.label}
-            </button>
-          ))}
-        </div>
+    <div style={{ position: 'absolute', left: 0, right: 0, bottom: 16, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, pointerEvents: 'none', zIndex: 20 }}>
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'center', pointerEvents: 'auto', maxWidth: '92vw' }}>
+        {near.map(({ it }) => (
+          <button key={it.id} title={it.name}
+            onClick={() => window.dispatchEvent(new CustomEvent(WALK_TO_EVENT, { detail: { id: it.id } }))}
+            style={{ ...pill, font: 'inherit', fontSize: 12, fontWeight: 600, padding: '3px 10px', color: 'var(--accent)', cursor: 'pointer' }}>
+            {it.label}
+          </button>
+        ))}
       </div>
+      <div style={{ ...pill, padding: '5px 14px', fontSize: 12, color: 'var(--muted)' }}>WASD · drag to look · Esc</div>
     </div>
   );
 }

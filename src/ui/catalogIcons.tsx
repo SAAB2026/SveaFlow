@@ -27,13 +27,25 @@ const shapes: Record<string, ReactNode> = {
   person: <><circle cx="18" cy="9" r="4" /><path d="M10 30c0-8 3-13 8-13s8 5 8 13" /></>,
   box: <path d="M18 5l12 6v14l-12 6-12-6V11zM6 11l12 6 12-6M18 17v14" />,
   zone: <><rect x="5" y="8" width="26" height="20" rx="2" strokeDasharray="3 3" /><path d="M13 18h10M18 13v10" /></>,
+  vise: <><path d="M6 24h24v4H6zM9 24v-8h7v8M20 24v-8h7v8M16 18h4M12.5 12v4M23.5 12v4M8 12h20" /></>,
   cad: <><path d="M18 5l12 6v14l-12 6-12-6V11z" /><path d="M6 11l12 6 12-6M18 17v14" strokeDasharray="2 2" /></>,
 };
 
-export function CatalogIcon({ shape, size = 36 }: { shape: string; size?: number }) {
+export function CatalogIcon({ shape, size = 36, stroke = 1.5 }: { shape: string; size?: number; stroke?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 36 36" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg width={size} height={size} viewBox="0 0 36 36" fill="none" stroke="currentColor" strokeWidth={stroke} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       {shapes[shape] ?? shapes.cad}
+    </svg>
+  );
+}
+
+/** SveaFlow mark: two stations joined by a flow line. */
+export function LogoGlyph({ size = 18 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="14" width="5" height="5" rx="1.5" />
+      <rect x="16" y="5" width="5" height="5" rx="1.5" />
+      <path d="M8 16.5h2.5c2.5 0 3-9 5.5-9" />
     </svg>
   );
 }

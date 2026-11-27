@@ -1,26 +1,55 @@
-import { MousePointer2, Ruler, PenTool, MessageSquare, Magnet } from 'lucide-react';
+import { useEffect } from 'react';
+import { MousePointer2, Ruler, Waypoints, ScanLine } from 'lucide-react';
 import type { ComponentType } from 'react';
 import { useStore } from '../core/store';
-import type { Tool } from '../core/types';
 
-const tools: { id: Tool; label: string; key: string; Icon: ComponentType<{ size?: number }> }[] = [
-  { id: 'select', label: 'Select', key: 'V', Icon: MousePointer2 },
-  { id: 'measure', label: 'Measure', key: 'M', Icon: Ruler },
-  { id: 'area', label: 'Area', key: 'A', Icon: PenTool },
-  { id: 'comment', label: 'Comment', key: 'C', Icon: MessageSquare },
-];
+type Slot = { id: string; label: string; tip: string; key: string; Icon: ComponentType<{ size?: number; strokeWidth?: number }>; on: boolean; run: () => void };
 
+const isTyping = (t: EventTarget | null) => {
+  const el = t as HTMLElement | null;
+  return !!el?.tagName && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+};
+
+/** Bottom dock: the few tools needed while arranging the hall. */
 export default function Toolbar() {
   const tool = useStore(s => s.tool);
-  const snap = useStore(s => s.snap);
+  const showFlow = useStore(s => s.showFlow);
+  const xray = useStore(s => s.xray);
+  const view = useStore(s => s.view);
   const set = useStore(s => s.set);
+
+  // Routes and their animation travel together, whichever way flow is toggled.
+  useEffect(() => { useStore.getState().set({ animateFlow: showFlow }); }, [showFlow]);
+
+  // V returns to the select tool.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== 'v' || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return;
+      const s = useStore.getState();
+      if (s.modal === 'none') s.set({ tool: 'select', placing: null });
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  if (view === 'walk') return null;
+
+  const slots: Slot[] = [
+    { id: 'select', label: 'Select', tip: '', key: 'V', Icon: MousePointer2, on: tool === 'select', run: () => set({ tool: 'select', placing: null }) },
+    { id: 'measure', label: 'Measure', tip: '', key: 'M', Icon: Ruler, on: tool === 'measure', run: () => set({ tool: tool === 'measure' ? 'select' : 'measure', placing: null }) },
+    { id: 'flow', label: 'Flow', tip: '', key: 'F', Icon: Waypoints, on: showFlow, run: () => set({ showFlow: !showFlow, animateFlow: !showFlow }) },
+    { id: 'xray', label: 'X-ray', tip: 'Clearances and reach', key: 'X', Icon: ScanLine, on: xray, run: () => set({ xray: !xray }) },
+  ];
+
   return (
-    <nav className="toolbar panel" aria-label="Tools">
-      {tools.map(({ id, label, key, Icon }) => (
-        <button key={id} className={`icon-btn${tool === id ? ' active' : ''}`} title={`${label} (${key})`} aria-label={`${label} (${key})`} aria-pressed={tool === id} onClick={() => set({ tool: id })}><Icon size={16} /></button>
+    <nav className="dock pill" aria-label="Tools">
+      {slots.map(({ id, label, tip, key, Icon, on, run }) => (
+        <button key={id} className={on ? 'on' : ''} aria-pressed={on} aria-keyshortcuts={key} onClick={run}>
+          <Icon size={20} strokeWidth={on ? 2.2 : 1.9} />
+          <span className="lbl">{label}</span>
+          <span className={`tip${tip ? '' : ' key-only'}`} aria-hidden>{tip}<kbd className="kbd">{key}</kbd></span>
+        </button>
       ))}
-      <span className="divider" />
-      <button className={`icon-btn${snap ? ' active' : ''}`} title="Snap to grid and walls (S)" aria-label="Snap to grid and walls" aria-pressed={snap} onClick={() => set({ snap: !snap })}><Magnet size={16} /></button>
     </nav>
   );
 }

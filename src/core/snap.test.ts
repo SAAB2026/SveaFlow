@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Item, Project } from './types';
-import { moveIssues, nextLabel, snapBox, snapMove, prefixOf } from './snap';
+import { entersZone, firstIssue, moveIssues, nextLabel, placementIssues, snapBox, snapMove, prefixOf } from './snap';
+import { rect } from './geometry';
 
 const item = (id: string, x: number, y: number, w: number, d: number, extra: Partial<Item> = {}): Item => ({
   id, assetId: 'a', label: id.toUpperCase(), name: id, position: { x, y }, rotation: 0, elevation: 0,
@@ -97,6 +98,43 @@ describe('moveIssues', () => {
     const p = project([item('m', 5, 5, 1, 1)]);
     expect(moveIssues(p, ['m'], { x: -4.6, y: 0 }).outside).toBe(true);
     expect(moveIssues(p, ['m'], { x: -4.5, y: 0 }).outside).toBe(false);
+  });
+});
+
+describe('placementIssues', () => {
+  const withCorridor = (items: Item[]): Project => ({
+    ...project(items),
+    zones: [{ id: 'c', name: 'Corridor', kind: 'corridor', polygon: rect(0, 4, 20, 6), color: '#fff' }],
+  });
+
+  it('blocks footprints that enter a corridor', () => {
+    const p = withCorridor([]);
+    const r = placementIssues(p, [{ position: { x: 5, y: 3.6 }, rotation: 0, size: { w: 1, d: 1, h: 1 }, elevation: 0 }]);
+    expect(r.zone).toBe(true);
+    expect(firstIssue(r)).toBe('zone');
+    const ok = placementIssues(p, [{ position: { x: 5, y: 3.5 }, rotation: 0, size: { w: 1, d: 1, h: 1 }, elevation: 0 }]);
+    expect(ok.zone).toBe(false);
+    expect(firstIssue(ok)).toBeNull();
+  });
+
+  it('uses the rotated footprint', () => {
+    const p = withCorridor([]);
+    const placed = { position: { x: 5, y: 3 }, rotation: 0, size: { w: 1, d: 1.6, h: 1 }, elevation: 0 };
+    expect(placementIssues(p, [placed]).zone).toBe(false);
+    expect(placementIssues(p, [{ ...placed, size: { w: 2.4, d: 1, h: 1 }, rotation: 90 }]).zone).toBe(true);
+  });
+
+  it('reports moves into the corridor and ranks outside first', () => {
+    const p = withCorridor([item('m', 5, 2, 1, 1)]);
+    expect(moveIssues(p, ['m'], { x: 0, y: 2 }).zone).toBe(true);
+    expect(firstIssue({ overlap: true, outside: true, zone: true })).toBe('outside');
+  });
+
+  it('handles concave zones', () => {
+    const L = [{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 4, y: 1 }, { x: 1, y: 1 }, { x: 1, y: 4 }, { x: 0, y: 4 }];
+    expect(entersZone(rect(2, 2, 3, 3), L)).toBe(false);
+    expect(entersZone(rect(0.5, 2, 1.5, 3), L)).toBe(true);
+    expect(entersZone(rect(2, 0.5, 3, 1.5), L)).toBe(true);
   });
 });
 

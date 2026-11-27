@@ -6,8 +6,12 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 
 /** Material slots a procedural model can use. Colours are resolved in materials.ts. */
 export type Role =
-  | 'main' | 'mainDark' | 'steel' | 'metal' | 'trim' | 'dark' | 'glass' | 'accent'
-  | 'wood' | 'skin' | 'cloth' | 'screen' | 'bottle' | 'panel';
+  | 'main' | 'mainDark' | 'edge' | 'steel' | 'metal' | 'trim' | 'dark' | 'rubber' | 'glass' | 'accent'
+  | 'wood' | 'cardboard' | 'crateA' | 'crateB' | 'crateC' | 'skin' | 'cloth' | 'screen' | 'led'
+  | 'bottle' | 'panel' | 'stripe';
+
+/** Hazard stripe period in metres (one yellow + one black band). */
+const STRIPE_PERIOD = 0.16;
 
 export type V3 = [number, number, number];
 export type Built = [Role, BufferGeometry][];
@@ -36,6 +40,13 @@ export class Kit {
     const flat = g.index ? g.toNonIndexed() : g;
     if (flat !== g) g.dispose();
     if (flat.getAttribute('uv')) flat.deleteAttribute('uv');
+    if (role === 'stripe') {
+      // Diagonal bands in model space, so stripes keep a fixed width on any box.
+      const p = flat.getAttribute('position');
+      const uv = new Float32Array(p.count * 2);
+      for (let i = 0; i < p.count; i++) uv[i * 2] = (p.getX(i) + p.getY(i) + p.getZ(i)) / STRIPE_PERIOD;
+      flat.setAttribute('uv', new BufferAttribute(uv, 2));
+    }
     const list = this.parts.get(role);
     if (list) list.push(flat); else this.parts.set(role, [flat]);
   }

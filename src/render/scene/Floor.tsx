@@ -6,25 +6,52 @@ import type { Underlay } from '../../core/types';
 import { lift, clamp01 } from './lift';
 
 const PALETTE = {
-  light: { ground: '#dde2e9', slab: '#f3f3f0', minor: '#e6e7e5', major: '#cdd1d6' },
-  dark: { ground: '#10141c', slab: '#1a1f2a', minor: '#212837', major: '#2f3748' },
+  light: { floor: '#eceae6', side: '#d8d4cc', ground: '#e3e1dc', grid: '#4a4540', gridOp: 0.07, drop: 0.2 },
+  dark: { floor: '#1b1f28', side: '#12151c', ground: '#141821', grid: '#c8d0dc', gridOp: 0.05, drop: 0.5 },
 };
+const SLAB = 0.06;
+const DROP = 1.6; // metres of soft drop shadow around the hall
 
-/** One LineSegments for the whole grid: 0.5 m lines faint, whole metres stronger. */
-function buildGrid(w: number, d: number, minorHex: string, majorHex: string) {
-  const minor = new THREE.Color(minorHex), major = new THREE.Color(majorHex);
-  const pos: number[] = [], col: number[] = [];
-  const push = (x0: number, z0: number, x1: number, z1: number, c: THREE.Color) => {
-    pos.push(x0, 0, z0, x1, 0, z1);
-    col.push(c.r, c.g, c.b, c.r, c.g, c.b);
-  };
-  const nx = Math.floor(w / 0.5 + 1e-6), nz = Math.floor(d / 0.5 + 1e-6);
-  for (let i = 0; i <= nx; i++) push(i * 0.5, 0, i * 0.5, d, i % 2 === 0 ? major : minor);
-  for (let j = 0; j <= nz; j++) push(0, j * 0.5, w, j * 0.5, j % 2 === 0 ? major : minor);
+/** One LineSegments for the whole 1 m grid, inside the hall only. */
+function buildGrid(w: number, d: number) {
+  const pos: number[] = [];
+  for (let i = 1; i < w - 1e-6; i++) pos.push(i, 0, 0, i, 0, d);
+  for (let j = 1; j < d - 1e-6; j++) pos.push(0, 0, j, w, 0, j);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   return g;
+}
+
+let fade: THREE.CanvasTexture | null = null;
+/** Radial white-to-black mask: the ground melts into the backdrop. */
+function radialFade() {
+  if (fade) return fade;
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createRadialGradient(128, 128, 0, 128, 128, 128);
+  g.addColorStop(0, '#fff'); g.addColorStop(0.28, '#fff'); g.addColorStop(0.62, '#555'); g.addColorStop(1, '#000');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 256, 256);
+  fade = new THREE.CanvasTexture(c);
+  return fade;
+}
+
+/** Blurred rectangle mask the size of the hall plus a soft margin, drawn with a canvas shadow. */
+function dropMask(w: number, d: number) {
+  const W = w + DROP * 2, D = d + DROP * 2, px = 256 / W;
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = Math.max(16, Math.round(D * px));
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, c.width, c.height);
+  const big = 4000;
+  ctx.shadowColor = '#fff';
+  ctx.shadowBlur = DROP * 0.55 * px;
+  ctx.shadowOffsetX = big;
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(DROP * px * 0.75 - big, DROP * px * 0.75, (w + DROP * 0.5) * px, (d + DROP * 0.5) * px);
+  return new THREE.CanvasTexture(c);
 }
 
 function UnderlayPlane({ u }: { u: Underlay }) {
@@ -66,23 +93,36 @@ function UnderlayPlane({ u }: { u: Underlay }) {
 export default function Floor() {
   const hall = useStore(s => s.project.hall);
   const underlay = useStore(s => s.project.underlay);
+  const plan = useStore(s => s.view === 'plan');
   const pal = PALETTE[useStore(s => s.theme)];
-  const grid = useMemo(() => buildGrid(hall.width, hall.depth, pal.minor, pal.major), [hall.width, hall.depth, pal]);
+  const grid = useMemo(() => buildGrid(hall.width, hall.depth), [hall.width, hall.depth]);
+  const drop = useMemo(() => dropMask(hall.width, hall.depth), [hall.width, hall.depth]);
   useEffect(() => () => grid.dispose(), [grid]);
+  useEffect(() => () => drop.dispose(), [drop]);
   const cx = hall.width / 2, cz = hall.depth / 2;
+  const groundSize = (Math.max(hall.width, hall.depth) + 24) * 2.8;
 
   return (
     <group>
-      <mesh rotation-x={-Math.PI / 2} position={[cx, -0.08, cz]}>
-        <planeGeometry args={[800, 800]} />
-        <meshLambertMaterial color={pal.ground} />
+      <mesh rotation-x={-Math.PI / 2} position={[cx, -SLAB - 0.002, cz]} renderOrder={-3} raycast={() => {}}>
+        <planeGeometry args={[groundSize, groundSize]} />
+        <meshBasicMaterial color={pal.ground} alphaMap={radialFade()} transparent depthWrite={false} toneMapped={false} />
       </mesh>
-      <mesh position={[cx, -0.04, cz]}>
-        <boxGeometry args={[hall.width, 0.08, hall.depth]} />
-        <meshLambertMaterial color={pal.slab} />
+      <mesh rotation-x={-Math.PI / 2} position={[cx, -SLAB - 0.001, cz]} renderOrder={-2} raycast={() => {}}>
+        <planeGeometry args={[hall.width + DROP * 2, hall.depth + DROP * 2]} />
+        <meshBasicMaterial color="#000000" alphaMap={drop} transparent opacity={pal.drop} depthWrite={false} toneMapped={false} />
       </mesh>
-      <lineSegments geometry={grid} position-y={0.002}>
-        <lineBasicMaterial vertexColors />
+      <mesh position={[cx, -SLAB / 2, cz]} raycast={() => {}}>
+        <boxGeometry args={[hall.width, SLAB, hall.depth]} />
+        <meshBasicMaterial attach="material-0" color={pal.side} toneMapped={false} />
+        <meshBasicMaterial attach="material-1" color={pal.side} toneMapped={false} />
+        <meshBasicMaterial attach="material-2" color={pal.floor} toneMapped={false} />
+        <meshBasicMaterial attach="material-3" color={pal.side} toneMapped={false} />
+        <meshBasicMaterial attach="material-4" color={pal.side} toneMapped={false} />
+        <meshBasicMaterial attach="material-5" color={pal.side} toneMapped={false} />
+      </mesh>
+      <lineSegments geometry={grid} position-y={0.002} renderOrder={1} raycast={() => {}}>
+        <lineBasicMaterial color={pal.grid} transparent opacity={plan ? pal.gridOp * 1.3 : pal.gridOp} depthWrite={false} toneMapped={false} />
       </lineSegments>
       {underlay && <UnderlayPlane u={underlay} />}
     </group>

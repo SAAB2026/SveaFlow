@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { X, Save, GitCompare, RotateCcw, Trash2, ArrowUp, ArrowDown, Minus } from 'lucide-react';
+import { X, Save, Trash2, ArrowUp, ArrowDown, Minus } from 'lucide-react';
 import { useStore, uid } from '../core/store';
 import type { Op } from '../core/store';
 import type { Project, Proposal } from '../core/types';
@@ -36,12 +36,10 @@ function Delta({ label, a, b, fmt, higherBetter }: { label: string; a: number | 
   const cls = same ? s.same : (d > 0) === higherBetter ? s.better : s.worse;
   const Icon = same ? Minus : d > 0 ? ArrowUp : ArrowDown;
   return (
-    <>
-      <span>{label}</span>
-      <span className={`${cls} ${s.delta}`}>
-        <Icon size={12} aria-hidden /> {same ? 'same' : `${d > 0 ? '+' : '-'}${fmt(Math.abs(d))}`}
-      </span>
-    </>
+    <span className={`${cls} ${s.delta}`} title={label}>
+      <Icon size={11} aria-hidden />{same ? '0' : fmt(Math.abs(d))}
+      <span className={s.time}>&nbsp;{label}</span>
+    </span>
   );
 }
 
@@ -50,19 +48,18 @@ export default function Proposals() {
   const project = useStore(st => st.project);
   const apply = useStore(st => st.apply);
   const set = useStore(st => st.set);
-  const [name, setName] = useState('');
   const [cmp, setCmp] = useState<string | null>(null);
 
   const open = panel === 'proposals';
   const list = useMemo(() => [...project.proposals].sort((a, b) => b.createdAt - a.createdAt), [project.proposals]);
-  const defName = `Version ${project.proposals.length + 1}`;
+  const name = `Version ${project.proposals.length + 1}`;
 
   const mets = useMemo(() => {
     if (!open) return new Map<string, M>();
     return new Map(list.map(pr => [pr.id, metricsOf({ ...project, ...pr.snapshot })]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, list]);
-  const curMet = useMemo(() => (open && cmp ? metricsOf(project) : null), [open, cmp, project]);
+  const curMet = useMemo(() => (open ? metricsOf(project) : null), [open, project]);
 
   const clearCompare = () => { setCmp(null); set({ ghost: null }); };
   useEffect(() => { if (!open && cmp) clearCompare(); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -85,9 +82,8 @@ export default function Proposals() {
 
   const save = () => {
     const snap = structuredClone({ hall: project.hall, zones: project.zones, items: project.items, flows: project.flows });
-    const pr: Proposal = { id: uid('prop'), name: name.trim() || defName, createdAt: Date.now(), author: 'user', snapshot: snap };
+    const pr: Proposal = { id: uid('prop'), name, createdAt: Date.now(), author: 'user', snapshot: snap };
     apply({ t: 'setProposals', proposals: [...project.proposals, pr] });
-    setName('');
   };
   const restore = (pr: Proposal) => {
     const snap = structuredClone(pr.snapshot);
@@ -110,59 +106,50 @@ export default function Proposals() {
     <aside className={s.drawer} aria-label="Versions">
       <div className={s.head}>
         <span>Versions</span>
-        <button className={s.iconBtn} onClick={() => set({ panel: 'none' })} aria-label="Close versions"><X size={16} /></button>
+        <button className={s.iconBtn} onClick={() => set({ panel: 'none' })} aria-label="Close"><X size={16} /></button>
       </div>
-      <form className={s.save} onSubmit={e => { e.preventDefault(); save(); }}>
-        <input className={s.input} value={name} onChange={e => setName(e.target.value)} placeholder={defName} aria-label="Version name" />
-        <button type="submit" className={`${s.btn} ${s.primary}`}><Save size={14} /> Save</button>
-      </form>
+      <button className={s.save} onClick={save}><Save size={15} /> Save version</button>
       <div className={s.list}>
+        {list.length === 0 && <div className={s.empty}>No versions yet</div>}
         {list.map(pr => {
           const m = mets.get(pr.id);
           const active = cmp === pr.id;
           const d = active && compareDiff ? compareDiff.d : null;
-          const none = d && !d.moved.length && !d.added.length && !d.removed.length && !d.resized.length;
           return (
             <div key={pr.id} className={`${s.card} ${active ? s.active : ''}`}>
-              <MiniPlan doc={pr.snapshot} title={pr.name} />
+              <div className={s.thumb}><MiniPlan doc={pr.snapshot} title={pr.name} height={130} /></div>
               <div className={s.cardHead}><span className={s.name}>{pr.name}</span><span className={s.time}>{ago(pr.createdAt)}</span></div>
-              {m && (
+              {m && curMet && (
                 <div className={s.metrics}>
-                  <span className={s.metric}><b>{f0(m.free)}</b>free m²</span>
-                  <span className={s.metric}><b>{m.conflicts}</b>conflicts</span>
-                  <span className={s.metric}><b>{fc(m.corridor)}</b>corridor</span>
-                  <span className={s.metric}><b>{f0(m.flow)}</b>m/day</span>
+                  <Delta label="free" a={curMet.free} b={m.free} fmt={n => `${f0(n)} m²`} higherBetter />
+                  <Delta label="conflicts" a={curMet.conflicts} b={m.conflicts} fmt={n => String(Math.round(n))} higherBetter={false} />
+                  <Delta label="m/day" a={curMet.flow} b={m.flow} fmt={n => f0(n)} higherBetter={false} />
                 </div>
               )}
               <div className={s.actions}>
-                <button className={s.btn} onClick={() => (active ? clearCompare() : setCmp(pr.id))} aria-pressed={active}><GitCompare size={14} /> {active ? 'Hide' : 'Compare'}</button>
-                <button className={s.btn} onClick={() => restore(pr)}><RotateCcw size={14} /> Restore</button>
+                <button className={s.txt} onClick={() => (active ? clearCompare() : setCmp(pr.id))} aria-pressed={active}>{active ? 'Hide' : 'Compare'}</button>
+                <button className={s.txt} onClick={() => restore(pr)}>Restore</button>
                 <span className={s.spacer} />
-                <button className={`${s.btn} ${s.danger}`} onClick={() => remove(pr)} aria-label={`Delete ${pr.name}`}><Trash2 size={14} /></button>
+                <button className={`${s.txt} ${s.danger}`} onClick={() => remove(pr)} aria-label={`Delete ${pr.name}`}><Trash2 size={13} /></button>
               </div>
-              {d && m && curMet && (
+              {d && (
                 <div className={s.diff}>
                   <div className={s.split}>
                     <div>
-                      <MiniPlan doc={project} highlight={new Set([...d.moved.map(x => x.id), ...d.resized.map(x => x.id), ...d.removed.map(i => i.id)])} height={72} title="Current" />
+                      <MiniPlan doc={project} highlight={new Set([...d.moved.map(x => x.id), ...d.resized.map(x => x.id), ...d.removed.map(i => i.id)])} height={64} title="Current" />
                       <div className={s.splitCap}>Current</div>
                     </div>
                     <div>
-                      <MiniPlan doc={pr.snapshot} highlight={new Set([...d.moved.map(x => x.id), ...d.resized.map(x => x.id), ...d.added.map(i => i.id)])} height={72} title={pr.name} />
+                      <MiniPlan doc={pr.snapshot} highlight={new Set([...d.moved.map(x => x.id), ...d.resized.map(x => x.id), ...d.added.map(i => i.id)])} height={64} title={pr.name} />
                       <div className={s.splitCap}>{pr.name}</div>
                     </div>
-                  </div>
-                  <div className={s.deltas}>
-                    <Delta label="Free area" a={curMet.free} b={m.free} fmt={n => `${n.toFixed(1)} m²`} higherBetter />
-                    <Delta label="Conflicts" a={curMet.conflicts} b={m.conflicts} fmt={n => String(Math.round(n))} higherBetter={false} />
-                    <Delta label="Flow distance" a={curMet.flow} b={m.flow} fmt={n => `${f0(n)} m/day`} higherBetter={false} />
-                    <Delta label="Corridor" a={curMet.corridor} b={m.corridor} fmt={n => `${n.toFixed(2)} m`} higherBetter />
                   </div>
                   <ul className={s.changes}>
                     {d.moved.map(x => <li key={`m${x.id}`}><span className={s.tag}>Moved</span>{x.label} {x.dist.toFixed(2)} m{Math.abs(x.drot) > 0.01 ? `, ${x.drot > 0 ? '+' : ''}${Math.round(x.drot)}°` : ''}</li>)}
                     {d.added.map(i => <li key={`a${i.id}`}><span className={s.tag}>Added</span>{i.label} {i.name}</li>)}
                     {d.removed.map(i => <li key={`r${i.id}`}><span className={s.tag}>Removed</span>{i.label} {i.name}</li>)}
                     {d.resized.map(x => <li key={`z${x.id}`}><span className={s.tag}>Resized</span>{x.label}</li>)}
+                    {!d.moved.length && !d.added.length && !d.removed.length && !d.resized.length && <li>No changes</li>}
                   </ul>
                 </div>
               )}

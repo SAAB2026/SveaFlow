@@ -1,16 +1,16 @@
 import { Component, Suspense, memo, useLayoutEffect, useMemo, type ReactNode } from 'react';
-import { useGLTF } from '@react-three/drei';
+import { Edges, useGLTF } from '@react-three/drei';
 import { Box3, Vector3, type Material, type Mesh } from 'three';
 import type { Item } from '../core/types';
 import { useStore } from '../core/store';
 import { buildModel, resolveShape, variantFlags, ROUND } from './models/shapes';
 import { shadowGeometry } from './models/kit';
-import { ghostMaterial, outlineParts, roleMaterial, shadowMaterial, xrayMaterial, type Look } from './models/materials';
+import { ACCENT, ghostMaterial, outlineParts, roleMaterial, shadowMaterial, xrayMaterial, type Look } from './models/materials';
 
 interface Props { item: Item; selected: boolean; hovered: boolean; ghost?: boolean }
 
 const noRaycast = () => {};
-const FALLBACK_COLOR = '#94a3b8';
+const FALLBACK_COLOR = '#94a3b8'; // neutral grey for items without a colour
 
 /**
  * One piece of equipment in local item space: footprint centred at the origin, base at y = 0,
@@ -49,8 +49,12 @@ function ItemModel({ item, selected, hovered, ghost = false }: Props) {
 
 export default memo(ItemModel);
 
+/** Roles that carry the silhouette; the selection outline traces their hard edges. */
+const OUTLINED = new Set(['main', 'mainDark']);
+
 function Procedural({ shape, variant, w, d, h, color, look }: { shape: string; variant: string; w: number; d: number; h: number; color: string; look: Look }) {
   const parts = useMemo(() => buildModel(shape, variant, w, d, h), [shape, variant, w, d, h]);
+  const outline = look.selected && !look.ghost;
   return (
     <>
       {parts.map(([role, geometry]) => (
@@ -59,7 +63,11 @@ function Procedural({ shape, variant, w, d, h, color, look }: { shape: string; v
           geometry={geometry}
           material={roleMaterial(role, color, look)}
           {...(look.ghost ? { raycast: noRaycast } : {})}
-        />
+        >
+          {outline && OUTLINED.has(role) && (
+            <Edges geometry={geometry} threshold={30} color={ACCENT} lineWidth={2} transparent opacity={0.95} renderOrder={2} />
+          )}
+        </mesh>
       ))}
     </>
   );

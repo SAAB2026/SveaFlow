@@ -1,5 +1,5 @@
-import type { Category, Id, Item, Project, Vec2 } from './types';
-import { bounds, footprint, polysOverlap } from './geometry';
+import type { Category, Id, Item, Project, Vec2, Zone } from './types';
+import { bounds, footprint, pointInPoly, polysOverlap } from './geometry';
 
 export interface Box { x0: number; y0: number; x1: number; y1: number }
 export interface Guide { a: Vec2; b: Vec2 }
@@ -136,21 +136,71 @@ export function snapMove(project: Project, movingIds: Id[], proposedDelta: Vec2,
   return snapBox(project, movingIds, box, proposedDelta, opts);
 }
 
-export interface MoveIssues { overlap: boolean; outside: boolean; polys: Vec2[][] }
+export interface MoveIssues { overlap: boolean; outside: boolean; zone: boolean; polys: Vec2[][]; zoneName?: string }
+export type Issue = 'overlap' | 'outside' | 'zone';
+type Placed = Pick<Item, 'position' | 'rotation' | 'size' | 'elevation'>;
 
-/** Footprints of the moved items and whether they collide with other items or leave the hall. */
-export function moveIssues(project: Project, movingIds: Id[], delta: Vec2): MoveIssues {
-  const ids = new Set(movingIds);
-  const moved = project.items.filter(i => ids.has(i.id)).map(i => ({ ...i, position: { x: i.position.x + delta.x, y: i.position.y + delta.y } }));
-  const others = project.items.filter(i => !ids.has(i.id));
-  const polys = moved.map(i => footprint(i));
+/** Zones that equipment may never stand in: corridors, keep-outs and hard zones. */
+export const blockingZones = (project: Project): Zone[] =>
+  project.zones.filter(z => z.kind === 'corridor' || z.kind === 'keepout' || z.hard);
+
+function isConvex(poly: Vec2[]): boolean {
+  let sign = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i], b = poly[(i + 1) % poly.length], c = poly[(i + 2) % poly.length];
+    const z = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
+    if (Math.abs(z) < EPS) continue;
+    if (sign && Math.sign(z) !== sign) return false;
+    sign = Math.sign(z);
+  }
+  return true;
+}
+
+const segsCross = (p: Vec2, q: Vec2, a: Vec2, b: Vec2) => {
+  const o = (u: Vec2, v: Vec2, w: Vec2) => (v.x - u.x) * (w.y - u.y) - (v.y - u.y) * (w.x - u.x);
+  const d1 = o(a, b, p), d2 = o(a, b, q), d3 = o(p, q, a), d4 = o(p, q, b);
+  return ((d1 > EPS && d2 < -EPS) || (d1 < -EPS && d2 > EPS)) && ((d3 > EPS && d4 < -EPS) || (d3 < -EPS && d4 > EPS));
+};
+
+/** Whether a convex footprint enters a zone polygon (which may be concave). Touching edges do not count. */
+export function entersZone(poly: Vec2[], zone: Vec2[]): boolean {
+  if (zone.length < 3) return false;
+  if (isConvex(zone)) return polysOverlap(poly, zone);
+  const cx = poly.reduce((a, p) => a + p.x, 0) / poly.length, cy = poly.reduce((a, p) => a + p.y, 0) / poly.length;
+  if (pointInPoly({ x: cx, y: cy }, zone)) return true;
+  if (zone.some(z => pointInPoly(z, poly))) return true;
+  for (let i = 0; i < poly.length; i++)
+    for (let j = 0; j < zone.length; j++)
+      if (segsCross(poly[i], poly[(i + 1) % poly.length], zone[j], zone[(j + 1) % zone.length])) return true;
+  return false;
+}
+
+/** Collisions, hall bounds and blocked zones for items at their given positions, ignoring `exclude`. */
+export function placementIssues(project: Project, placed: Placed[], exclude: Id[] = []): MoveIssues {
+  const ex = new Set(exclude);
+  const others = project.items.filter(i => !ex.has(i.id));
+  const polys = placed.map(i => footprint(i));
   const { width: W, depth: D } = project.hall;
   const outside = polys.some(poly => poly.some(p => p.x < -EPS || p.y < -EPS || p.x > W + EPS || p.y > D + EPS));
-  const overlap = moved.some((m, k) => others.some(o => {
+  const overlap = placed.some((m, k) => others.some(o => {
     const vz = Math.min(m.elevation + m.size.h, o.elevation + o.size.h) - Math.max(m.elevation, o.elevation);
     return vz > EPS && polysOverlap(polys[k], footprint(o));
   }));
-  return { overlap, outside, polys };
+  const zones = blockingZones(project);
+  let hit: Zone | undefined;
+  placed.some((m, k) => m.elevation < EPS && (hit = zones.find(z => entersZone(polys[k], z.polygon))));
+  return { overlap, outside, zone: !!hit, polys, zoneName: hit?.name };
+}
+
+/** The most important reason a placement is blocked, or null when it is free. */
+export const firstIssue = (i: Pick<MoveIssues, 'overlap' | 'outside' | 'zone'>): Issue | null =>
+  i.outside ? 'outside' : i.overlap ? 'overlap' : i.zone ? 'zone' : null;
+
+/** Footprints of the moved items and whether they collide with other items, leave the hall or enter a blocked zone. */
+export function moveIssues(project: Project, movingIds: Id[], delta: Vec2): MoveIssues {
+  const ids = new Set(movingIds);
+  const moved = project.items.filter(i => ids.has(i.id)).map(i => ({ ...i, position: { x: i.position.x + delta.x, y: i.position.y + delta.y } }));
+  return placementIssues(project, moved, movingIds);
 }
 
 const PREFIX: Record<Category, string> = {

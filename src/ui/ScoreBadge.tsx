@@ -1,0 +1,141 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
+import { useStore } from '../core/store';
+import { layoutScore, scoreReason, type LayoutScore } from '../analysis/score';
+import { bottleneck } from '../analysis/station';
+import s from './ScoreBadge.module.css';
+
+const R = 13;
+const CIRC = 2 * Math.PI * R;
+const POP_MS = 1400;
+const COUNT_MS = 300;
+
+const tone = (v: number) => (v >= 80 ? 'var(--sb-good)' : v >= 60 ? 'var(--sb-mid)' : 'var(--sb-bad)');
+const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+type Pop = { id: number; delta: number; reason: string | null };
+
+export default function ScoreBadge() {
+  // While an item is being dragged the score holds its pre-drag value and updates on drop.
+  const committed = useStore(st => st.gestureBase ?? st.project);
+  const select = useStore(st => st.select);
+  const score = useMemo(() => layoutScore(committed), [committed]);
+  const bn = useMemo(() => {
+    const b = bottleneck(committed);
+    const item = b && committed.items.find(i => i.id === b.itemId);
+    return b && item ? { item, utilisation: b.utilisation } : null;
+  }, [committed]);
+
+  // Count the number towards the new score.
+  const [shown, setShown] = useState(score.score);
+  const shownRef = useRef(score.score);
+  useEffect(() => {
+    const from = shownRef.current, to = score.score;
+    if (from === to) return;
+    if (reduced()) { shownRef.current = to; setShown(to); return; }
+    const t0 = performance.now();
+    let raf = 0;
+    const step = (now: number) => {
+      const k = Math.min(1, (now - t0) / COUNT_MS);
+      const v = Math.round(from + (to - from) * (1 - (1 - k) ** 3));
+      shownRef.current = v;
+      setShown(v);
+      if (k < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [score.score]);
+
+  // Float a delta with the reason when the score moves within the same project.
+  const [pop, setPop] = useState<Pop | null>(null);
+  const [said, setSaid] = useState('');
+  const prev = useRef<{ id: string; score: LayoutScore } | null>(null);
+  const popTimer = useRef(0);
+  useEffect(() => {
+    const last = prev.current;
+    prev.current = { id: committed.id, score };
+    if (!last || last.id !== committed.id || last.score.score === score.score) return;
+    const delta = score.score - last.score.score;
+    const reason = scoreReason(last.score, score);
+    setPop({ id: performance.now(), delta, reason });
+    setSaid(`Layout score ${score.score}${reason ? `, ${reason}` : ''}`);
+    window.clearTimeout(popTimer.current);
+    popTimer.current = window.setTimeout(() => setPop(null), POP_MS);
+  }, [score, committed.id]);
+  useEffect(() => () => window.clearTimeout(popTimer.current), []);
+
+  // Dropdown.
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: PointerEvent) => { if (!root.current?.contains(e.target as Node)) setOpen(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOpen(false); button.current?.focus(); } };
+    document.addEventListener('pointerdown', down);
+    document.addEventListener('keydown', key);
+    return () => { document.removeEventListener('pointerdown', down); document.removeEventListener('keydown', key); };
+  }, [open]);
+
+  const colour = tone(score.score);
+
+  return (
+    <div ref={root} className={`${s.root} ${open ? s.open : ''}`}>
+      <button
+        ref={button}
+        className={s.pill}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        aria-label={`Layout score ${score.score} of 100`}
+        onClick={() => setOpen(o => !o)}
+      >
+        <span className={s.ring} aria-hidden>
+          <svg viewBox="0 0 32 32" width="32" height="32">
+            <circle className={s.track} cx="16" cy="16" r={R} fill="none" strokeWidth="3" />
+            <circle
+              className={s.arc} cx="16" cy="16" r={R} fill="none" strokeWidth="3"
+              stroke={colour} strokeDasharray={CIRC} strokeDashoffset={CIRC * (1 - score.score / 100)}
+            />
+          </svg>
+          <span className={s.num}>{shown}</span>
+        </span>
+        <span className={s.label}>Layout</span>
+        <ChevronDown className={s.chev} size={14} strokeWidth={2} aria-hidden />
+      </button>
+
+      {pop && (
+        <span key={pop.id} className={`${s.pop} ${pop.delta > 0 ? s.up : s.down}`} aria-hidden>
+          <b>{pop.delta > 0 ? '+' : '−'}{Math.abs(pop.delta)}</b>
+          {pop.reason && <span className={s.why}>{pop.reason}</span>}
+        </span>
+      )}
+      <span className="sr-only" role="status">{said}</span>
+
+      {open && (
+        <div className={s.card} role="dialog" aria-label="Layout score breakdown">
+          <ul className={s.parts}>
+            {score.parts.map(p => {
+              const f = p.max > 0 ? p.points / p.max : 0;
+              return (
+                <li key={p.key}>
+                  <div className={s.line}><span>{p.label}</span><span className={s.value}>{p.value}</span></div>
+                  <div className={s.bar}><i style={{ width: `${Math.round(f * 100)}%`, background: tone(f * 100) }} /></div>
+                </li>
+              );
+            })}
+          </ul>
+          {bn && (
+            <button className={s.bn} onClick={() => { select([bn.item.id]); setOpen(false); }}>
+              <span className={s.bnKey}>Bottleneck</span>
+              <span className={s.bnName}>{bn.item.name}</span>
+              <span className={s.value}>{Math.round(bn.utilisation * 100)}%</span>
+            </button>
+          )}
+          <div className={s.note}>Derived from the current layout</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export { ScoreBadge };

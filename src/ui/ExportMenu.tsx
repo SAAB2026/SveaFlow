@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Download } from 'lucide-react';
+import { Share } from 'lucide-react';
 import LZString from 'lz-string';
 import { useStore } from '../core/store';
 import { planSvg } from '../export/planSvg';
@@ -37,31 +37,33 @@ export default function ExportMenu() {
     const q = strip ? { ...p, underlay: undefined } : p;
     const link = `${location.origin}/#p=${LZString.compressToEncodedURIComponent(JSON.stringify(q))}`;
     await navigator.clipboard.writeText(link);
-    toast(strip ? 'Share link copied (without the background drawing)' : 'Share link copied');
+    toast(strip ? 'Link copied (without the background drawing)' : 'Link copied');
   };
 
-  const items: { label: string; cap: string; ok?: boolean; fn: () => void | Promise<void> }[] = [
-    { label: 'Plan PDF', cap: '', fn: () => exportPlanPdf(project()) },
-    { label: 'Plan PNG', cap: '', fn: () => exportPlanPng(project()) },
-    { label: 'Plan SVG', cap: '', fn: () => downloadText(planSvg(project()), `${slug(project().name)}-plan.svg`, 'image/svg+xml') },
-    { label: '3D model (GLB)', cap: '', fn: exportGlb },
-    { label: 'Schedule (CSV)', cap: '', fn: () => downloadText(scheduleCsv(project()), `${slug(project().name)}-schedule.csv`, 'text/csv') },
-    { label: 'Project file', cap: 'Re-opens fully', ok: true, fn: () => downloadText(JSON.stringify(project()), `${slug(project().name)}.json`, 'application/json') },
-    { label: 'Copy share link', cap: '', ok: true, fn: share },
+  const items: { label: string; cap?: string; primary?: boolean; sep?: boolean; fn: () => void | Promise<void> }[] = [
+    { label: 'Copy link', primary: true, fn: share },
+    { label: 'Plan PDF', fn: () => exportPlanPdf(project()) },
+    { label: 'Plan image', fn: () => exportPlanPng(project()) },
+    { label: '3D model', fn: exportGlb },
+    { label: 'Equipment list', fn: () => downloadText(scheduleCsv(project()), `${slug(project().name)}-schedule.csv`, 'text/csv') },
+    { label: 'Project file', cap: 'Re-opens fully', sep: true, fn: () => downloadText(JSON.stringify(project()), `${slug(project().name)}.json`, 'application/json') },
   ];
 
   return (
     <div className={s.wrap} ref={ref}>
       <button className={s.btn} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(o => !o)}>
-        <Download size={16} aria-hidden /> Export
+        <Share size={15} aria-hidden /> Share
       </button>
       {open && (
         <div className={s.menu} role="menu">
           {items.map(it => (
-            <button key={it.label} role="menuitem" className={s.item} onClick={run(it.fn)}>
-              <span>{it.label}</span>
-              {it.cap && <span className={`${s.cap} ${it.ok ? s.ok : ''}`}>{it.cap}</span>}
-            </button>
+            <div key={it.label}>
+              {it.sep && <div className={s.sep} />}
+              <button role="menuitem" className={`${s.item} ${it.primary ? s.primary : ''}`} onClick={run(it.fn)}>
+                <span>{it.label}</span>
+                {it.cap && <span className={s.cap}>{it.cap}</span>}
+              </button>
+            </div>
           ))}
         </div>
       )}

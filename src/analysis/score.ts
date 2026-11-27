@@ -50,7 +50,7 @@ function flowPart(p: Project): ScorePart {
     earned += w * clamp01((2.5 - ratio) / 1.5);
   }
   const share = weight > 0 ? earned / weight : 1;
-  const value = !routes.length ? 'No flows'
+  const value = !routes.length ? 'None'
     : blocked ? `${plural(blocked, 'leg')} blocked`
     : `${Math.round(perDay)} m/day`;
   return { key: 'flow', label: 'Flow', value, points: MAX.flow * share, max: MAX.flow, raw: perDay, flag: blocked > 0 };
@@ -73,16 +73,16 @@ function corridorPart(p: Project): ScorePart {
     const ratio = w.ok ? 1 : w.required > 0 ? clamp01(w.min / w.required) : 1;
     if (!worst || ratio < worst.ratio || (ratio === worst.ratio && w.min < worst.min)) worst = { min: w.min, required: w.required, ratio };
   }
-  if (!worst) return { key: 'corridor', label: 'Corridor', value: 'No corridor', points: MAX.corridor, max: MAX.corridor, raw: 0 };
+  if (!worst) return { key: 'corridor', label: 'Corridor', value: 'None', points: MAX.corridor, max: MAX.corridor, raw: 0 };
   const ok = worst.ratio >= 1;
-  const value = ok ? `${worst.min.toFixed(2)} m clear` : `${worst.min.toFixed(2)} of ${worst.required.toFixed(2)} m`;
+  const value = ok ? `${worst.min.toFixed(2)} m` : `${worst.min.toFixed(2)} of ${worst.required.toFixed(2)} m`;
   return { key: 'corridor', label: 'Corridor', value, points: MAX.corridor * worst.ratio, max: MAX.corridor, raw: worst.min, flag: !ok };
 }
 
 function spacePart(p: Project, conflicts: Conflict[]): ScorePart {
   const m = layoutMetrics(p, conflicts);
   const free = m.hallArea > 0 ? m.freeArea / m.hallArea : 0;
-  return { key: 'space', label: 'Free space', value: `${Math.round(free * 100)}% free`, points: MAX.space * clamp01(free / 0.5), max: MAX.space, raw: free };
+  return { key: 'space', label: 'Free space', value: `${Math.round(free * 100)}%`, points: MAX.space * clamp01(free / 0.5), max: MAX.space, raw: free };
 }
 
 function accessPart(p: Project, conflicts: Conflict[]): ScorePart {
@@ -91,7 +91,7 @@ function accessPart(p: Project, conflicts: Conflict[]): ScorePart {
   const total = p.items.length;
   const clear = p.items.filter(i => !obstructed.has(i.id)).length;
   const share = total ? clear / total : 1;
-  return { key: 'access', label: 'Access', value: total ? `${clear} of ${total} clear` : 'No items', points: MAX.access * share, max: MAX.access, raw: clear };
+  return { key: 'access', label: 'Access', value: total ? `${clear} of ${total} clear` : 'None', points: MAX.access * share, max: MAX.access, raw: clear };
 }
 
 /** Deterministic 0-100 score of the current layout. Pass conflicts when they are already computed. */
@@ -133,8 +133,10 @@ export function scoreReason(prev: LayoutScore, next: LayoutScore): string | null
       if (n.flag && !o.flag) return 'Corridor blocked';
       if (!n.flag && o.flag) return 'Corridor clear';
       return `Corridor ${signed(n.raw - o.raw, 1)} m`;
-    case 'space':
-      return `Free space ${signed(Math.round((n.raw - o.raw) * 100))}%`;
+    case 'space': {
+      const dp = Math.round((n.raw - o.raw) * 100);
+      return dp ? `Free space ${signed(dp)}%` : null;
+    }
     case 'access':
       return d > 0 ? 'Access cleared' : 'Access blocked';
   }

@@ -2,6 +2,8 @@ import { useEffect } from 'react';
 import { useStore, uid } from '../core/store';
 import type { Id, Item, ViewMode } from '../core/types';
 import { nextLabel, prefixOf } from '../core/snap';
+import { dropFx, usePlaceFx } from '../render/fx/state';
+import * as sfx from './sfx';
 
 const isTyping = (t: EventTarget | null) => {
   const el = t as HTMLElement | null;
@@ -48,8 +50,8 @@ export function useShortcuts() {
       }
 
       if (mod) {
-        if (key === 'z' && !e.shiftKey) { handled(); s.undo(); }
-        else if ((key === 'z' && e.shiftKey) || key === 'y') { handled(); s.redo(); }
+        if (key === 'z' && !e.shiftKey) { handled(); if (s.past.length) { s.undo(); sfx.undo(); } }
+        else if ((key === 'z' && e.shiftKey) || key === 'y') { handled(); if (s.future.length) { s.redo(); sfx.redo(); } }
         else if (key === 'a') { handled(); s.select(s.project.items.map(i => i.id)); }
         else if (key === 'd') {
           handled();
@@ -108,12 +110,15 @@ export function useShortcuts() {
 
       switch (key) {
         case 'r':
+          if (s.placing) { handled(); usePlaceFx.getState().rotate(e.shiftKey ? -90 : 90); return; }
           if (!free.length) return;
           handled();
           s.apply({ t: 'updateItems', patches: rotatePatches(free, e.shiftKey ? 15 : 90) }, 'Rotate');
+          dropFx(useStore.getState().project.items.filter(i => free.some(f => f.id === i.id)));
           return;
+        case 'v': s.set({ tool: 'select' }); return;
         case 'x': s.set({ xray: !s.xray }); return;
-        case 'f': s.set({ showFlow: !s.showFlow }); return;
+        case 'f': { const on = !s.showFlow; s.set({ showFlow: on, animateFlow: on }); return; }
         case 'm': s.set({ tool: s.tool === 'measure' ? 'select' : 'measure', placing: null }); return;
         case 'g':
           if (!sel.length) return;
