@@ -19,8 +19,8 @@ test('demo journey', async ({ page }) => {
   await expect(page.getByRole('button', { name: /Layout score \d+ of 100/ })).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/j1-start.png` });
 
-  await expect(hallTab(page)).toContainText('36');
-  expect(await count(page)).toBe(36);
+  await expect(hallTab(page)).toContainText('37');
+  expect(await count(page)).toBe(37);
 
   // place from library, in plan view
   await page.keyboard.press('1');
@@ -35,20 +35,20 @@ test('demo journey', async ({ page }) => {
     await page.waitForTimeout(150);
     await page.mouse.click(x, y);
     await page.waitForTimeout(300);
-    if ((await count(page)) === 37) { placed = true; break; }
+    if ((await count(page)) === 38) { placed = true; break; }
     if (!(await page.evaluate(() => !!(window as any).__svea.getState().placing))) {
       await page.locator('[data-asset]').filter({ hasText: 'Workbench' }).first().click();
     }
   }
   await page.screenshot({ path: `${SHOTS}/j2-placed.png` });
   expect(placed, 'workbench placed by clicking floor').toBe(true);
-  await expect(hallTab(page)).toContainText('37');
+  await expect(hallTab(page)).toContainText('38');
 
   await page.keyboard.press('Escape');
   await page.keyboard.press('Control+z');
-  await expect(hallTab(page)).toContainText('36');
-  await page.keyboard.press('Control+y');
   await expect(hallTab(page)).toContainText('37');
+  await page.keyboard.press('Control+y');
+  await expect(hallTab(page)).toContainText('38');
 
   for (const v of ['3D', 'Walk', 'Plan']) {
     await page.getByRole('tab', { name: v, exact: true }).click();

@@ -120,7 +120,7 @@ export function roleMaterial(role: Role, color: string, look: Look): Material {
   if (look.xray) opacity = Math.min(opacity, usesColor ? 0.25 : 0.6);
   if (opacity < 1) { m.transparent = true; m.opacity = opacity; m.depthWrite = false; }
   if (!b.emissive) {
-    if (look.selected) { m.emissive.set(ACCENT); m.emissiveIntensity = look.hovered ? 0.2 : 0.13; }
+    if (look.selected) { m.emissive.set(ACCENT); m.emissiveIntensity = look.hovered ? 0.1 : 0.06; }
     else if (look.hovered) { m.emissive.set('#ffffff'); m.emissiveIntensity = 0.07; }
   }
   mats.set(key, m);

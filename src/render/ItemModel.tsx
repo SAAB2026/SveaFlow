@@ -1,8 +1,11 @@
 import { Component, Suspense, memo, useLayoutEffect, useMemo, type ReactNode } from 'react';
 import { Edges, useGLTF } from '@react-three/drei';
-import { Box3, Vector3, type Material, type Mesh } from 'three';
+import { Box3, Vector3, type Color, type Material, type Mesh } from 'three';
+
+const STEEL = '#7d8794';
 import type { Item } from '../core/types';
 import { useStore } from '../core/store';
+import { getAsset } from '../catalog/catalog';
 import { buildModel, resolveShape, variantFlags, ROUND } from './models/shapes';
 import { shadowGeometry } from './models/kit';
 import { ACCENT, ghostMaterial, outlineParts, roleMaterial, shadowMaterial, xrayMaterial, type Look } from './models/materials';
@@ -17,7 +20,8 @@ const FALLBACK_COLOR = '#94a3b8'; // neutral grey for items without a colour
  * width along X, depth along Z, front towards +Z. The parent group places and rotates it.
  */
 function ItemModel({ item, selected, hovered, ghost = false }: Props) {
-  const asset = useStore(s => s.project.library.find(a => a.id === item.assetId));
+  const library = useStore(s => s.project.library);
+  const asset = useMemo(() => getAsset(item.assetId, library), [item.assetId, library]);
   const xray = useStore(s => s.xray);
   const { w, d, h } = item.size;
   const color = item.color ?? asset?.color ?? FALLBACK_COLOR;
@@ -32,7 +36,7 @@ function ItemModel({ item, selected, hovered, ghost = false }: Props) {
 
   return (
     <group>
-      {!ghost && <ContactShadow w={w} d={d} round={!glbUrl && ROUND.has(shape)} y={0.004 - (item.elevation || 0)} />}
+      {/* Floor contact shadows are baked for the whole layout in scene/Shadows.tsx. */}
       {glbUrl ? (
         <GlbBoundary key={glbUrl} fallback={box}>
           <Suspense fallback={box}>
@@ -102,7 +106,21 @@ function GlbModel({ url, w, d, h, color, look }: { url: string; w: number; d: nu
     const originals = new Map<Mesh, Material | Material[]>();
     obj.traverse(o => {
       const m = o as Mesh;
-      if (m.isMesh) originals.set(m, m.material);
+      if (!m.isMesh) return;
+      // CAD exports often carry near-white default materials; give those a brushed-steel finish so they read in the hall.
+      const fixPale = (mat: Material) => {
+        const std = mat as Material & { color?: Color; metalness?: number; roughness?: number };
+        if (!std.color) return mat;
+        const { r, g, b } = std.color;
+        if (0.2126 * r + 0.7152 * g + 0.0722 * b < 0.72) return mat;
+        const c = mat.clone() as typeof std;
+        c.color!.set(STEEL);
+        if (c.metalness !== undefined) c.metalness = 0.55;
+        if (c.roughness !== undefined) c.roughness = 0.42;
+        return c;
+      };
+      m.material = Array.isArray(m.material) ? m.material.map(fixPale) : fixPale(m.material);
+      originals.set(m, m.material);
     });
     return { obj, size, centre, minY, originals };
   }, [gltf.scene]);

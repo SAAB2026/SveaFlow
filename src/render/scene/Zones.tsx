@@ -83,7 +83,7 @@ export default function Zones() {
   return (
     <group>
       {zones.map((z, i) => <ZoneDecal key={z.id} zone={z} layer={i} dark={dark} />)}
-      {plan && zones.map(z => <ZoneName key={z.id} zone={z} dark={dark} />)}
+      {plan && zones.map(z => (z.kind === 'safety' || z.kind === 'keepout' ? null : <ZoneName key={z.id} zone={z} dark={dark} />))}
     </group>
   );
 }

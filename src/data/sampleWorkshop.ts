@@ -59,6 +59,15 @@ export function sampleItems(): Item[] {
   });
 }
 
+// One genuine CAD asset placed in the sample: dimensions come from the STEP bounding box, not the drawing.
+export const cadSampleItem = (): Item => ({
+  id: 'it_a6', assetId: 'cad-assembly-workbench', label: 'A6', name: 'Assembly workbench (CAD)',
+  position: { x: 11.4, y: 10.7 }, rotation: 180, elevation: 0,
+  size: { w: 1.829, d: 1.03, h: 1.104 },
+  props: { operators: 1 },
+  provenance: { source: 'cad', file: 'ASSEMBLY WORKBENCH-.STEP', note: 'Bounding box measured from STEP geometry' },
+});
+
 export const sampleZones = (): Zone[] => [
   { id: 'z_cut', name: 'Zone 1 · Machining', kind: 'work', polygon: rect(0.1, 0.1, 9.6, 5.1), color: '#dbeafe' },
   { id: 'z_weld', name: 'Zone 2 · Welding & sheet metal', kind: 'work', polygon: rect(10.0, 0.1, 17.25, 5.1), color: '#ffedd5' },
@@ -92,7 +101,7 @@ export function sampleWorkshop(): Project {
     },
     underlay: { name: 'Example of workshop layout.pdf', url: '/samples/workshop-plan.png', origin: { x: -2.2209, y: -3.0031 }, widthM: 26.4434, heightM: 18.6994, opacity: 0.0 },
     zones: sampleZones(),
-    items: sampleItems(),
+    items: [...sampleItems(), cadSampleItem()],
     flows: [
       { id: 'f_part', name: 'Machined bracket', color: '#2563eb', batchesPerDay: 8, steps: [
         { itemId: 'it_p1', op: 'Receive stock', minutes: 5 },
