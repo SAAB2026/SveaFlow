@@ -1,4 +1,4 @@
-import { heard, useJarvis, JARVIS_UNLOCK_KEY } from './contract';
+import { heard, useJarvis, JARVIS_UNLOCK_KEY, unlockHeaders } from './contract';
 
 // Bootstrap for the pilot: starts the core (utterance handling) and voice (ears and mouth), then asks the
 // server whether the smart route is available. Modules are found with a glob, so a module that is missing or
@@ -84,7 +84,7 @@ function armVoiceOnGesture() {
 
 async function readStatus() {
   try {
-    const res = await fetch('/api/jarvis/status', { headers: { accept: 'application/json' } });
+    const res = await fetch('/api/jarvis/status', { headers: { accept: 'application/json', ...unlockHeaders() } });
     if (!res.ok || !(res.headers.get('content-type') ?? '').includes('json')) throw new Error(`status ${res.status}`);
     const body = await res.json() as { smart?: unknown };
     useJarvis.getState().set({ smart: body.smart === true });

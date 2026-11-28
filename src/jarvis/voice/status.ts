@@ -1,3 +1,5 @@
+import { unlockHeaders } from '../contract';
+
 // Server capability check, cached briefly so the ears and the mouth share one request.
 
 export interface VoiceStatus { smart: boolean; tts: boolean; stt: boolean }
@@ -7,7 +9,7 @@ let cache: { at: number; p: Promise<VoiceStatus | null> } | null = null;
 export async function fetchJson(url: string, init: RequestInit = {}, timeoutMs = 3000): Promise<Response | null> {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), timeoutMs);
-  try { return await fetch(url, { cache: 'no-store', ...init, signal: ctrl.signal }); }
+  try { return await fetch(url, { cache: 'no-store', ...init, headers: { ...unlockHeaders(), ...(init.headers as Record<string, string> | undefined) }, signal: ctrl.signal }); }
   catch { return null; }
   finally { clearTimeout(t); }
 }

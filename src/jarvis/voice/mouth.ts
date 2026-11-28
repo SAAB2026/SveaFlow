@@ -2,7 +2,7 @@
 // has no voice, the browser's own speech synthesis reads the line with the best English male voice it has.
 // Server speech plays through an analyser, so the pilot's mouth and the level bars follow the real audio.
 
-import { registerVoiceLevel, useJarvis, type PilotGesture } from '../contract';
+import { registerVoiceLevel, unlockHeaders, useJarvis, type PilotGesture } from '../contract';
 import { audioCtx } from './audio';
 import { SpeechQueue, type SpeechItem } from './speech';
 import { getStatus } from './status';
@@ -88,7 +88,7 @@ interface Prefetch { ctrl: AbortController; res: Promise<Response> }
 
 function fetchTts(text: string, signal: AbortSignal) {
   return fetch('/api/jarvis/tts', {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }), signal,
+    method: 'POST', headers: { 'content-type': 'application/json', ...unlockHeaders() }, body: JSON.stringify({ text }), signal,
   });
 }
 

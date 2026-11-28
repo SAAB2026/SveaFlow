@@ -100,3 +100,11 @@ export type BrainEvent =
   | { type: 'error'; message: string };
 
 export const JARVIS_UNLOCK_KEY = 'sveaflow.jarvis.unlock';
+
+/** The access code saved from ?unlock=, sent on every pilot request so a locked deployment opens voice and brain alike. */
+export function unlockHeaders(): Record<string, string> {
+  try {
+    const code = localStorage.getItem(JARVIS_UNLOCK_KEY);
+    return code ? { 'x-jarvis-unlock': code } : {};
+  } catch { return {}; }
+}
