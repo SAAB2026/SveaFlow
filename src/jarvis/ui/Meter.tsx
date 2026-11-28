@@ -1,7 +1,9 @@
 import { useEffect, useRef } from 'react';
+import { voiceLevel } from '../contract';
 import s from './JarvisPanel.module.css';
 
-// Slim audio bars on the cam's name tag: the mic level while listening, a speech-like level while he talks.
+// Slim audio bars on the cam's name tag: the mic level while listening, his voice level while he talks
+// (measured from the audio when it can be, else a speech-like rhythm).
 // Shown only while one of those is happening.
 
 const SHAPE = [0.55, 0.85, 1, 0.75, 0.5];
@@ -32,7 +34,8 @@ export default function Meter({ mode, mic }: { mode: 'mic' | 'speech'; mic: Leve
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { draw(0.5, 0); return; }
     let raf = 0, level = 0;
     const tick = (t: number) => {
-      const target = mode === 'mic' ? Math.max(0, Math.min(1, micRef.current() * 1.6)) : speech(t);
+      const voice = mode === 'speech' ? voiceLevel() : null;
+      const target = mode === 'mic' ? Math.max(0, Math.min(1, micRef.current() * 1.6)) : voice ?? speech(t);
       level += (target - level) * 0.35;
       draw(level, t);
       raf = requestAnimationFrame(tick);

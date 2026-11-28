@@ -3,8 +3,8 @@ import { clamp, damp } from './pose';
 
 // Face behaviour shared by the streamer cam and the walk companion: how loud he talks, the glint sweeping
 // across the visor, the status light on the helmet and the sway of the oxygen hose. Plain numbers, so it can be
-// tested without a renderer. The mouth plays audio without exposing its loudness, so speech is simulated from
-// the speaking phase with a syllable-like rhythm.
+// tested without a renderer. Speech loudness comes from the audio as it plays; when it cannot be measured (the
+// browser's own voice) it is simulated from the speaking phase with a syllable-like rhythm.
 
 export type FaceMode = 'idle' | 'listen' | 'think' | 'talk';
 
@@ -31,6 +31,8 @@ export interface FaceInput {
   still: boolean;
   /** Start glints on his own (default true). A figure that renders only on demand turns this off while it stands idle. */
   glints?: boolean;
+  /** Measured loudness of the speech playing now, 0..1, or null/undefined to simulate it. */
+  voice?: number | null;
 }
 
 export const GLINT_OFF = -9;
@@ -95,7 +97,7 @@ export function stepFace(f: Face, inp: FaceInput, dt: number): boolean {
     f.glint = k >= 0 && k <= 1 ? -0.35 + 1.9 * (k * k * (3 - 2 * k)) : GLINT_OFF;
   }
 
-  const want = speaking ? (inp.still ? 0.35 : speechLevel(t)) : 0;
+  const want = speaking ? (inp.still ? 0.35 : inp.voice != null ? clamp(inp.voice, 0, 1) : speechLevel(t)) : 0;
   damp(f.level, f.levelV, want, 24, h, sp); f.level = clamp(sp.x, 0, 1); f.levelV = sp.v;
   damp(f.energy, f.energyV, f.level, 3.5, h, sp); f.energy = sp.x; f.energyV = sp.v;
   damp(f.led, f.ledV, ledTarget(mode, t, f.level), 30, h, sp); f.led = sp.x; f.ledV = sp.v;

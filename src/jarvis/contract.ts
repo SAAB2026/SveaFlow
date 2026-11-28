@@ -60,10 +60,14 @@ type Speak = (text: string, opts?: { interrupt?: boolean }) => Promise<void>;
 type StopSpeaking = () => void;
 type Handle = (text: string, final: boolean) => void;
 
-const reg: { speak: Speak | null; stop: StopSpeaking | null; handle: Handle | null } = { speak: null, stop: null, handle: null };
+const reg: { speak: Speak | null; stop: StopSpeaking | null; handle: Handle | null; level: (() => number | null) | null } = { speak: null, stop: null, handle: null, level: null };
 
 /** voice/ registers the mouth. */
 export function registerSpeaker(speak: Speak, stop: StopSpeaking) { reg.speak = speak; reg.stop = stop; }
+/** voice/ registers a reader for the loudness of the speech playing now. */
+export function registerVoiceLevel(read: () => number | null) { reg.level = read; }
+/** Loudness 0..1 of the pilot's speech this moment, or null when it cannot be measured (browser voice, silence). */
+export function voiceLevel(): number | null { return reg.level?.() ?? null; }
 /** core/ registers the utterance handler (reflex first, brain second). */
 export function registerHandler(handle: Handle) { reg.handle = handle; }
 

@@ -1,7 +1,9 @@
 // The pilot's voice. Server speech (an MP3 stream) plays as it arrives through MediaSource; when the server
 // has no voice, the browser's own speech synthesis reads the line with the best English male voice it has.
+// Server speech plays through an analyser, so the pilot's mouth and the level bars follow the real audio.
 
-import { useJarvis, type PilotGesture } from '../contract';
+import { registerVoiceLevel, useJarvis, type PilotGesture } from '../contract';
+import { audioCtx } from './audio';
 import { SpeechQueue, type SpeechItem } from './speech';
 import { getStatus } from './status';
 import { SYNTH_RATE, pickVoice } from './voices';
@@ -40,6 +42,44 @@ function setSpeaking(on: boolean) {
 function recordTtsFirst(ms: number) {
   const j = useJarvis.getState();
   j.set({ latency: { ...j.latency, tts_first: Math.round(ms) } });
+}
+
+// ---- loudness of what is playing ----
+
+let live: { an: AnalyserNode; buf: Float32Array<ArrayBuffer> } | null = null;
+/** The current reply plays through the analyser (gaps between its sentences then read as silence). */
+let measured = false;
+
+/** Route an audio element through an analyser. Only while the audio context runs (else the element would go silent). */
+function tap(audio: HTMLAudioElement): () => void {
+  const c = audioCtx();
+  if (!c || c.state !== 'running') return () => {};
+  try {
+    const src = c.createMediaElementSource(audio);
+    const an = c.createAnalyser();
+    an.fftSize = 512;
+    an.smoothingTimeConstant = 0;
+    src.connect(an);
+    an.connect(c.destination);
+    const me = { an, buf: new Float32Array(an.fftSize) };
+    live = me;
+    measured = true;
+    return () => {
+      if (live === me) live = null;
+      try { src.disconnect(); an.disconnect(); } catch { /* already gone */ }
+    };
+  } catch { return () => {}; }
+}
+
+/** Speech loudness 0..1 from the analyser: -50 dB and below is silent, -14 dB and above is full. */
+export function playingLevel(): number | null {
+  if (!live) return measured ? 0 : null;
+  live.an.getFloatTimeDomainData(live.buf);
+  let sum = 0;
+  for (let i = 0; i < live.buf.length; i++) sum += live.buf[i] * live.buf[i];
+  const rms = Math.sqrt(sum / live.buf.length);
+  const db = 20 * Math.log10(rms + 1e-9);
+  return Math.max(0, Math.min(1, (db + 50) / 36));
 }
 
 // ---- server speech ----
@@ -84,6 +124,7 @@ const canStream = () => typeof MediaSource !== 'undefined' && MediaSource.isType
 function playStream(res: Response, signal: AbortSignal, onStart: () => void): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     const audio = new Audio();
+    const untap = tap(audio);
     const ms = new MediaSource();
     const url = URL.createObjectURL(ms);
     const reader = res.body!.getReader();
@@ -96,6 +137,7 @@ function playStream(res: Response, signal: AbortSignal, onStart: () => void): Pr
       clearTimeout(watchdog);
       signal.removeEventListener('abort', onAbort);
       audio.pause();
+      untap();
       audio.removeAttribute('src');
       try { audio.load(); } catch { /* detached */ }
       URL.revokeObjectURL(url);
@@ -142,11 +184,13 @@ async function playWhole(res: Response, signal: AbortSignal, onStart: () => void
   if (!blob.size) throw new Fallback();
   const url = URL.createObjectURL(blob);
   const audio = new Audio(url);
+  const untap = tap(audio);
   await new Promise<void>((resolve, reject) => {
     let started = false;
     const end = (err?: unknown) => {
       signal.removeEventListener('abort', onAbort);
       audio.pause();
+      untap();
       URL.revokeObjectURL(url);
       if (err !== undefined && !started) reject(new Fallback()); else resolve();
     };
@@ -201,6 +245,7 @@ function bestVoice(): SpeechSynthesisVoice | null {
 
 function playSynth(text: string, signal: AbortSignal, onStart: () => void): Promise<void> {
   if (typeof speechSynthesis === 'undefined' || signal.aborted) return Promise.resolve();
+  measured = false; // the browser voice cannot be measured: the figure simulates it
   return new Promise<void>(resolve => {
     const u = new SpeechSynthesisUtterance(text);
     const v = bestVoice();
@@ -243,7 +288,7 @@ async function play(item: SpeechItem, signal: AbortSignal) {
   if (!signal.aborted) await playSynth(item.text, signal, onStart);
 }
 
-const queue = new SpeechQueue({ play, prepare, onBusy: busy => { if (!busy) setSpeaking(false); } });
+const queue = new SpeechQueue({ play, prepare, onBusy: busy => { if (!busy) { measured = false; setSpeaking(false); } } });
 
 export function speak(text: string, opts?: { interrupt?: boolean }): Promise<void> {
   return queue.push(text, !!opts?.interrupt);
@@ -263,6 +308,7 @@ let ready = false;
 export function initMouth() {
   if (ready) return;
   ready = true;
+  registerVoiceLevel(playingLevel);
   bestVoice();
   void getStatus().then(st => { if (st && !st.tts) offFor(120_000); });
   // Turning spoken replies off silences the current line too.

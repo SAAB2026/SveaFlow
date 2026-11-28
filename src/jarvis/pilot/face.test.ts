@@ -119,3 +119,21 @@ describe('face', () => {
     expect(talkMax).toBeGreaterThan(restMax);
   });
 });
+
+describe('measured voice', () => {
+  it('follows the real loudness when it is given', () => {
+    const f = makeFace(0);
+    let t = 0;
+    for (let i = 0; i < 30; i++) { t += DT; stepFace(f, { phase: 'speaking', t, still: false, voice: 0.9 }, DT); }
+    expect(f.level).toBeGreaterThan(0.8);
+    for (let i = 0; i < 30; i++) { t += DT; stepFace(f, { phase: 'speaking', t, still: false, voice: 0 }, DT); }
+    expect(f.level).toBeLessThan(0.05);
+  });
+
+  it('falls back to the simulated rhythm without it', () => {
+    const f = makeFace(0);
+    let hi = 0, t = 0;
+    for (let i = 0; i < 120; i++) { t += DT; stepFace(f, { phase: 'speaking', t, still: false, voice: null }, DT); hi = Math.max(hi, f.level); }
+    expect(hi).toBeGreaterThan(0.4);
+  });
+});

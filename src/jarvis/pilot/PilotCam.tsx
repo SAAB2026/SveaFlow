@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Vector3, type PerspectiveCamera } from 'three';
-import { useJarvis } from '../contract';
+import { useJarvis, voiceLevel } from '../contract';
 import { applyFace, applyPose } from './model';
 import { HEAD_H, effectiveGesture, stepRig } from './pose';
 import { stepFace } from './face';
@@ -14,8 +14,8 @@ import { useFigure } from './useFigure';
 
 const FOV = 22;
 const UP = new Vector3(0, 1, 0);
-/** What the camera frames: mid chest to just over the helmet. */
-const FRAME = { centreY: 1.635, height: 0.68, minWidth: 0.52 } as const;
+/** What the camera frames: mid chest to just over the helmet, with room for him to lean in and look up. */
+const FRAME = { centreY: 1.655, height: 0.71, minWidth: 0.54 } as const;
 /** Camera height under the frame centre (a touch below eye level). */
 const CAM_DROP = 0.04;
 /** How far he turns from the camera, for the three-quarter view. */
@@ -87,7 +87,7 @@ function Bust({ box, facing }: { box: RefObject<HTMLDivElement | null>; facing: 
   useFrame((_, delta) => {
     const s = useJarvis.getState();
     readJarvis(inp, s);
-    let active = stepFace(face, inp, delta);
+    let active = stepFace(face, { phase: inp.phase, t: inp.t, still: inp.still, voice: voiceLevel() }, delta);
     inp.level = face.level;
     inp.energy = face.energy;
     const yaw = side * TURN;
