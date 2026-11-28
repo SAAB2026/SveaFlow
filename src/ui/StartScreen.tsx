@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { CornerDownLeft, Play } from 'lucide-react';
+import { Play } from 'lucide-react';
 import { LogoGlyph } from './catalogIcons';
 import { useStore } from '../core/store';
 import { asSiteProject } from '../core/site';
@@ -92,12 +92,10 @@ export default function StartScreen() {
 
       <main className={s.hero}>
         <div className={s.copy}>
-          <h1 id="ss-title" className={s.title}>Plan your factory in&nbsp;3D.</h1>
-          <p className={s.sub}>Lay out the site, halls and machines, then simulate the day.</p>
+          <h1 id="ss-title" className={s.title}>Plan and simulate factories in&nbsp;3D.</h1>
 
           <button className={s.primary} onClick={openSample} aria-keyshortcuts="Enter">
             Start building
-            <kbd className={s.kbd} aria-hidden="true"><CornerDownLeft size={13} strokeWidth={2.25} /></kbd>
           </button>
 
           <div className={s.more}>
@@ -122,10 +120,10 @@ export default function StartScreen() {
         </div>
 
         {/* The real product: the site "Start building" opens, rendered by the app itself. */}
-        <button className={s.stage} onClick={openSample} tabIndex={-1} aria-hidden="true">
+        <div className={s.stage} onClick={openSample} aria-hidden="true">
           <img className={s.shotLight} src={`${base}intro/site-light.webp`} width={1856} height={1280} alt="" decoding="async" draggable={false} />
           <img className={s.shotDark} src={`${base}intro/site-dark.webp`} width={1856} height={1280} alt="" decoding="async" draggable={false} />
-        </button>
+        </div>
       </main>
 
       <footer className={s.examples}>

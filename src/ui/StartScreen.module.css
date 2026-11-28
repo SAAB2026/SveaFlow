@@ -1,15 +1,13 @@
 /* Start screen: an opaque page above the app. Brand, one headline, one action, the real product beside it. */
 .root {
   --ss-pad: clamp(32px, 4.2vw, 80px);
-  --ss-max: 1680px;
+  --ss-max: 1840px;
   --ss-chrome: 168px; /* brand row + examples row + hero padding */
   position: absolute; inset: 0; z-index: 50;
   display: grid; grid-template-rows: auto minmax(0, 1fr) auto;
   overflow: hidden auto;
   color: var(--ink);
-  background:
-    radial-gradient(60% 70% at 72% 48%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 70%),
-    var(--bg);
+  background: var(--bg);
   opacity: 1; transition: opacity .5s ease;
 }
 .root:focus { outline: none; }
@@ -24,18 +22,17 @@
 
 /* Hero */
 .hero {
-  display: grid; grid-template-columns: minmax(340px, 1fr) minmax(0, 2.1fr); align-items: center;
+  display: grid; grid-template-columns: minmax(400px, 1fr) minmax(0, 2.2fr); align-items: center;
   gap: clamp(40px, 4.5vw, 96px); min-height: 0; padding-block: 8px 24px;
 }
 .copy { display: flex; flex-direction: column; align-items: flex-start; animation: rise .6s var(--ease) both; }
 .title {
-  margin: 0; font-size: clamp(42px, 3.9vw, 66px); line-height: 1.02; letter-spacing: -0.038em; font-weight: 750;
-  text-wrap: balance;
+  margin: 0; font-size: clamp(40px, 3.6vw, 64px); line-height: 1.02; letter-spacing: -0.038em; font-weight: 750;
+  text-wrap: balance; margin-bottom: 40px;
 }
-.sub { margin: 20px 0 36px; font-size: clamp(16px, 1.25vw, 20px); line-height: 1.5; color: var(--muted); max-width: 30ch; text-wrap: pretty; }
 
 .primary {
-  display: inline-flex; align-items: center; gap: 14px; height: 52px; padding: 0 14px 0 26px; border: 0; border-radius: 14px;
+  display: inline-flex; align-items: center; gap: 10px; height: 52px; padding: 0 28px; border: 0; border-radius: 14px;
   font: inherit; font-size: 16px; font-weight: 650; white-space: nowrap; cursor: pointer;
   color: var(--accent-ink); background: var(--accent);
   box-shadow: 0 8px 20px color-mix(in srgb, var(--accent) 24%, transparent), inset 0 1px 0 rgba(255, 255, 255, .18);
@@ -43,10 +40,6 @@
 }
 .primary:hover { transform: translateY(-1px); box-shadow: 0 10px 24px color-mix(in srgb, var(--accent) 30%, transparent), inset 0 1px 0 rgba(255, 255, 255, .18); }
 .primary:active { transform: scale(.98); }
-.kbd {
-  display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px;
-  font: inherit; background: color-mix(in srgb, var(--accent-ink) 16%, transparent);
-}
 
 .more { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; margin-top: 28px; }
 .link {
@@ -90,7 +83,7 @@
   animation: rise .7s .16s var(--ease) both;
 }
 .label { margin: 0; flex: none; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
-.list { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 24px; margin: 0; padding: 0 0 0 20px; list-style: none; border-left: 1px solid var(--line); }
+.list { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 24px; margin: 0; padding: 0; list-style: none; }
 .preset {
   padding: 4px 0; border: 0; border-radius: 6px; background: none; cursor: pointer; white-space: nowrap;
   font: inherit; font-size: 14px; color: color-mix(in srgb, var(--ink) 78%, transparent);
@@ -104,14 +97,12 @@
   .root { --ss-chrome: 148px; }
   .brand { height: 60px; }
   .examples { height: 64px; }
-  .sub { margin: 16px 0 28px; }
 }
 @media (max-width: 900px) {
   .root { display: flex; flex-direction: column; }
   .hero { grid-template-columns: 1fr; }
   .stage { justify-self: stretch; width: 100%; }
   .examples { height: auto; padding-block: 16px 24px; align-items: flex-start; flex-direction: column; gap: 10px; }
-  .list { padding-left: 0; border-left: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   .root, .primary, .stage img { transition: none; }
