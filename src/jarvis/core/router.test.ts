@@ -109,6 +109,81 @@ describe('router', () => {
     expect(spoken).toEqual(['Say again.']);
   });
 
+  it('offline: the brain cannot be reached, says so in a short line and keeps smart on', async () => {
+    useJarvis.setState({ smart: true });
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch'); }));
+    handle('why is the score not higher', true);
+    await until(() => J().phase === 'idle' && J().route === 'none');
+    expect(spoken).toEqual(['No connection. Basic commands only.']);
+    expect(J().smart).toBe(true);
+    handle('plan view', true);
+    await until(() => J().phase === 'idle' && J().route === 'reflex');
+    expect(useStore.getState().view).toBe('plan');
+  });
+
+  it('a new request stops the reply still being spoken', async () => {
+    let stops = 0;
+    registerSpeaker(async t => { spoken.push(t); }, () => { stops++; });
+    handle('plan view', true);
+    await until(() => J().phase === 'idle' && J().route === 'reflex');
+    expect(stops).toBe(1);
+  });
+
+  it('a lone hesitation is not a request', async () => {
+    handle('um', true);
+    await new Promise(r => setTimeout(r, 50));
+    expect(spoken).toEqual([]);
+    expect(J().phase).toBe('idle');
+    expect(J().route).toBeNull();
+  });
+
+  it('answers a status question about one item', async () => {
+    handle('is M4 blocked', true);
+    await until(() => J().phase === 'idle' && J().route === 'reflex');
+    expect(spoken[0]).toMatch(/^M4 (ready|tight|blocked)/);
+  });
+
+  it('brain command tool: a counted placement places every item', async () => {
+    useJarvis.setState({ smart: true });
+    vi.stubGlobal('fetch', vi.fn(async () => sseResponse([
+      { type: 'tool', id: 'tu1', name: 'command', input: { phrase: 'fit two workbenches near storage without reducing the corridor', why: 'Benches by storage' } },
+      { type: 'done', ms: 500, model: 'test' },
+    ])));
+    const before = useStore.getState().project.items.length;
+    handle('place two benches near storage and keep the corridor clear', true);
+    await until(() => J().phase === 'idle' && J().route === 'brain');
+    expect(useStore.getState().project.items.length).toBe(before + 2);
+    expect(spoken[0]).toMatch(/^Two workbenches placed\./);
+  });
+
+  it('brain: a blanket "delete everything" removes nothing, even when the model sends the removals', async () => {
+    useJarvis.setState({ smart: true });
+    const tags = ['M1', 'M2', 'M3', 'M4', 'A1'];
+    vi.stubGlobal('fetch', vi.fn(async () => sseResponse([
+      ...tags.map((t, k) => ({ type: 'tool' as const, id: `r${k}`, name: 'remove', input: { target: t, why: 'Clear hall' } })),
+      { type: 'done', ms: 400, model: 'test' },
+    ])));
+    const before = useStore.getState().project.items.length;
+    handle('delete everything', true);
+    await until(() => J().phase === 'idle' && J().route === 'brain');
+    expect(useStore.getState().project.items.length).toBe(before);
+    expect(spoken).toEqual(['Name each item to remove.']);
+  });
+
+  it('brain: removals are capped per request', async () => {
+    useJarvis.setState({ smart: true });
+    const tags = ['M1', 'M2', 'M3', 'M4', 'A1'];
+    vi.stubGlobal('fetch', vi.fn(async () => sseResponse([
+      ...tags.map((t, k) => ({ type: 'tool' as const, id: `r${k}`, name: 'remove', input: { target: t, why: 'Remove' } })),
+      { type: 'done', ms: 400, model: 'test' },
+    ])));
+    const before = useStore.getState().project.items.length;
+    handle('get rid of the old machines', true);
+    await until(() => J().phase === 'idle' && J().route === 'brain');
+    expect(useStore.getState().project.items.length).toBe(before - 3);
+    expect(spoken).toEqual(['Name each item to remove.']);
+  });
+
   it('interim: runs stable navigation early and does not repeat it on the final', async () => {
     handle('3d view', false);
     expect(useStore.getState().view).toBe('orbit');

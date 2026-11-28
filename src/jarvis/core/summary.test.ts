@@ -58,6 +58,15 @@ describe('layout summary', () => {
     expect(big).toContain('Sim playing, 3x demand, two shifts, clock 10:00');
   });
 
+  it('counts items by kind when the item list has to be cut', () => {
+    const big = buildSummary(bigProject(), base);
+    expect(big).toMatch(/\+\d+ more/);
+    expect(big).toContain('Counts: Long equipment name number 300 B0-B299');
+    expect(big.length).toBeLessThanOrEqual(MAX);
+    const small = { ...P, items: P.items.slice(0, 5) };
+    expect(buildSummary(small, base)).not.toContain('Counts:');
+  });
+
   it('is deterministic and independent of the order things were added', () => {
     const a = buildSummary(P, base);
     expect(buildSummary(P, base)).toBe(a);

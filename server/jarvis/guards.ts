@@ -5,7 +5,7 @@ export type GuardKind = 'brain' | 'tts' | 'stt';
 const LIMITS: Record<GuardKind, { perMin: number; perDay: number }> = {
   brain: { perMin: 20, perDay: 300 },
   tts: { perMin: 60, perDay: 5000 },
-  stt: { perMin: 10, perDay: 300 },
+  stt: { perMin: 40, perDay: 1500 },
 };
 
 const MAX_TRACKED_IPS = 5000;

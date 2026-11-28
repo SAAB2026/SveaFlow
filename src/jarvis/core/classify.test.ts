@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { sampleWorkshopProject } from '../../data/sampleWorkshop';
-import { classify, commandKey, kindOf, parseNudge, speculative, type Act } from './classify';
+import { classify, commandKey, kindOf, parseNudge, speculative, type Act, type ClassifyContext } from './classify';
 import type { DeixisRefs } from './deixis';
 import { isQuestion, splitCompound, stripWake } from './text';
 
@@ -246,5 +246,67 @@ describe('text helpers', () => {
     expect(splitCompound('show traffic and then play a day')).toEqual(['show traffic', 'play a day']);
     expect(splitCompound('plan view, then walk')).toEqual(['plan view', 'walk']);
     expect(splitCompound('move M4 2.5 m left')).toEqual(['move M4 2.5 m left']);
+  });
+});
+
+describe('spoken requests as recognisers write them', () => {
+  const one = (t: string, c: ClassifyContext = ctx) => { const d = classify(t, P, c); return d.route === 'reflex' ? d.acts : null; };
+  const goto = (t: string) => { const a = one(t); return a && a[0].kind === 'app' ? commandKey(a[0].cmd) : null; };
+
+  it('reads amounts said as words', () => {
+    expect(one('shift A5 two metres right')?.[0]).toMatchObject({ kind: 'nudge', itemId: 'it_a5', dx: 2, dy: 0 });
+    expect(one('turn M4 forty five degrees')?.[0]).toMatchObject({ kind: 'layout', intent: { kind: 'rotate', itemId: 'it_m4', angle: 45 } });
+    const refs: DeixisRefs = { selection: [{ kind: 'item', id: 'it_a5', label: 'A5' }], hover: null, last: null, point: null };
+    expect(one('turn it around', { ...ctx, refs })?.[0]).toMatchObject({ kind: 'layout', intent: { kind: 'rotate', itemId: 'it_a5', angle: 180 } });
+  });
+
+  it('ignores hesitations and joins spelled or run-together tags', () => {
+    expect(one('uh place a work bench near em four')?.[0]).toMatchObject({ kind: 'layout', intent: { kind: 'place', assetId: 'bench', target: { id: 'it_m4' } } });
+    expect(one('um plan view please')?.map(kindOf)).toEqual(['view']);
+    expect(one('pilot, uh, show the safety lens')?.map(kindOf)).toEqual(['lens']);
+    expect(one('move a five one meter right')?.[0]).toMatchObject({ kind: 'nudge', itemId: 'it_a5', dx: 1 });
+    expect(one('Rotate M490.')?.[0]).toMatchObject({ kind: 'layout', intent: { kind: 'rotate', itemId: 'it_m4', angle: 90 } });
+  });
+
+  it('fixes sound-alikes of commands', () => {
+    expect(goto('go too site')).toBe('goto:site:site');
+    expect(goto('go to the side')).toBe('goto:site:site');
+    expect(one('shoe traffic')?.map(kindOf)).toEqual(['lens']);
+    expect(one('play a die')?.map(kindOf)).toEqual(['sim']);
+    expect(one('three d view')?.map(kindOf)).toEqual(['view']);
+    expect(one('side view')?.map(kindOf)).toEqual(['view']);
+  });
+
+  it('understands short simulation orders and "come back to"', () => {
+    expect(one('pause')?.[0]).toMatchObject({ kind: 'app', cmd: { kind: 'sim', run: 'stop' } });
+    expect(one('resume')?.[0]).toMatchObject({ kind: 'app', cmd: { kind: 'sim', run: 'play' } });
+    expect(one('add a shift')?.[0]).toMatchObject({ kind: 'app', cmd: { kind: 'sim', extraShift: true } });
+    expect(one('add an extra shift')?.[0]).toMatchObject({ kind: 'app', cmd: { kind: 'sim', extraShift: true } });
+    expect(one('go to site, then come back to mechanical workshop')?.map(kindOf)).toEqual(['goto', 'goto']);
+  });
+
+  it('sends weather for another place to the brain, keeps the site forecast local', () => {
+    expect(classify("what's the weather in Paris", P, ctx).route).toBe('brain');
+    expect(one('can we tow outside now')?.map(kindOf)).toEqual(['ask:weather']);
+    expect(one("what's the weather tomorrow")?.map(kindOf)).toEqual(['ask:weather']);
+  });
+
+  it('answers a status question about one item for that item', () => {
+    expect(one('is M4 blocked')?.[0]).toMatchObject({ kind: 'ask', topic: 'status', itemId: 'it_m4' });
+    const refs: DeixisRefs = { selection: [{ kind: 'item', id: 'it_a5', label: 'A5' }], hover: null, last: null, point: null };
+    expect(one('is this blocked', { ...ctx, refs })?.[0]).toMatchObject({ kind: 'ask', topic: 'status', itemId: 'it_a5' });
+    expect(one('are there any problems')?.[0]).not.toHaveProperty('itemId');
+  });
+
+  it('does not place an unrelated item for something the catalogue lacks', () => {
+    expect(classify('place a crane on the roof', P, ctx).route).toBe('brain');
+    expect(classify('place a crane on the roof', P, { ...ctx, smart: false }).route).toBe('none');
+    expect(one('place a workbench near M4')?.map(kindOf)).toEqual(['place']);
+  });
+
+  it('carries a count on placements the parser reads as one', () => {
+    expect(classify('place two workbenches near M4', P, ctx).route).toBe('brain');
+    expect(one('fit two workbenches near storage without reducing the corridor', { ...ctx, smart: false })?.[0]).toMatchObject({ kind: 'layout', count: 2, intent: { kind: 'place', assetId: 'bench' } });
+    expect(one('place a workbench near M4', { ...ctx, smart: false })?.[0]).not.toHaveProperty('count');
   });
 });

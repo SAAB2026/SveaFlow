@@ -11,6 +11,7 @@ import { classify } from './classify';
 import { resolveDeixis } from './deixis';
 import { liveRefs, remember } from './context';
 import { runAct, runLayout, runNudge, settle, type Outcome } from './act';
+import { assetGrounded } from './grounded';
 
 // Runs one brain tool call (JARVIS_TOOLS) against the live layout and reports what happened.
 
@@ -63,7 +64,7 @@ async function runCommand(phrase: string): Promise<ExecResult> {
 async function runPlace(input: Record<string, unknown>): Promise<ExecResult> {
   const p = useStore.getState().project;
   const asset = resolveAsset(str(input.asset), p);
-  if (!asset) return result(settle({ ok: false, line: 'Unknown item.', detail: `No catalogue item matches "${str(input.asset)}".` }));
+  if (!asset || !assetGrounded(str(input.asset), asset.id, p)) return result(settle({ ok: false, line: 'Unknown item.', detail: `No catalogue item matches "${str(input.asset)}".` }));
   let target: TargetRef | undefined;
   let point: PlanPoint | undefined;
   const near = str(input.near);

@@ -30,6 +30,22 @@ describe('execute', () => {
     expect(useJarvis.getState().target).toEqual(added.position);
   });
 
+  it('refuses a catalogue match that only shares a small word with the request', async () => {
+    const before = st().project.items.length;
+    const r = await execute({ name: 'place', input: { asset: 'crane on the roof', why: 'Crane' } });
+    expect(r.ok).toBe(false);
+    expect(r.line).toBe('Unknown item.');
+    expect(st().project.items.length).toBe(before);
+  });
+
+  it('runs a counted command phrase as that many placements', async () => {
+    const before = st().project.items.length;
+    const r = await execute({ name: 'command', input: { phrase: 'fit two workbenches near storage without reducing the corridor', why: 'Benches' } });
+    expect(r.ok).toBe(true);
+    expect(r.edit).toBe(true);
+    expect(st().project.items.length).toBe(before + 2);
+  });
+
   it('places at a plan point', async () => {
     const r = await execute({ name: 'place', input: { asset: 'cabinet', at: { x: 8, y: 10.5 }, why: 'Cabinet there' } });
     expect(r.ok).toBe(true);

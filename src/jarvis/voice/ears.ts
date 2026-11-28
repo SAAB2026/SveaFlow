@@ -305,6 +305,9 @@ async function pttDown() {
   if (pttHeld || !useJarvis.getState().enabled) return;
   pttHeld = true;
   audioCtx(); // resume audio inside the key or click gesture
+  // Pressing to talk takes the floor at once, like the mic button; waiting for the first words leaves the
+  // pilot talking over the user (realtime partials only start after about two seconds of audio).
+  bargeIn();
   pttSession?.cancel();
   stopWake();
   const session: PttSession = new PttSession(() => {

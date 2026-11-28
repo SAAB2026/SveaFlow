@@ -9,7 +9,7 @@ import { propose, type PlanProposal, type PlanResult } from '../../ai/planner';
 import { runAppCommand } from '../../ai/runCommand';
 import { useEnvStore } from '../../env/envStore';
 import { findConflicts, type Conflict } from '../../analysis/checks';
-import { allStatuses } from '../../analysis/status';
+import { allStatuses, REASON_LABEL, type Reason } from '../../analysis/status';
 import { layoutScore } from '../../analysis/score';
 import { bottleneck } from '../../analysis/station';
 import { outdoorVerdict, useWeather } from '../../env/weather';
@@ -306,7 +306,11 @@ export async function runNudge(itemId: Id, dx: number, dy: number): Promise<Outc
 
 const firstClause = (s: string) => s.split(':')[0].trim();
 
-export async function answer(topic: AskTopic): Promise<Outcome> {
+/** Why an item is tight or blocked, as a word or two for the spoken line. */
+const REASON_WORD: Record<Reason, string> = { overlap: 'overlap', outside: 'outside the walls', corridor: 'corridor', access: 'access', door: 'doorway' };
+
+/** A local answer; `itemId` narrows a status question to one item ("is M4 blocked"). */
+export async function answer(topic: AskTopic, itemId?: Id): Promise<Outcome> {
   const p = useStore.getState().project;
   switch (topic) {
     case 'score': {
@@ -334,6 +338,15 @@ export async function answer(topic: AskTopic): Promise<Outcome> {
     }
     case 'status': {
       const st = allStatuses(p);
+      const asked = itemId ? p.items.find(i => i.id === itemId) : undefined;
+      if (asked) {
+        const s = st.get(asked.id);
+        jarvis().set({ gesture: 'point', target: { ...asked.position } });
+        remember({ kind: 'item', id: asked.id, label: tagOf(asked), at: { ...asked.position } });
+        if (!s || s.status === 'ok') return { ok: true, line: `${tagOf(asked)} ready.` };
+        const why = s.reasons[0] ? `, ${REASON_WORD[s.reasons[0]]}` : '';
+        return { ok: true, line: `${tagOf(asked)} ${s.status}${why}.`, detail: s.reasons.map(r => REASON_LABEL[r]).join(', ') };
+      }
       let blocked = 0, tight = 0;
       let first: Item | undefined;
       for (const it of p.items) {
@@ -349,12 +362,30 @@ export async function answer(topic: AskTopic): Promise<Outcome> {
 
 // ---------------------------------------------------------------- dispatcher
 
+const COUNT_WORD = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
+const plural = (s: string) => (/(s|x|z|ch|sh)$/i.test(s) ? `${s}es` : `${s}s`);
+const lowerFirst = (s: string) => (/^[A-Z]{2}/.test(s) ? s : s.charAt(0).toLowerCase() + s.slice(1));
+
+/** "Two workbenches near storage": place the item n times, each planned against the layout the last one left. */
+export async function runPlaceMany(intent: Extract<Intent, { kind: 'place' }>, n: number, point?: PlanPoint): Promise<Outcome> {
+  let done = 0;
+  let last: Outcome | null = null;
+  for (let k = 0; k < n; k++) {
+    last = await runLayout(intent, point);
+    if (!last.ok) break;
+    done++;
+  }
+  if (done === n) return { ok: true, line: `${COUNT_WORD[n] ?? n} ${plural(lowerFirst(shortAsset(intent.assetName)))} placed.` };
+  if (!done || !last) return last ?? settle({ ok: false, line: 'No room there.' });
+  return settle({ ok: false, line: `${done} of ${n} placed.`, detail: last.detail ?? 'No room for the rest.' });
+}
+
 export async function runAct(a: Act): Promise<Outcome> {
   switch (a.kind) {
     case 'app': return runApp(a.cmd);
-    case 'layout': return runLayout(a.intent, a.point);
+    case 'layout': return a.count && a.count > 1 && a.intent.kind === 'place' ? runPlaceMany(a.intent, a.count, a.point) : runLayout(a.intent, a.point);
     case 'nudge': return runNudge(a.itemId, a.dx, a.dy);
-    case 'ask': return answer(a.topic);
+    case 'ask': return answer(a.topic, a.itemId);
   }
 }
 

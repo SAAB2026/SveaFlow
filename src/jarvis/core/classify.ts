@@ -4,6 +4,8 @@ import { closest, parseAppCommand, type AppCommand } from '../../ai/commands';
 import { norm, parseCommand, resolveTarget, type Intent } from '../../ai/parse';
 import { NO_REFS, resolveDeixis, type DeixisRefs, type Ref } from './deixis';
 import { isQuestion, plain, splitCompound, stripWake } from './text';
+import { dropFillers, repairSpeech } from './asr';
+import { assetGrounded } from './grounded';
 
 // The routing decision for one utterance, made by the app's own deterministic parsers.
 // Pure: no stores are read, so the same text and project always route the same way.
@@ -12,9 +14,9 @@ export type AskTopic = 'score' | 'bottleneck' | 'weather' | 'status';
 
 export type Act =
   | { kind: 'app'; cmd: AppCommand; text: string }
-  | { kind: 'layout'; intent: Exclude<Intent, { kind: 'unknown' }>; text: string; point?: PlanPoint }
+  | { kind: 'layout'; intent: Exclude<Intent, { kind: 'unknown' }>; text: string; point?: PlanPoint; count?: number }
   | { kind: 'nudge'; itemId: Id; label: string; dx: number; dy: number; text: string }
-  | { kind: 'ask'; topic: AskTopic; text: string };
+  | { kind: 'ask'; topic: AskTopic; text: string; itemId?: Id };
 
 export type NotUnderstood = 'empty' | 'question' | 'unknown' | 'vague';
 
@@ -48,7 +50,21 @@ function askTopic(p: string, question: boolean): AskTopic | undefined {
   const short = p.split(' ').length <= 3;
   if (!question && !(short && /\b(score|bottleneck|layout score|weather|forecast)\b/.test(p))) return undefined;
   if (!question && /\b(show|open|turn|hide|play|run)\b/.test(p)) return undefined;
-  return ASK.find(([, re]) => re.test(p))?.[0];
+  const topic = ASK.find(([, re]) => re.test(p))?.[0];
+  if (topic === 'weather' && ELSEWHERE.test(p)) return undefined;
+  return topic;
+}
+
+/** Weather asked for somewhere else ("in Paris"): the site's own forecast would be the wrong answer. */
+const ELSEWHERE = /\b(in|at|for)\s+(?!(the\s+)?(site|yard|apron|hangar|plant|factory|hall|runway|airfield|compound)\b|here\b|outside\b|now\b|today\b|tonight\b|tomorrow\b|the\s+(morning|afternoon|evening|next)\b|an?\s+(hour|minute|while)\b|\d)[a-z]/;
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** The one item a status question is about ("is M4 blocked", or "is this blocked" with M4 selected). */
+function askedItem(p: string, project: Project, used?: Ref): Id | undefined {
+  if (used?.kind === 'item' && project.items.some(i => i.id === used.id)) return used.id;
+  const hits = project.items.filter(i => i.label && new RegExp(`(^|\\s)${escapeRe(norm(i.label))}(\\s|$)`).test(p));
+  return hits.length === 1 ? hits[0].id : undefined;
 }
 
 // ---------------------------------------------------------------- relative moves
@@ -96,14 +112,38 @@ function subjectOf(intent: Intent, project: Project): Ref | undefined {
   return it ? { kind: 'item', id: it.id, label: it.label || it.name, at: { ...it.position } } : undefined;
 }
 
+/** Short spoken forms the app parsers have no rule for, said the way they read them. */
+const REPHRASE: [RegExp, string][] = [
+  [/^(pause|pause it|pause that|hold it|freeze)[.!]?$/i, 'pause the day'],
+  [/^(resume|unpause|continue|keep going|carry on)(\s+the\s+(day|simulation|sim))?[.!]?$/i, 'play the day'],
+  [/^(add|use|start|run with|give me)\s+(a|an|one|another|one more|the)?\s*(extra|second|additional|more)?\s*shifts?[.!]?$/i, 'run two shifts'],
+  [/^(?:come|head|get|go) back (?:in)?to\s+(.+)$/i, 'go to $1'],
+  [/^(?:return|head) to\s+(.+)$/i, 'go to $1'],
+];
+const rephrase = (t: string) => { for (const [re, to] of REPHRASE) if (re.test(t.trim())) return t.trim().replace(re, to); return t; };
+
+const NUMBER: Record<string, number> = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9 };
+const COUNTED = /\b(two|three|four|five|six|seven|eight|nine|[2-9]|a couple of|a pair of)\s+(?!(m|metres?|meters?|cm|centimet\w*|degrees?|minutes?|hours?|days?|times?|percent|shifts?)\b)[a-z-]+s\b/;
+
+/** "Two workbenches near storage": how many of the item to place (the parsers read one). */
+function countOf(p: string): number | undefined {
+  const m = COUNTED.exec(p);
+  if (!m) return undefined;
+  const n = /^\d$/.test(m[1]) ? parseInt(m[1], 10) : /couple|pair/.test(m[1]) ? 2 : NUMBER[m[1]];
+  return n && n > 1 ? n : undefined;
+}
+
 function classifyOne(text: string, project: Project, ctx: ClassifyContext, refs: DeixisRefs): One {
-  const d = resolveDeixis(text, refs);
+  const d = resolveDeixis(rephrase(text), refs);
   const p = plain(d.text);
   if (!p) return { ok: false, why: 'empty' };
   const question = isQuestion(d.text);
 
   const topic = askTopic(p, question);
-  if (topic) return { ok: true, act: { kind: 'ask', topic, text: p } };
+  if (topic) {
+    const itemId = topic === 'status' ? askedItem(p, project, d.used) : undefined;
+    return { ok: true, act: { kind: 'ask', topic, text: p, ...(itemId ? { itemId } : {}) } };
+  }
 
   if (!question) {
     const nudge = parseNudge(p, project);
@@ -128,10 +168,14 @@ function classifyOne(text: string, project: Project, ctx: ClassifyContext, refs:
     if (!CORRIDOR_WORDS.test(p)) return { ok: false, why: question ? 'question' : 'unknown' };
   } else if (question) return { ok: false, why: 'question' };
 
+  // The catalogue lookup is loose: "a crane on the roof" must not become whatever shares the word "on".
+  if (intent.kind === 'place' && !assetGrounded(d.text, intent.assetId, project)) return { ok: false, why: 'unknown' };
+
   const point = d.point;
   if (intent.kind === 'move' && !intent.target && !point && ctx.smart) return { ok: false, why: 'vague' };
   const usesPoint = point && ((intent.kind === 'place' && !intent.target) || (intent.kind === 'move' && !intent.target));
-  return { ok: true, act: { kind: 'layout', intent, text: p, ...(usesPoint ? { point } : {}) }, subject: subjectOf(intent, project) };
+  const count = intent.kind === 'place' ? countOf(p) : undefined;
+  return { ok: true, act: { kind: 'layout', intent, text: p, ...(usesPoint ? { point } : {}), ...(count ? { count } : {}) }, subject: subjectOf(intent, project) };
 }
 
 /** "Remove the swarf bin": the parser wants a tag, so accept a name that fits exactly one item. */
@@ -152,8 +196,13 @@ const isBareGoto = (a: Act) => a.kind === 'app' && a.cmd.kind === 'goto' && !NAV
 /** Route one utterance: reflex acts when the local parsers are sure, otherwise the brain (or nothing). */
 const MANY = /\b(two|three|four|five|six|seven|eight|nine|ten|several|couple of|few|[2-9]|1[0-9])\s+(?!(m|metres?|meters?|cm|centimet\w*|degrees?|minutes?|hours?|days?|times?|percent|shifts?)\b)[a-z-]+s\b/;
 
+/** The words the parsers read: hesitations, the wake word and recogniser slips taken out. */
+export function heardText(text: string, project: Pick<Project, 'items'>): string {
+  return repairSpeech(stripWake(dropFillers(text)), project);
+}
+
 export function classify(text: string, project: Project, ctx: ClassifyContext = {}): Decision {
-  const t = stripWake(text);
+  const t = heardText(text, project);
   const refs = ctx.refs ?? NO_REFS;
   const miss = (why: NotUnderstood): Decision => (ctx.smart && why !== 'empty'
     ? { route: 'brain', why }
@@ -197,7 +246,7 @@ export function kindOf(a: Act): string {
 
 /** Navigation safe to run on a live transcript: a view, a lens, or a building, the site or the globe. */
 export function speculative(text: string, project: Project, ctx: ClassifyContext = {}): AppCommand | null {
-  const t = stripWake(text);
+  const t = heardText(text, project);
   if (!plain(t) || isQuestion(t) || splitCompound(t).length > 1) return null;
   const cmd = parseAppCommand(t, project, { view: ctx.view, theme: ctx.theme });
   if (!cmd) return null;

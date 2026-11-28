@@ -44,6 +44,22 @@ function fit(head: string, entries: string[], budget: number, sep = '; '): strin
   return out;
 }
 
+/** "Tool cart 6 TC1-TC6": items grouped by name (without numbers or " · detail"), largest group first. */
+function itemCounts(sorted: Project['items']): string[] {
+  const groups = new Map<string, string[]>();
+  for (const it of sorted) {
+    const base = it.name.split('·')[0].replace(/\([^)]*\)/g, '').replace(/\s*\d+\s*$/, '').trim() || it.name;
+    const g = groups.get(base) ?? [];
+    g.push(it.label);
+    groups.set(base, g);
+  }
+  return [...groups].sort((a, c) => c[1].length - a[1].length || naturalCompare(a[0], c[0])).map(([name, tags]) => {
+    const t = tags.filter(Boolean);
+    const range = t.length > 1 ? ` ${t[0]}-${t[t.length - 1]}` : t.length ? ` ${t[0]}` : '';
+    return `${name} ${tags.length}${range}`;
+  });
+}
+
 export function buildSummary(p: Project, input: SummaryInput): string {
   const conflicts = findConflicts(p);
   const statuses = allStatuses(p, conflicts);
@@ -106,15 +122,22 @@ export function buildSummary(p: Project, input: SummaryInput): string {
     if (ins.length) tail.push(cap(`Insights: ${ins.join(' ')}`, 260));
   }
 
-  const fixed = lines.join('\n').length + tail.join('\n').length + 2;
-  const items = [...p.items].sort((a, c) => naturalCompare(a.label || a.name, c.label || c.name)).map(it => {
+  const sorted = [...p.items].sort((a, c) => naturalCompare(a.label || a.name, c.label || c.name));
+  const items = sorted.map(it => {
     const kind = getAsset(it.assetId, p.library)?.category ?? it.assetId;
     const st = STATUS_WORD[statuses.get(it.id)?.status ?? 'ok'];
     const rot = it.rotation ? ` r${Math.round(it.rotation)}` : '';
     return `${it.label || '-'} ${it.name}|${kind}|${r1(it.position.x)},${r1(it.position.y)}${rot}|${st}`;
   });
+  const itemHead = `Items (${items.length}) tag name|kind|x,y|status:\n`;
+  let fixed = lines.join('\n').length + tail.join('\n').length + 2;
+  if (itemHead.length + items.join('\n').length > MAX - fixed - 1) {
+    // The list will be cut: a count per kind of item keeps "how many tool carts" and "where is TC4" answerable.
+    lines.push(cap(fit('Counts: ', itemCounts(sorted), 360), 360));
+    fixed += lines[lines.length - 1].length + 1;
+  }
   const itemBudget = Math.max(40, MAX - fixed - 1);
-  lines.push(items.length ? fit(`Items (${items.length}) tag name|kind|x,y|status:\n`, items, itemBudget, '\n') : 'Items: none.');
+  lines.push(items.length ? fit(itemHead, items, itemBudget, '\n') : 'Items: none.');
 
   const out = [...lines, ...tail].join('\n');
   return out.length <= MAX ? out : cap(out, MAX);

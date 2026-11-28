@@ -1,5 +1,5 @@
 import { useStore } from '../../core/store';
-import { say, useJarvis, type BrainEvent, type JarvisState } from '../contract';
+import { say, stopSpeaking, useJarvis, type BrainEvent, type JarvisState } from '../contract';
 import { closest, type AppCommand } from '../../ai/commands';
 import { useLens } from '../../render/look/lensStore';
 import { restore, snapshot } from '../../nav/history';
@@ -7,6 +7,7 @@ import { classify, commandKey, speculative, type Act } from './classify';
 import { runAct, runApp, type Outcome } from './act';
 import { liveRefs } from './context';
 import { plain, stripWake } from './text';
+import { dropFillers } from './asr';
 import { BrainHttpError, streamBrain } from './brain';
 import { summary } from './summary';
 import { execute, type ExecResult } from './execute';
@@ -118,11 +119,14 @@ async function reflex(id: number, acts: Act[], sp: Spec | null, t0: number) {
   await finish(id, line, detail ? `${line} ${detail}` : undefined);
 }
 
-async function none(id: number, text: string, suggestions: string[], t0: number) {
+/** Spoken when the brain cannot be reached at all; local commands keep working. */
+export const OFFLINE_LINE = 'No connection. Basic commands only.';
+
+async function none(id: number, text: string, suggestions: string[], t0: number, line = 'Say again.') {
   if (id !== seq) return;
   J().set({ route: 'none', gesture: 'shake' });
   lat({ total: now() - t0 });
-  await finish(id, 'Say again.', suggestions.length ? `Say again. Try: ${suggestions.join(' · ')}` : undefined);
+  await finish(id, line, suggestions.length ? `${line} Try: ${suggestions.join(' · ')}` : undefined);
 }
 
 function suggestionsFor(text: string): string[] {
@@ -130,12 +134,24 @@ function suggestionsFor(text: string): string[] {
   return closest(text, s.project, { view: s.view, theme: s.theme }, 2).map(x => x.label);
 }
 
+/** Removals the brain may make in one request, each by name. */
+export const MAX_REMOVALS = 3;
+const BLANKET = /\b(everything|every (item|machine|thing)|all (the )?(items|machines|equipment|stuff|of it|of them)|the whole (layout|hall|building|floor|room)|clear (out )?(the )?(hall|floor|layout|building|room))\b|^(delete|remove|clear) all\b/i;
+
+/** The model decides what to remove; a spoken "delete everything" must not empty the hall one tool call at a time. */
+function bulkRemoval(tool: string, request: string, done: number): ExecResult | null {
+  if (tool !== 'remove') return null;
+  if (!BLANKET.test(request) && done < MAX_REMOVALS) return null;
+  J().set({ gesture: 'shake' });
+  return { ok: false, line: 'Name each item to remove.', text: `Removal refused: name the items, at most ${MAX_REMOVALS} per request.` };
+}
+
 async function brain(id: number, text: string, t0: number) {
   J().set({ route: 'brain', phase: 'thinking', gesture: 'think' });
   const c = new AbortController();
   ctl = c;
   const tB = now();
-  let first = false, n = 0, tools = 0, failed = 0, actMs = 0;
+  let first = false, n = 0, tools = 0, failed = 0, actMs = 0, removals = 0;
   let error: string | null = null;
   let queue: Promise<void> = Promise.resolve();
   const spoken: string[] = [];
@@ -169,7 +185,8 @@ async function brain(id: number, text: string, t0: number) {
           if (id !== seq) return;
           J().set({ phase: 'acting' });
           const t = now();
-          const r = await execute(ev);
+          const r = bulkRemoval(ev.name, text, removals) ?? await execute(ev);
+          if (ev.name === 'remove' && r.ok) removals++;
           actMs += now() - t;
           tools++;
           results.push(r);
@@ -196,12 +213,14 @@ async function brain(id: number, text: string, t0: number) {
     }
   };
 
+  let unreachable = false;
   try {
     await streamBrain(text, summary(), onEvent, c.signal);
   } catch (e) {
     if (c.signal.aborted || id !== seq) return;
     error = e instanceof Error ? e.message : String(e);
-    if (e instanceof BrainHttpError && [402, 403, 429, 503].includes(e.status)) J().set({ smart: false });
+    if (e instanceof BrainHttpError) { if ([402, 403, 429, 503].includes(e.status)) J().set({ smart: false }); }
+    else unreachable = !first; // the request never reached the server: no network
   }
   await queue;
   if (ctl === c) ctl = null;
@@ -209,7 +228,12 @@ async function brain(id: number, text: string, t0: number) {
   close();
   lat({ brain_total: now() - tB, act: actMs, total: now() - t0 });
   if (error) J().set({ error });
-  if (error && !tools && !spoken.length) { await none(id, text, suggestionsFor(text), t0); return; }
+  if (error && !tools && !spoken.length) {
+    // "Say again" would only invite the same failed request: say that the line is down and what still works.
+    if (unreachable) await none(id, text, suggestionsFor(text), t0, OFFLINE_LINE);
+    else await none(id, text, suggestionsFor(text), t0);
+    return;
+  }
 
   const t = now();
   if (!spoken.length) {
@@ -242,11 +266,14 @@ async function onFinal(raw: string) {
   });
   const sp = spec;
   spec = null;
-  if (!plain(text)) {
+  // A lone "um" is not a request.
+  if (!plain(dropFillers(text))) {
     if (sp) revert(sp);
     J().set({ phase: 'idle', gesture: 'listen' });
     return;
   }
+  // A new request replaces whatever the pilot was still saying about the last one.
+  stopSpeaking();
   const s = useStore.getState();
   const decision = classify(text, s.project, { view: s.view, theme: s.theme, smart: J().smart, refs: liveRefs() });
   lat({ route: now() - t0 });
