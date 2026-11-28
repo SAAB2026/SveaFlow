@@ -7,7 +7,10 @@ import { enterBuilding } from '../core/site';
 import { useEnvStore, defaultTime, type EnvOverlay } from '../env/envStore';
 import { sunTimes } from '../env/sun';
 import { useLens, type LensId } from './look/lensStore';
-import { useSimStore, type Speed } from '../sim/simStore';
+import { useSimStore, stationStateAt, type Speed } from '../sim/simStore';
+import type { Scenario } from '../sim/engine';
+import { useDims } from './dims/dimsStore';
+import { useJig } from './jig/jigModel';
 import { getCameraPose, type CameraPose } from './scene/pose';
 import styles from '../ui/PresentButton.module.css';
 
@@ -45,7 +48,8 @@ type Core = ReturnType<typeof useStore.getState>;
 interface Saved {
   view: Core['view']; building: string; pose: CameraPose; showFlow: boolean; animateFlow: boolean; panel: Core['panel']; selection: string[];
   lens: LensId;
-  sim: { on: boolean; t: number; speed: Speed; playing: boolean };
+  sim: { on: boolean; t: number; speed: Speed; playing: boolean; scenario: Scenario };
+  dims: boolean; jig: string | null;
   env: { timeUtc: number; overlay: EnvOverlay; playing: boolean };
 }
 let saved: Saved | null = null;
@@ -106,45 +110,72 @@ function sweepSun(ms: number) {
   raf = requestAnimationFrame(tick);
 }
 
+/** Ease the camera to whichever station has the longest queue right now. */
+function followBusiest() {
+  const st = stationStateAt(useSimStore.getState().t);
+  let best = '', q = -1;
+  st.forEach((v, id) => { if (v.queue > q) { q = v.queue; best = id; } });
+  if (best) core().set({ focus: { kind: 'item', id: best, t: performance.now() } });
+}
+
 function buildScript(): Chapter[] {
   const quick = reduced();
   const k = quick ? 0.5 : 1;
   const p = core().project;
   const count = (b: { id: string; doc: { items: unknown[] } }) => (b.id === p.activeBuildingId ? p.items.length : b.doc.items.length);
   const hall = [...p.buildings].sort((a, b) => count(b) - count(a))[0];
+  const jigIn = (hall && hall.id === p.activeBuildingId ? p.items : (hall?.doc.items ?? []) as typeof p.items).find(i => i.assetId.includes('jig'));
   const chapters: Chapter[] = [];
-  chapters.push({ label: 'Our site', ms: 8000 * k, steps: [
+  chapters.push({ label: 'Our site', ms: 6000 * k, steps: [
     { at: 0, run: () => core().set({ view: 'world', focus: null }) },
-    { at: 3000 * k, run: () => core().set({ view: 'site', focus: hall ? { kind: 'building', id: hall.id, t: performance.now() } : { kind: 'hall', t: performance.now() } }) },
+    { at: 2500 * k, run: () => core().set({ view: 'site', focus: hall ? { kind: 'building', id: hall.id, t: performance.now() } : { kind: 'hall', t: performance.now() } }) },
   ] });
-  chapters.push({ label: 'Sun and shadow', ms: 6000 * k, steps: [
-    { at: 0, run: () => { core().set({ view: 'site', focus: null }); sweepSun(5000 * k); } },
+  chapters.push({ label: 'Sun sweep', ms: 5000 * k, steps: [
+    { at: 0, run: () => { core().set({ view: 'site', focus: null }); sweepSun(4500 * k); } },
   ] });
-  chapters.push({ label: 'Everything moving', ms: 5000 * k, steps: [
+  chapters.push({ label: 'Flows moving', ms: 4000 * k, steps: [
     { at: 0, run: () => { useEnvStore.getState().setOverlay(saved?.env.overlay ?? null); core().set({ view: 'site', showFlow: true, animateFlow: true }); } },
   ] });
   if (hall) {
-    chapters.push({ label: 'Inside the hall', ms: 5000 * k, steps: [
+    chapters.push({ label: 'Inside', ms: 4000 * k, steps: [
       { at: 0, run: () => { enter(hall.id); core().set({ view: 'orbit', focus: { kind: 'hall', t: performance.now() } }); } },
     ] });
   }
   if (!quick) {
-    chapters.push({ label: 'Flow lens', ms: 4000, steps: [
-      { at: 0, run: () => useLens.getState().setLens('flow') },
-      { at: 3000, run: () => useLens.getState().setLens('normal') },
+    chapters.push({ label: 'Blueprint', ms: 3000, steps: [
+      { at: 0, run: () => useLens.getState().setLens('blueprint') },
+      { at: 2800, run: () => useLens.getState().setLens('normal') },
+    ] });
+    chapters.push({ label: 'Dimensions', ms: 2000, steps: [
+      { at: 0, run: () => { if (!useDims.getState().on) useDims.getState().toggle(); } },
+      { at: 1800, run: () => { if (useDims.getState().on) useDims.getState().toggle(); } },
     ] });
   }
-  chapters.push({ label: 'A day in 10 seconds', ms: 7000 * k, steps: [
+  chapters.push({ label: 'Day reel', ms: 8000 * k, steps: [
     { at: 0, run: () => {
       const sim = useSimStore.getState();
-      if (!sim.on) sim.toggle();
+      sim.setScenario({ demandFactor: 3 });
+      if (!useSimStore.getState().on) useSimStore.getState().toggle();
       useSimStore.getState().setSpeed(60);
       useSimStore.getState().play();
     } },
-    { at: 6000 * k, run: () => { const sim = useSimStore.getState(); sim.pause(); if (sim.on) sim.toggle(); } },
+    { at: 2500 * k, run: followBusiest },
+    { at: 5000 * k, run: followBusiest },
+    { at: 7500 * k, run: () => { const sim = useSimStore.getState(); sim.pause(); if (sim.on) sim.toggle(); sim.setScenario(saved?.sim.scenario ?? { extraShift: false, demandFactor: 1 }); core().set({ focus: { kind: 'hall', t: performance.now() } }); } },
   ] });
-  chapters.push({ label: 'Operator view', ms: 5000 * k, steps: [{ at: 0, run: () => core().set({ view: 'walk', focus: null }) }] });
-  chapters.push({ label: 'Back to site', ms: 4000 * k, steps: [{ at: 0, run: () => core().set({ view: 'site', focus: null }) }] });
+  if (jigIn && !quick) {
+    chapters.push({ label: 'Jig focus', ms: 4000, steps: [
+      { at: 0, run: () => {
+        core().set({ view: 'orbit' });
+        useStore.setState({ selection: [jigIn.id] });
+        useJig.getState().enter(jigIn.id);
+        core().set({ focus: { kind: 'item', id: jigIn.id, t: performance.now() } });
+      } },
+      { at: 3800, run: () => { useJig.getState().exit(); useStore.setState({ selection: [] }); } },
+    ] });
+  }
+  chapters.push({ label: 'Operator walk', ms: 5000 * k, steps: [{ at: 0, run: () => core().set({ view: 'walk', focus: null }) }] });
+  chapters.push({ label: 'Back out', ms: 5000 * k, steps: [{ at: 0, run: () => core().set({ view: 'site', focus: null }) }] });
   return chapters;
 }
 
@@ -165,6 +196,9 @@ export function stopTour() {
   delete document.body.dataset.presenting;
   window.removeEventListener('keydown', onKey, true);
   if (s) {
+    useJig.getState().exit();
+    if (useDims.getState().on !== s.dims) useDims.getState().toggle();
+    useSimStore.getState().setScenario(s.sim.scenario);
     const sim = useSimStore.getState();
     sim.pause();
     if (sim.on !== s.sim.on) sim.toggle();
@@ -176,6 +210,7 @@ export function stopTour() {
     if (core().project.activeBuildingId !== s.building) enter(s.building);
     core().set({ view: s.view, focus: { kind: 'pose', pose: s.pose, t: performance.now() }, showFlow: s.showFlow, animateFlow: s.animateFlow, panel: s.panel });
     useStore.setState({ selection: s.selection });
+    if (s.jig) useJig.getState().enter(s.jig);
   }
   publish(idle);
 }
@@ -201,7 +236,8 @@ function begin() {
     view: st.view, building: st.project.activeBuildingId, pose: getCameraPose(), showFlow: st.showFlow, animateFlow: st.animateFlow, panel: st.panel,
     selection: st.selection,
     lens: useLens.getState().lens,
-    sim: { on: sim.on, t: sim.t, speed: sim.speed, playing: sim.playing },
+    sim: { on: sim.on, t: sim.t, speed: sim.speed, playing: sim.playing, scenario: sim.scenario },
+    dims: useDims.getState().on, jig: useJig.getState().id,
     env: { timeUtc: env.timeUtc, overlay: env.overlay, playing: env.playing },
   };
   st.set({ placing: null, panel: 'none', modal: 'none', tool: 'select', hover: null });

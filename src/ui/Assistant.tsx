@@ -10,9 +10,10 @@ import type { Place } from '../nav/place';
 import { getProvider } from '../ai/provider';
 import { propose, type PlanProposal, type PlanResult } from '../ai/planner';
 import { siteExamples } from '../ai/siteParse';
-import { closest, parseAppCommand, proposeRoute, suggest, type AppCommand, type Suggestion } from '../ai/commands';
+import { closest, parseAppCommand, suggest, type AppCommand, type Suggestion } from '../ai/commands';
 import { runAppCommand, runPlace, type Ran } from '../ai/runCommand';
 import { useEnvStore } from '../env/envStore';
+import { useHandoff, clearHandoff } from './handoff';
 import s from './Assistant.module.css';
 
 const HALL_EXAMPLES = ['Fit a jig near storage', 'Show traffic', 'Play a day', 'Tidy this room'];
@@ -83,7 +84,11 @@ function Palette() {
   const theme = useStore(st => st.theme);
   const set = useStore(st => st.set);
   const atSite = view === 'site' || view === 'world';
-  const [text, setText] = useState('');
+  const [text, setText] = useState(() => {
+    const t = useHandoff.getState().assistantText ?? '';
+    if (t) clearHandoff('assistantText');
+    return t;
+  });
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ query: string; res: PlanResult; base: Project } | null>(null);
   const [active, setActive] = useState<string | null>(null);
@@ -197,7 +202,6 @@ function Palette() {
 
     const st = useStore.getState();
     const cmd = parseAppCommand(query, st.project, { view: st.view, theme: st.theme });
-    if (cmd?.kind === 'route' && cmd.from && cmd.to) { showResult(query, proposeRoute(cmd, st.project), st.project); return; }
     if (cmd) { finish(runAppCommand(cmd), iconOf(cmd)); return; }
 
     setBusy(true);

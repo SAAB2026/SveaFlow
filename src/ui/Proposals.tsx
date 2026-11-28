@@ -10,6 +10,7 @@ import { layoutMetrics } from '../analysis/metrics';
 import { routeFlowsMemo } from '../analysis/route';
 import { routeSiteMemo, siteStatus, type SiteLevel } from '../analysis/siteRoute';
 import MiniPlan from './MiniPlan';
+import { useHandoff, clearHandoff } from './handoff';
 import s from './Proposals.module.css';
 
 /** A saved version. Building versions remember which building they belong to. */
@@ -224,6 +225,13 @@ export default function Proposals() {
     }
     return out;
   }, [open, list, calm]);
+
+  const wantLatest = useHandoff(h => h.compareLatest);
+  useEffect(() => {
+    if (!wantLatest || !open) return;
+    if (list[0]) setCmp(list[0].id);
+    clearHandoff('compareLatest');
+  }, [wantLatest, open, list]);
 
   const clearCompare = () => { setCmp(null); set({ ghost: null }); };
   useEffect(() => { if (!open && cmp) clearCompare(); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps

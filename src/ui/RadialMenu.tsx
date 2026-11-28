@@ -166,6 +166,7 @@ function Menu({ open }: { open: Open }) {
       return [
         { id: 'enter', label: 'Enter', Icon: LogIn, run: done(() => A.enterBuilding(t.id)) },
         { id: 'rotate', label: 'Rotate', Icon: RotateCcw, run: done(() => A.rotateBuilding(t.id)) },
+        { id: 'duplicate', label: 'Duplicate', Icon: Copy, run: done(() => A.duplicateBuilding(t.id)) },
         { id: 'delete', label: 'Delete', Icon: Trash2, danger: true, disabled: single, run: done(() => A.removeBuilding(t.id)) },
       ];
     }

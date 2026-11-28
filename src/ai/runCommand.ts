@@ -10,6 +10,7 @@ import { useEnvStore } from '../env/envStore';
 import { localMidnight, tzOffsetMin } from '../render/env/frame';
 import { loadPreset, openPresets } from '../ui/PresetGallery';
 import { getPreset } from '../data/presets';
+import { handoff } from '../ui/handoff';
 import { downloadText } from '../export/download';
 import { exportPlanPdf, exportPlanPng, exportSitePlanPdf, exportSitePlanSvg } from '../export/pdf';
 import { exportGlb } from '../export/glb';
@@ -178,8 +179,10 @@ export function runAppCommand(cmd: AppCommand): Ran {
     }
 
     case 'route': {
-      st.set({ showFlow: true, panel: 'flow' });
-      return { chip: 'Finish in Flows' };
+      toSite();
+      handoff({ routeDraft: { mover: cmd.mover, fromLabel: cmd.from?.label, toLabel: cmd.to?.label } });
+      useStore.getState().set({ showFlow: true, panel: 'flow' });
+      return { chip: 'New route' };
     }
 
     case 'export': {
@@ -192,7 +195,11 @@ export function runAppCommand(cmd: AppCommand): Ran {
     case 'version': {
       if (cmd.act === 'save') return { chip: `${saveVersion()} saved` };
       st.set({ panel: 'proposals' });
-      if (cmd.act === 'compare') return { chip: st.project.proposals.length ? 'Pick a version' : 'Save a version first', fail: !st.project.proposals.length };
+      if (cmd.act === 'compare') {
+        if (!st.project.proposals.length) return { chip: 'Save a version first', fail: true };
+        handoff({ compareLatest: true });
+        return { chip: 'Comparing latest' };
+      }
       return { chip: 'Versions' };
     }
 

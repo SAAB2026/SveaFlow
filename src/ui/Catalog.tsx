@@ -11,6 +11,7 @@ import { needsRehydrate, rehydrateImportedAssets } from '../import/assetStore';
 import AssetThumb from '../render/AssetThumb';
 import ProjectMenu from './ProjectMenu';
 import Outliner, { SiteTile } from './Outliner';
+import { handoff } from './handoff';
 import s from './Catalog.module.css';
 
 type GroupId = 'suggested' | 'recent' | 'cad' | 'machines' | 'jigs' | 'products' | 'benches' | 'storage' | 'robots' | 'logistics' | SiteGroupId;
@@ -324,7 +325,7 @@ export default function Catalog() {
               <div className={s.empty}>
                 <SearchX size={18} aria-hidden="true" />
                 <p>Nothing matches “{q.trim()}”.</p>
-                <button className={s.askBtn} onClick={() => set({ modal: 'assistant' })}>Ask instead</button>
+                <button className={s.askBtn} onClick={() => { handoff({ assistantText: q.trim() }); set({ modal: 'assistant' }); }}>Ask instead</button>
               </div>
             )}
           </div>

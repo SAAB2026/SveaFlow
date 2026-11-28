@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Plus, Search, Trash2, X } from 'lucide-react';
 import { uid, useStore } from '../../core/store';
 import type { Mover, Project, SiteFlow, SiteStop } from '../../core/types';
@@ -6,6 +6,7 @@ import { routeSite, routeSiteMemo, type SiteRoute } from '../../analysis/siteRou
 import { LoadPicker, LoadToggle, Field, StatusChip, Swatches, useReorder } from './controls';
 import { MOVERS, TRIP_PRESETS, loadClass, moverMeta } from './meta';
 import { shortLabel, sitePlaces, stopKey, stopLabel, type Place } from './places';
+import { useHandoff, clearHandoff } from '../handoff';
 import s from '../FlowPanel.module.css';
 
 const fmt = (m: number) => (m >= 100 ? m.toFixed(0) : m.toFixed(1));
@@ -18,6 +19,27 @@ function autoName(p: Project, stops: SiteStop[]): string {
 export default function SiteRoutes() {
   const project = useStore(st => st.project);
   const [edit, setEdit] = useState<{ flow: SiteFlow; isNew: boolean } | null>(null);
+
+  const draft = useHandoff(h => h.routeDraft);
+  useEffect(() => {
+    if (!draft) return;
+    const p = useStore.getState().project;
+    const places = sitePlaces(p, draft.mover);
+    const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9åäö ]+/g, ' ').split(' ').filter(w => w.length > 1);
+    const match = (label?: string): SiteStop | undefined => {
+      const words = label ? norm(label) : [];
+      let best: Place | undefined, bs = 0;
+      for (const pl of places) {
+        const lw = norm(pl.label);
+        const sc = words.filter(w => lw.includes(w)).length + (words.length && pl.stop.label === label ? 5 : 0);
+        if (sc > bs) { bs = sc; best = pl; }
+      }
+      return best?.stop;
+    };
+    const stops = [match(draft.fromLabel), match(draft.toLabel)].filter((x): x is SiteStop => !!x);
+    setEdit({ isNew: true, flow: { id: uid('sf'), name: '', mover: draft.mover, color: moverMeta(draft.mover).color, tripsPerDay: 12, stops } });
+    clearHandoff('routeDraft');
+  }, [draft]);
 
   if (edit) return <RouteEditor key={edit.flow.id} initial={edit.flow} isNew={edit.isNew} onClose={() => setEdit(null)} />;
 
