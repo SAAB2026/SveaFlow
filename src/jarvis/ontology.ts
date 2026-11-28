@@ -648,17 +648,63 @@ type AssetArg = string | AssetDef | (Pick<Item, 'assetId' | 'name' | 'size'> & P
 interface Obs { id: string; label: string; role: Role; fp: Vec2[]; bb: Box; cl: Vec2[]; clb: Box }
 interface Area { name: string; poly: Vec2[]; bb: Box }
 interface Region extends Area { kind?: ZoneKind }
+interface Grid { nx: number; ny: number; cells: number[][]; mark: Uint32Array; stamp: number }
 interface Ctx {
   p: Project; W: number; D: number;
   walls: Area[]; segs: { a: Vec2; b: Vec2; thickness: number }[]; hard: Region[]; openings: (Area & { kind: Opening['kind'] })[];
   obs: Obs[]; zones: Region[]; corridors: Region[];
   endIds: Set<string>;
+  /** Last stations of the flows. */
+  ends: Obs[];
   /** Zones (by name) holding items of each role. */
   roleZones: Map<Role, Set<string>>;
   /** Obstacles by role. */
   byRole: Map<Role, Obs[]>;
-  /** Strict: access zones may not overlap other equipment either. */
-  strict: boolean;
+  /** Obstacles bucketed on a coarse grid by footprint and access box, so a probe only looks at its neighbours. */
+  grid: Grid;
+  /** Zones under each probed centre. */
+  zoneAt: Map<string, { primary?: Zone; overlays: Zone[] }>;
+}
+
+const CELL = 2;
+const ci = (v: number, n: number) => Math.max(0, Math.min(n - 1, Math.floor(v / CELL)));
+const union = (a: Box, b: Box): Box => ({ x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) });
+
+function buildGrid(obs: Obs[], W: number, D: number): Grid {
+  const nx = Math.max(1, Math.ceil(W / CELL)), ny = Math.max(1, Math.ceil(D / CELL));
+  const cells: number[][] = Array.from({ length: nx * ny }, () => []);
+  obs.forEach((o, k) => {
+    const bx = union(o.bb, o.clb);
+    for (let j = ci(bx.y0, ny); j <= ci(bx.y1, ny); j++) for (let i = ci(bx.x0, nx); i <= ci(bx.x1, nx); i++) cells[j * nx + i].push(k);
+  });
+  return { nx, ny, cells, mark: new Uint32Array(obs.length), stamp: 0 };
+}
+
+/** Calls `fn` once on every obstacle whose boxes may meet `bx`; stops early when it returns true. */
+function eachNear(ctx: Ctx, bx: Box, fn: (o: Obs) => boolean | void): boolean {
+  const g = ctx.grid;
+  g.stamp = (g.stamp + 1) >>> 0;
+  if (g.stamp === 0) { g.mark.fill(0); g.stamp = 1; }
+  const x0 = ci(bx.x0, g.nx), x1 = ci(bx.x1, g.nx), y0 = ci(bx.y0, g.ny), y1 = ci(bx.y1, g.ny);
+  for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) {
+    for (const k of g.cells[j * g.nx + i]) {
+      if (g.mark[k] === g.stamp) continue;
+      g.mark[k] = g.stamp;
+      if (fn(ctx.obs[k])) return true;
+    }
+  }
+  return false;
+}
+
+function zoneAt(ctx: Ctx, at: Vec2) {
+  const key = `${at.x},${at.y}`;
+  let z = ctx.zoneAt.get(key);
+  if (!z) {
+    if (ctx.zoneAt.size > 50000) ctx.zoneAt.clear();
+    z = zonesOf(ctx.p, at);
+    ctx.zoneAt.set(key, z);
+  }
+  return z;
 }
 
 function buildCtx(p: Project, exclude: Set<string>): Ctx {
@@ -682,7 +728,26 @@ function buildCtx(p: Project, exclude: Set<string>): Ctx {
   }
   const byRole = new Map<Role, Obs[]>();
   for (const o of obs) { const l = byRole.get(o.role); if (l) l.push(o); else byRole.set(o.role, [o]); }
-  return { byRole, p, W: p.hall.width, D: p.hall.depth, walls, segs: p.hall.walls, hard, openings, obs, zones, corridors, endIds, roleZones, strict: true };
+  const W = p.hall.width, D = p.hall.depth;
+  return {
+    byRole, p, W, D, walls, segs: p.hall.walls, hard, openings, obs, zones, corridors, endIds, ends: obs.filter(o => endIds.has(o.id)), roleZones,
+    grid: buildGrid(obs, W, D), zoneAt: new Map(),
+  };
+}
+
+// The hall's obstacles change only when the project does: reuse them across calls on the same revision.
+type CtxEntry = { zones: Project['zones']; hall: Project['hall']; library: Project['library']; flows: Project['flows']; n: number; ex: string; ctx: Ctx };
+const CTX = new WeakMap<Item[], CtxEntry[]>();
+function ctxFor(p: Project, exclude: Set<string>): Ctx {
+  const ex = [...exclude].sort().join('|');
+  const list = CTX.get(p.items) ?? [];
+  const hit = list.find(e => e.ex === ex && e.n === p.items.length && e.zones === p.zones && e.hall === p.hall && e.library === p.library && e.flows === p.flows);
+  if (hit) { hit.ctx.p = p; return hit.ctx; }
+  const ctx = buildCtx(p, exclude);
+  list.unshift({ zones: p.zones, hall: p.hall, library: p.library, flows: p.flows, n: p.items.length, ex, ctx });
+  if (list.length > 4) list.pop();
+  CTX.set(p.items, list);
+  return ctx;
 }
 
 interface Body { fp: Vec2[]; bb: Box; cl: Vec2[]; clb: Box }
@@ -691,16 +756,25 @@ function body(pose: Pose, size: Size3, c: Clearance): Body {
   const fp = footprint(it), cl = accessZone(it, c);
   return { fp, bb: bounds(fp), cl, clb: bounds(cl) };
 }
+/** Body maker with the footprint worked out once per rotation and shifted to each pose. */
+function shaper(size: Size3, c: Clearance): (pose: Pose) => Body {
+  const memo = new Map<number, Body>();
+  const mv = (pts: Vec2[], x: number, y: number) => pts.map(q => ({ x: q.x + x, y: q.y + y }));
+  const mb = (b: Box, x: number, y: number) => ({ x0: b.x0 + x, y0: b.y0 + y, x1: b.x1 + x, y1: b.y1 + y });
+  return pose => {
+    let s = memo.get(pose.rotation);
+    if (!s) { s = body({ x: 0, y: 0, rotation: pose.rotation }, size, c); memo.set(pose.rotation, s); }
+    return { fp: mv(s.fp, pose.x, pose.y), bb: mb(s.bb, pose.x, pose.y), cl: mv(s.cl, pose.x, pose.y), clb: mb(s.clb, pose.x, pose.y) };
+  };
+}
 
 const clipArea = (a: Box, b: Box) => Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)) * Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0));
 
-/** Hard legality; returns access overlap (m², soft) or -1 when illegal. */
-function check(ctx: Ctx, b: Body, extra: Body[], inZone?: Region): number {
+/** Legality against the hall alone: -1 when illegal, else the access overlap (m²) with existing equipment. */
+function probe(ctx: Ctx, b: Body, inZone?: Region): number {
   const e = 1e-6;
   if (b.bb.x0 < -e || b.bb.y0 < -e || b.bb.x1 > ctx.W + e || b.bb.y1 > ctx.D + e) return -1;
   for (const w of ctx.walls) if (touch(b.bb, w.bb) && polysOverlap(b.fp, w.poly)) return -1;
-  for (const o of ctx.obs) if (touch(b.bb, o.bb) && polysOverlap(b.fp, o.fp)) return -1;
-  for (const o of extra) if (touch(b.bb, o.bb) && polysOverlap(b.fp, o.fp)) return -1;
   for (const o of ctx.openings) if (touch(b.bb, o.bb) && polysOverlap(b.fp, o.poly)) return -1;
   for (const z of ctx.hard) {
     if (!touch(b.clb, z.bb)) continue;
@@ -708,13 +782,22 @@ function check(ctx: Ctx, b: Body, extra: Body[], inZone?: Region): number {
   }
   if (inZone && !b.fp.every(pt => pointInPoly(pt, inZone.poly) || onEdge(pt, inZone.poly))) return -1;
   let pen = 0;
-  for (const o of ctx.obs) {
-    if (touch(b.clb, o.bb)) pen += clipArea(b.clb, o.bb) > 0 && polysOverlap(b.cl, o.fp) ? clipArea(b.clb, o.bb) : 0;
-    if (touch(b.bb, o.clb)) pen += polysOverlap(b.fp, o.cl) ? clipArea(b.bb, o.clb) : 0;
-  }
-  if (ctx.strict && pen > 0.05) return -1;
-  const out = Math.max(0, -b.clb.x0) + Math.max(0, -b.clb.y0) + Math.max(0, b.clb.x1 - ctx.W) + Math.max(0, b.clb.y1 - ctx.D);
-  return pen + out * 0.5;
+  const hit = eachNear(ctx, union(b.bb, b.clb), o => {
+    if (touch(b.bb, o.bb) && polysOverlap(b.fp, o.fp)) return true;
+    if (touch(b.clb, o.bb)) { const a = clipArea(b.clb, o.bb); if (a > 0 && polysOverlap(b.cl, o.fp)) pen += a; }
+    if (touch(b.bb, o.clb) && polysOverlap(b.fp, o.cl)) pen += clipArea(b.bb, o.clb);
+    return false;
+  });
+  return hit ? -1 : pen;
+}
+const outside = (ctx: Ctx, b: Body) => Math.max(0, -b.clb.x0) + Math.max(0, -b.clb.y0) + Math.max(0, b.clb.x1 - ctx.W) + Math.max(0, b.clb.y1 - ctx.D);
+const hitsAny = (b: Body, extra: Body[]) => extra.some(o => touch(b.bb, o.bb) && polysOverlap(b.fp, o.fp));
+
+/** Hard legality; returns access overlap (m², soft) or -1 when illegal. Strict also refuses shared access space. */
+function check(ctx: Ctx, b: Body, extra: Body[], inZone: Region | undefined, strict: boolean): number {
+  const pen = probe(ctx, b, inZone);
+  if (pen < 0 || hitsAny(b, extra) || (strict && pen > 0.05)) return -1;
+  return pen + outside(ctx, b) * 0.5;
 }
 /** On the polygon's outline (within 1 mm): corners touching a zone edge still count as inside. */
 function onEdge(pt: Vec2, poly: Vec2[]): boolean {
@@ -787,7 +870,7 @@ function costOf(ctx: Ctx, rule: PlacementRule, b: Body, pose: Pose, target: Targ
     if (g < 4) cost += (4 - g) * 0.6;
   }
   // Zone kinds it belongs in.
-  const zs = zonesOf(ctx.p, centre);
+  const zs = zoneAt(ctx, centre);
   const zoneName = zs.primary?.name;
   // Zones that already hold its kind (machines join the machining zone, not any work zone).
   const home = ctx.roleZones.get(rule.role);
@@ -847,7 +930,7 @@ function costOf(ctx: Ctx, rule: PlacementRule, b: Body, pose: Pose, target: Targ
   // End of line: close to the last stations of the flows.
   if (rule.stage === 'end' && ctx.endIds.size) {
     let d = Infinity, label = '';
-    for (const o of ctx.obs) if (ctx.endIds.has(o.id)) { const g = boxGap(b.bb, o.bb); if (g < d) { d = g; label = o.label; } }
+    for (const o of ctx.ends) { const g = boxGap(b.bb, o.bb); if (g < d) { d = g; label = o.label; } }
     if (d !== Infinity) { cost += Math.min(d, 30) * 0.3; if (d < 4 && !why.some(w => w.includes(label))) why.push(`after ${label}`); }
   }
   return { cost, why };
@@ -876,43 +959,97 @@ function pseudoItem(a: Pick<AssetDef, 'id' | 'name' | 'size'>): Item {
 }
 const maxClearance = (a: Clearance, b: Clearance): Clearance => ({ front: Math.max(a.front, b.front), back: Math.max(a.back, b.back), left: Math.max(a.left, b.left), right: Math.max(a.right, b.right) });
 
+/** One placement request: the hall, the asset and every grid pose already probed, shared by every pass and fallback. */
+interface Run {
+  p: Project; ctx: Ctx; rule: PlacementRule; clearance: Clearance; size: Size3; shape: (pose: Pose) => Body;
+  opts: SpotOpts; target?: Target; inZone?: Region;
+  /** Zone the caller wanted the copies in or near; a result elsewhere says so. */
+  wanted?: string;
+  /** Said first in every reason when the request had to be relaxed. */
+  notes: string[];
+  step: number; rotations: number[]; gap: number; limit: number;
+  /** Probed grid poses: body, access overlap (-1 illegal) and cost once legal. */
+  memo: Map<string, { pose: Pose; b: Body; pen: number; cost?: number; why?: string[] }>;
+}
+
+function newRun(p: Project, asset: AssetArg, opts: SpotOpts, zone: string | undefined, base?: Run): Run | undefined {
+  const arg = resolveArg(p, asset);
+  const size = opts.size ?? arg.size;
+  const ctx = base?.ctx ?? ctxFor(p, new Set([...(opts.exclude ?? []), ...(arg.selfId ? [arg.selfId] : [])]));
+  if (ctx.W <= 0 || ctx.D <= 0) return undefined;
+  const inZone = zone ? zoneRegion(ctx, zone) : undefined;
+  if (zone && !inZone) return undefined;
+  const target = base ? base.target : findTarget(ctx, opts.near);
+  const wanted = base?.wanted ?? inZone?.name ?? (target ? target.zone?.name ?? zoneAt(ctx, { x: (target.bb.x0 + target.bb.x1) / 2, y: (target.bb.y0 + target.bb.y1) / 2 }).primary?.name : undefined);
+  return {
+    p, ctx, rule: arg.rule, clearance: arg.clearance, size, shape: base?.shape ?? shaper(size, arg.clearance), opts, target, inZone, wanted, notes: [],
+    step: opts.step ?? Math.max(0.25, Math.min(1, Math.sqrt(ctx.W * ctx.D) / 60)),
+    rotations: opts.rotation !== undefined ? [norm360(opts.rotation)] : [0, 90, 180, 270],
+    gap: opts.gap ?? 0, limit: Math.max(1, opts.limit ?? 3), memo: new Map(),
+  };
+}
+
+/** Other zones that suit the kind, nearest the one asked for first. */
+function otherZones(r: Run): Region[] {
+  const want = r.inZone!;
+  return r.ctx.zones
+    .filter(z => z !== want && z.kind && !OVERLAY.has(z.kind) && (z.kind === want.kind || r.rule.zones.includes(z.kind)))
+    .sort((a, b) => boxGap(a.bb, want.bb) - boxGap(b.bb, want.bb) || natural(a.name, b.name))
+    .slice(0, 4);
+}
+
 /**
  * Legal, ranked placements for `count` copies of an asset (catalogue id or name, AssetDef, or an existing item to move).
  * Every pose stays inside the hall, off walls, doors, corridors, keep-outs and other equipment, with its access zone clear
  * of corridors. Copies are laid in a row, grid, along a wall, or freely, following the kind's rules unless `pattern` says.
+ * A crowded hall relaxes the request step by step and says so in `why`: a wider search round the target, then other
+ * zones of the same kind, then fewer copies ("2 of 3 fit").
  */
 export function suggestSpots(p: Project, asset: AssetArg, count = 1, opts: SpotOpts = {}): Suggestion[] {
-  // Spots that keep every access zone clear first; in a crowded hall, accept shared access space.
+  const n = Math.max(1, Math.min(40, Math.floor(count)));
+  const base = newRun(p, asset, opts, opts.zone);
+  if (!base) return [];
+  const out = layout(base, n);
+  if (out.length) return out;
+  // The zone asked for is full: the nearest zone that suits the kind.
+  const alts: Run[] = [];
+  if (base.inZone) {
+    for (const z of otherZones(base)) {
+      const r = newRun(p, asset, opts, z.name, base)!;
+      r.notes.push(`no room in ${base.inZone.name}`);
+      alts.push(r);
+      const s = layout(r, n);
+      if (s.length) return s;
+    }
+  }
+  // Still no room for all of them: as many as fit, best first.
+  for (let k = n - 1; k >= 1; k--) {
+    for (const r of [base, ...alts]) {
+      const s = layout(r, k);
+      if (s.length) return s.map(x => ({ ...x, score: Math.max(1, Math.round(x.score * k / n)), why: `${k} of ${n} fit, ${x.why}` }));
+    }
+  }
+  return [];
+}
+
+/** Clear access first, then shared access space; the kind's own pattern before a free grouping. */
+function layout(r: Run, n: number): Suggestion[] {
   // Clear access first (a rack must not block a drill's operator), then the kind's own pattern before a free grouping.
   // A pattern the caller asked for wins over clear access: "a row of four" stays a row, sharing aisles if it must.
-  const asked = !!opts.pattern && opts.pattern !== 'auto';
+  const asked = !!r.opts.pattern && r.opts.pattern !== 'auto';
   const order = asked
     ? [[true, false], [false, false], [true, true], [false, true]] as const
     : [[true, false], [true, true], [false, false], [false, true]] as const;
   for (const [strict, fallback] of order) {
-    if (fallback && count <= 1) continue;
-    const out = spots(p, asset, count, opts, strict, fallback);
+    if (fallback && n <= 1) continue;
+    const out = spots(r, n, strict, fallback);
     if (out.length) return out;
   }
   return [];
 }
 
-function spots(p: Project, asset: AssetArg, count: number, opts: SpotOpts, strict: boolean, fallback: boolean): Suggestion[] {
-  const n = Math.max(1, Math.min(40, Math.floor(count)));
-  const arg = resolveArg(p, asset);
-  const size = opts.size ?? arg.size;
-  const { clearance, rule } = arg;
-  const exclude = new Set([...(opts.exclude ?? []), ...(arg.selfId ? [arg.selfId] : [])]);
-  const ctx = buildCtx(p, exclude);
-  ctx.strict = strict;
-  if (ctx.W <= 0 || ctx.D <= 0) return [];
-  const target = findTarget(ctx, opts.near);
-  const inZone = opts.zone ? zoneRegion(ctx, opts.zone) : undefined;
-  if (opts.zone && !inZone) return [];
-  const limit = Math.max(1, opts.limit ?? 3);
-  const step = opts.step ?? Math.max(0.25, Math.min(1, Math.sqrt(ctx.W * ctx.D) / 60));
-  const rotations = opts.rotation !== undefined ? [norm360(opts.rotation)] : [0, 90, 180, 270];
-  const gap = opts.gap ?? 0;
+function spots(r: Run, n: number, strict: boolean, fallback: boolean): Suggestion[] {
+  const { p, ctx, rule, size, clearance, target, inZone, opts, step, rotations, gap, limit, memo, shape } = r;
 
   let pattern: Exclude<Pattern, 'auto'> = opts.pattern && opts.pattern !== 'auto' ? opts.pattern : 'single';
   if (n > 1 && (!opts.pattern || opts.pattern === 'auto' || opts.pattern === 'single')) {
@@ -928,20 +1065,27 @@ function spots(p: Project, asset: AssetArg, count: number, opts: SpotOpts, stric
     return { x0: Math.max(0, src.x0), y0: Math.max(0, src.y0), x1: Math.min(ctx.W, src.x1), y1: Math.min(ctx.D, src.y1) };
   };
 
+  // Every grid pose in the box, legal under this pass, cheapest first. Probes are memoised for the whole request.
   const singles = (bx: Box, extra: Body[] = []): Scored[] => {
     const out: Scored[] = [];
     for (const rot of rotations) {
       const q = rot % 180 === 90;
       const hx = (q ? size.d : size.w) / 2, hy = (q ? size.w : size.d) / 2;
-      const x0 = Math.ceil((bx.x0 + hx) / step) * step, y0 = Math.ceil((bx.y0 + hy) / step) * step;
-      for (let x = x0; x <= bx.x1 - hx + 1e-9; x += step) {
-        for (let y = y0; y <= bx.y1 - hy + 1e-9; y += step) {
-          const pose = { x: +x.toFixed(3), y: +y.toFixed(3), rotation: rot };
-          const b = body(pose, size, clearance);
-          const pen = check(ctx, b, extra, inZone);
-          if (pen < 0) continue;
-          const c = costOf(ctx, rule, b, pose, target, pen);
-          out.push({ pose, b, cost: c.cost, why: c.why });
+      const i0 = Math.ceil((bx.x0 + hx) / step - 1e-9), j0 = Math.ceil((bx.y0 + hy) / step - 1e-9);
+      for (let i = i0; i * step <= bx.x1 - hx + 1e-9; i++) {
+        for (let j = j0; j * step <= bx.y1 - hy + 1e-9; j++) {
+          const key = `${rot}|${i}|${j}`;
+          let m = memo.get(key);
+          if (!m) {
+            const pose = { x: +(i * step).toFixed(3), y: +(j * step).toFixed(3), rotation: rot };
+            const b = shape(pose);
+            m = { pose, b, pen: probe(ctx, b, inZone) };
+            memo.set(key, m);
+          }
+          if (m.pen < 0 || (strict && m.pen > 0.05)) continue;
+          if (extra.length && hitsAny(m.b, extra)) continue;
+          if (m.cost === undefined) { const c = costOf(ctx, rule, m.b, m.pose, target, m.pen + outside(ctx, m.b) * 0.5); m.cost = c.cost; m.why = c.why; }
+          out.push({ pose: m.pose, b: m.b, cost: m.cost, why: m.why! });
         }
       }
     }
@@ -949,19 +1093,26 @@ function spots(p: Project, asset: AssetArg, count: number, opts: SpotOpts, stric
   };
 
   const results: Suggestion[] = [];
-  const diverse = (poses: Pose[]) => results.every(r => Math.hypot(r.poses[0].x - poses[0].x, r.poses[0].y - poses[0].y) >= 1.5 || r.poses[0].rotation !== poses[0].rotation && Math.hypot(r.poses[0].x - poses[0].x, r.poses[0].y - poses[0].y) >= 0.75);
+  let pad = 0, firstPad = 0;
+  const diverse = (poses: Pose[]) => results.every(x => Math.hypot(x.poses[0].x - poses[0].x, x.poses[0].y - poses[0].y) >= 1.5 || x.poses[0].rotation !== poses[0].rotation && Math.hypot(x.poses[0].x - poses[0].x, x.poses[0].y - poses[0].y) >= 0.75);
   const push = (poses: Pose[], cost: number, why: string[], pat: Exclude<Pattern, 'auto'>) => {
     if (results.length >= limit || !diverse(poses)) return;
-    const z = zonesOf(p, poses[0]).primary?.name;
-    const reasons = [...new Set(why.filter(Boolean))].slice(0, 4);
-    if (!reasons.length) reasons.push(z ? `free floor in ${z}` : 'free floor');
+    const z = zoneAt(ctx, poses[0]).primary?.name;
+    // What had to give comes first: the request as asked did not fit.
+    const relaxed = [...r.notes];
+    if (target && pad > firstPad) relaxed.push(`no room beside ${target.name}`);
+    if (r.wanted && z && z !== r.wanted && (relaxed.length || inZone)) relaxed.push(`nearest room in ${z}`);
+    const reasons = [...new Set([...relaxed, ...why.filter(Boolean).slice(0, 4)])];
+    if (reasons.length === relaxed.length) reasons.push(z ? `free floor in ${z}` : 'free floor');
     if (!strict) reasons.push('shares access space');
     results.push({ poses, pattern: pat, score: scoreOf(cost / poses.length), zone: z, why: reasons.join(', ') });
   };
 
   const searchAll = (fn: (bx: Box) => void) => {
     // Widen the search when the neighbourhood of the target is full.
-    for (const pad of target && !inZone ? [8, 20, Math.max(ctx.W, ctx.D)] : [0]) {
+    const pads = target && !inZone ? [8, 20, Math.max(ctx.W, ctx.D)] : [0];
+    firstPad = pads[0];
+    for (pad of pads) {
       fn(box(pad));
       if (results.length) return;
     }
@@ -980,8 +1131,8 @@ function spots(p: Project, asset: AssetArg, count: number, opts: SpotOpts, stric
     for (let k = 0; k < n; k++) {
       const off = (centred ? k - (n - 1) / 2 : k) * pitch;
       const pose = { x: +(anchor.x + (axis === 'x' ? off : 0)).toFixed(3), y: +(anchor.y + (axis === 'y' ? off : 0)).toFixed(3), rotation: anchor.rotation };
-      const b = body(pose, size, clearance);
-      const pen = check(ctx, b, bodies, inZone);
+      const b = shape(pose);
+      const pen = check(ctx, b, bodies, inZone, strict);
       if (pen < 0) return null;
       const c = costOf(ctx, rule, b, pose, target, pen);
       cost += c.cost;
@@ -998,8 +1149,8 @@ function spots(p: Project, asset: AssetArg, count: number, opts: SpotOpts, stric
       for (const a of anchors) {
         if (pattern === 'row') {
           for (const axis of ['x', 'y'] as const) for (const centred of [false, true]) {
-            const r = layLine(a.pose, axis, centred);
-            if (r) cands.push({ poses: r.poses, cost: r.cost, why: [...r.why, `row of ${n}`] });
+            const l = layLine(a.pose, axis, centred);
+            if (l) cands.push({ poses: l.poses, cost: l.cost, why: [...l.why, `row of ${n}`] });
           }
         } else {
           const cols = Math.ceil(Math.sqrt(n)), rowsN = Math.ceil(n / cols);
@@ -1009,8 +1160,8 @@ function spots(p: Project, asset: AssetArg, count: number, opts: SpotOpts, stric
           for (let k = 0; k < n && ok; k++) {
             const i = k % cols, j = Math.floor(k / cols);
             const pose = { x: +(a.pose.x + i * px).toFixed(3), y: +(a.pose.y + j * py).toFixed(3), rotation: a.pose.rotation };
-            const b = body(pose, size, clearance);
-            const pen = check(ctx, b, bodies, inZone);
+            const b = shape(pose);
+            const pen = check(ctx, b, bodies, inZone, strict);
             if (pen < 0) { ok = false; break; }
             cost += costOf(ctx, rule, b, pose, target, pen).cost;
             poses.push(pose); bodies.push(b);
@@ -1053,8 +1204,8 @@ function spots(p: Project, asset: AssetArg, count: number, opts: SpotOpts, stric
         const ext = size.w / 2; // local w runs along the wall whichever face it is
         for (let t = along[0] + ext; t <= along[1] - ext + 1e-9; t += step) {
           const anchor = f.axis === 'x' ? { x: +t.toFixed(3), y: +f.fixed.toFixed(3), rotation: f.rot } : { x: +f.fixed.toFixed(3), y: +t.toFixed(3), rotation: f.rot };
-          const r = layLine(anchor, f.axis, false);
-          if (r) cands.push({ poses: r.poses, cost: r.cost, why: [...r.why, n > 1 ? `${n} along wall` : 'back to wall'] });
+          const l = layLine(anchor, f.axis, false);
+          if (l) cands.push({ poses: l.poses, cost: l.cost, why: [...l.why, n > 1 ? `${n} along wall` : 'back to wall'] });
         }
       }
       cands.sort((x, y) => x.cost - y.cost);
@@ -1077,13 +1228,17 @@ function spots(p: Project, asset: AssetArg, count: number, opts: SpotOpts, stric
       // Each next copy close to the group: search a small box around it and pay for distance.
       const reach = Math.max(size.w, size.d) + 3;
       for (let k = 1; k < n; k++) {
-        const g = bodies.reduce((a, b) => ({ x0: Math.min(a.x0, b.bb.x0), y0: Math.min(a.y0, b.bb.y0), x1: Math.max(a.x1, b.bb.x1), y1: Math.max(a.y1, b.bb.y1) }), bodies[0].bb);
-        const next = singles({ x0: Math.max(0, g.x0 - reach), y0: Math.max(0, g.y0 - reach), x1: Math.min(ctx.W, g.x1 + reach), y1: Math.min(ctx.D, g.y1 + reach) }, bodies)
-          .map(s => ({ s, c: s.cost + Math.min(...bodies.map(b => boxGap(s.b.bb, b.bb))) * 2 }))
-          .filter(x => bodies.every(b => !polysOverlap(x.s.b.fp, b.cl) && !polysOverlap(x.s.b.cl, b.fp)))
-          .sort((a, c) => a.c - c.c)[0];
-        if (!next) break;
-        poses.push(next.s.pose); bodies.push(next.s.b); cost += next.c;
+        const g = bodies.reduce((a, b) => union(a, b.bb), bodies[0].bb);
+        let best: { s: Scored; c: number } | undefined;
+        for (const s of singles({ x0: Math.max(0, g.x0 - reach), y0: Math.max(0, g.y0 - reach), x1: Math.min(ctx.W, g.x1 + reach), y1: Math.min(ctx.D, g.y1 + reach) }, bodies)) {
+          if (best && s.cost >= best.c) break; // sorted by cost and the distance term only adds
+          const c = s.cost + Math.min(...bodies.map(b => boxGap(s.b.bb, b.bb))) * 2;
+          if (best && c >= best.c) continue;
+          if (bodies.some(b => polysOverlap(s.b.fp, b.cl) || polysOverlap(s.b.cl, b.fp))) continue;
+          best = { s, c };
+        }
+        if (!best) break;
+        poses.push(best.s.pose); bodies.push(best.s.b); cost += best.c;
       }
       if (poses.length === n) push(poses, cost, [...f.why, n > 1 ? `${n} grouped` : ''].filter(Boolean), 'free');
     }
@@ -1094,9 +1249,8 @@ function spots(p: Project, asset: AssetArg, count: number, opts: SpotOpts, stric
 /** Whether a pose is legal for an asset: inside the hall, off walls, doors, corridors and equipment. `strict` also keeps access zones clear. */
 export function isLegalSpot(p: Project, asset: AssetArg, pose: Pose, opts: Pick<SpotOpts, 'exclude' | 'size'> & { strict?: boolean } = {}): boolean {
   const arg = resolveArg(p, asset);
-  const ctx = buildCtx(p, new Set([...(opts.exclude ?? []), ...(arg.selfId ? [arg.selfId] : [])]));
-  ctx.strict = !!opts.strict;
-  return check(ctx, body(pose, opts.size ?? arg.size, arg.clearance), []) >= 0;
+  const ctx = ctxFor(p, new Set([...(opts.exclude ?? []), ...(arg.selfId ? [arg.selfId] : [])]));
+  return check(ctx, body(pose, opts.size ?? arg.size, arg.clearance), [], undefined, !!opts.strict) >= 0;
 }
 
 /** One line per role for the brain's system prompt: what it is for and where it goes. */

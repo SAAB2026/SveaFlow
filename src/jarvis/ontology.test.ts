@@ -9,6 +9,7 @@ import {
   ASSET_ROLE, CATEGORY_ROLE, DESCRIBE_BUDGET, ROLES, catalogueEntries, describe, findAsset, flowLinks, isLegalSpot, roleOf, roleOfAsset,
   rules, rulesDigest, suggestSpots, zonesOf,
 } from './ontology';
+import { benchSpots, summarise, type SpotTiming } from './ontology.bench';
 
 const P = sampleWorkshopProject();
 const item = (label: string) => P.items.find(i => i.label === label)!;
@@ -247,4 +248,19 @@ group('suggestSpots', () => {
     expect(performance.now() - t).toBeLessThan(4000);
     expect(s.length + s2.length).toBeGreaterThan(0);
   }, 30000);
+
+  it('answers within the time budget on every building of every preset', () => {
+    const run = benchSpots();
+    const sum = summarise(run);
+    const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
+    if (env.ONTOLOGY_TIMES) {
+      const row = (t: SpotTiming) => `  ${t.ms.toFixed(1).padStart(7)} ms  ${t.preset}/${t.building}/${t.call} (${t.poses} poses)`;
+      console.log(`suggestSpots: ${sum.n} calls, median ${sum.median.toFixed(1)} ms, p90 ${sum.p90.toFixed(1)} ms, worst ${sum.worst.ms.toFixed(1)} ms\n${sum.slowest.map(row).join('\n')}`);
+    }
+    // Generous bounds so a busy machine does not fail the suite; typical runs are far below them.
+    expect(sum.median).toBeLessThan(60);
+    expect(sum.worst.ms).toBeLessThan(900);
+    // Every call finds somewhere, if only for fewer copies.
+    for (const t of run) expect(t.poses, `${t.preset}/${t.building}/${t.call}`).toBeGreaterThan(0);
+  }, 60000);
 });
