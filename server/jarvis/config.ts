@@ -4,6 +4,28 @@
 export type Env = Record<string, string | undefined>;
 
 export const CLAUDE_MODEL = 'claude-opus-5-5';
+
+/**
+ * Per-request model choice. Measured on the pilot's own tools and state (first event / total, median):
+ * Opus 5.5 fast at low effort 1.4 s / 1.5 s, Sonnet 5.5 1.4 s / 1.9 s, Haiku 5.5 1.6 s / 2.1 s, with Opus the
+ * only one that kept replies terse and tool use exact. On planning and analysis prompts medium effort was no
+ * better (twice it pointed instead of answering) and slower at p90 (4.2 s against 2.7 s), so both tiers run
+ * Opus fast at low effort; the deep tier gets room for long multi-tool plans.
+ */
+export type Tier = 'quick' | 'deep';
+export const TIERS: Record<Tier, { model: string; effort: 'low' | 'medium' | 'high'; maxTokens: number }> = {
+  quick: { model: CLAUDE_MODEL, effort: 'low', maxTokens: 1500 },
+  deep: { model: CLAUDE_MODEL, effort: 'low', maxTokens: 4000 },
+};
+
+const DEEP = /\b(lay ?out|design|plan (a|the|an|my|out)|set up (a|an|the)|build (a|an|the) (full|whole|complete|new)|full|whole|complete|entire|from scratch|re-?arrange|re-?organi[sz]e|re-?design|optimi[sz]e|improve|better|best|recommend|suggest|advice|analy[sz]e|compare|explain|why|what should|how (can|could|should|do) (i|we)|what if|trade-?off)\b/i;
+
+/** Quick for commands and edits; deep for open-ended planning or analysis. */
+export function pickTier(text: string): Tier {
+  const t = text.trim();
+  if (DEEP.test(t)) return 'deep';
+  return t.split(/\s+/).length > 22 ? 'deep' : 'quick';
+}
 /** ElevenLabs premade voice "Daniel" (steady British male, suits radio-style replies). */
 export const DEFAULT_VOICE_ID = 'onwK4e9ZLuTAKqWW03F9';
 export const TTS_MODEL = 'eleven_flash_v2_5';

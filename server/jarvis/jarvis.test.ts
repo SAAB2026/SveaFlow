@@ -2,11 +2,12 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fallbacksEnabled, resetFallbacks } from './claude.js';
-import type { Env } from './config.js';
+import { pickTier, type Env } from './config.js';
 import { Guards } from './guards.js';
 import { createJarvis, type JarvisOptions } from './handlers.js';
 import { clientInfo, sendWebResponse, toWebRequest } from './node.js';
 import { SentenceSplitter, checkToolInput } from './text.js';
+import { JARVIS_TOOLS } from '../../src/jarvis/tools.js';
 
 // ---- helpers ----
 
@@ -107,6 +108,18 @@ describe('SentenceSplitter', () => {
   });
 });
 
+describe('tool schemas', () => {
+  it('keep strict tools within the API limit of 24 optional parameters', () => {
+    const optional = (schema: Record<string, unknown>): number => {
+      const props = (schema.properties ?? {}) as Record<string, Record<string, unknown>>;
+      const req = new Set((schema.required ?? []) as string[]);
+      return Object.entries(props).reduce((n, [k, v]) => n + (req.has(k) ? 0 : 1) + (v.type === 'object' ? optional(v) : 0), 0);
+    };
+    const total = JARVIS_TOOLS.filter(t => t.strict !== false).reduce((n, t) => n + optional(t.input_schema), 0);
+    expect(total).toBeLessThanOrEqual(24);
+  });
+});
+
 describe('checkToolInput', () => {
   it('accepts valid input and drops null optionals', () => {
     expect(checkToolInput('move', { target: 'M4', dx: -2, dy: null, why: 'Clear corridor' })).toEqual({ target: 'M4', dx: -2, why: 'Clear corridor' });
@@ -169,16 +182,17 @@ describe('POST /api/jarvis/brain', () => {
     const req = calls[0];
     expect(req.url).toContain('/v1/messages');
     expect(req.body).toMatchObject({
-      model: 'claude-opus-5-5', max_tokens: 1024, speed: 'fast', output_config: { effort: 'low' }, tool_choice: { type: 'auto' }, stream: true, fallbacks: 'default',
+      model: 'claude-opus-5-5', max_tokens: 1500, speed: 'fast', output_config: { effort: 'low' }, tool_choice: { type: 'auto' }, stream: true, fallbacks: 'default',
     });
     expect(req.body?.thinking).toBeUndefined();
     const system = req.body?.system as { text: string; cache_control: unknown }[];
     expect(system[0].cache_control).toEqual({ type: 'ephemeral' });
     const tools = req.body?.tools as { name: string; strict: boolean; eager_input_streaming: boolean }[];
-    expect(tools.map(t => t.name)).toEqual(['command', 'place', 'move', 'remove', 'focus']);
-    expect(tools.every(t => t.strict && t.eager_input_streaming)).toBe(true);
-    const messages = req.body?.messages as { role: string; content: string }[];
-    expect(messages.at(-1)).toEqual({ role: 'user', content: 'State summary:\nBuildings: Paint shop.\n\nRequest: go to site' });
+    expect(tools.map(t => t.name)).toEqual(['place', 'move', 'edit', 'remove', 'clear', 'undo', 'app', 'zone', 'hall', 'flow', 'note', 'focus', 'command']);
+    expect(tools.every(t => t.eager_input_streaming)).toBe(true);
+    expect(tools.filter(t => !t.strict).map(t => t.name)).toEqual(['zone', 'hall', 'flow']);
+    const messages = req.body?.messages as { role: string; content: unknown }[];
+    expect(messages.at(-1)).toEqual({ role: 'user', content: [{ type: 'text', text: 'State summary:\nBuildings: Paint shop.\n\nRequest: go to site' }] });
     expect(new Headers(req.init.headers).get('anthropic-beta')).toContain('server-side-fallback-2026-07-01');
   });
 
@@ -223,7 +237,25 @@ describe('POST /api/jarvis/brain', () => {
     const neb = calls.find(c => c.url.includes('nebius'))!;
     expect(neb.url).toBe('https://api.tokenfactory.nebius.com/v1/chat/completions');
     expect(new Headers(neb.init.headers).get('authorization')).toBe('Bearer test-nebius');
-    expect((neb.body?.tools as unknown[] | undefined)?.length).toBe(5);
+    expect((neb.body?.tools as unknown[] | undefined)?.length).toBe(13);
+  });
+
+  it('sends the session context first as its own cached block, and picks the deep tier for planning', async () => {
+    const { jarvis, calls, logs } = setup(KEYS, { claude: goodTurn });
+    await events(await jarvis.handle(post('brain', { text: 'lay out a full composite line in this hall', state: 'S', context: 'Catalogue: Workbench 2.4x0.9.' }), LOCAL));
+    const body = calls[0].body!;
+    expect(body).toMatchObject({ model: 'claude-opus-5-5', speed: 'fast', output_config: { effort: 'low' }, max_tokens: 4000 });
+    const content = (body.messages as { content: { text: string; cache_control?: unknown }[] }[])[0].content;
+    expect(content[0]).toEqual({ type: 'text', text: 'Catalogue: Workbench 2.4x0.9.', cache_control: { type: 'ephemeral' } });
+    expect(content[1].text).toBe('State summary:\nS\n\nRequest: lay out a full composite line in this hall');
+    expect(logs.some(l => l.includes('tier=deep'))).toBe(true);
+  });
+
+  it('keeps commands on the quick tier', () => {
+    expect(pickTier('place four workbenches along the north wall')).toBe('quick');
+    expect(pickTier('make it night and show the traffic')).toBe('quick');
+    expect(pickTier('why is M8 tight')).toBe('deep');
+    expect(pickTier('what should I improve first')).toBe('deep');
   });
 
   it('moves to Nebius when Claude has not started within the first-token window', async () => {

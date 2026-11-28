@@ -1,6 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { streamClaude, type Meter } from './claude.js';
-import type { JarvisConfig } from './config.js';
+import { pickTier, TIERS, type JarvisConfig } from './config.js';
 import type { Guards } from './guards.js';
 import { linkSignals, type Emit } from './http.js';
 import { runNebius } from './nebius.js';
@@ -31,7 +31,7 @@ const statusOf = (err: unknown) =>
   err instanceof Anthropic.APIError ? String(err.status ?? 'network') : (err as { status?: number })?.status ?? (err as Error)?.name ?? 'error';
 
 /** One spoken request: Claude first, Nebius when Claude is missing, fails, or is slow to start. */
-export async function runBrain(text: string, state: string, emit: Emit, signal: AbortSignal, deps: BrainDeps): Promise<void> {
+export async function runBrain(text: string, state: string, emit: Emit, signal: AbortSignal, deps: BrainDeps, context = ''): Promise<void> {
   const { cfg, guards, log, now } = deps;
   const t0 = now();
   let emitted = 0;
@@ -41,6 +41,7 @@ export async function runBrain(text: string, state: string, emit: Emit, signal: 
   };
   const firstTokenMs = deps.firstTokenMs ?? FIRST_TOKEN_MS;
   const userContent = `State summary:\n${state.trim() || '(none)'}\n\nRequest: ${text}`;
+  const tier = pickTier(text);
   const tryClaude = !!cfg.anthropicKey && (deps.health.claudeDownUntil <= now() || !cfg.nebiusKey);
 
   if (tryClaude && cfg.anthropicKey) {
@@ -61,6 +62,8 @@ export async function runBrain(text: string, state: string, emit: Emit, signal: 
         apiKey: cfg.anthropicKey,
         fetch: deps.fetch,
         userContent,
+        context,
+        tier,
         emit: out,
         signal: ctl.signal,
         meter,
@@ -78,7 +81,7 @@ export async function runBrain(text: string, state: string, emit: Emit, signal: 
           return;
         }
       } else {
-        log(`brain claude ok first=${firstAt - t0}ms total=${now() - t0}ms stop=${r.stopReason}`);
+        log(`brain claude ok tier=${tier} effort=${TIERS[tier].effort} first=${firstAt - t0}ms total=${now() - t0}ms stop=${r.stopReason}`);
         out({ type: 'done', ms: now() - t0, model: r.model, costUsd: round(meter.usd) });
         return;
       }
@@ -109,7 +112,9 @@ export async function runBrain(text: string, state: string, emit: Emit, signal: 
       base: cfg.nebiusBase,
       model: cfg.nebiusModel,
       fetch: deps.fetch,
-      userContent,
+      userContent: context ? `${context}
+
+${userContent}` : userContent,
       emit: out,
       signal,
       meter,

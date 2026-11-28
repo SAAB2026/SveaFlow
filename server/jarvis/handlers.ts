@@ -37,6 +37,7 @@ export interface Jarvis {
 const MAX_BODY = 64_000;
 const MAX_TEXT = 500;
 const MAX_STATE = 12_000;
+const MAX_CONTEXT = 12_000;
 
 export function createJarvis(opts: JarvisOptions): Jarvis {
   const now = opts.now ?? Date.now;
@@ -76,9 +77,10 @@ export function createJarvis(opts: JarvisOptions): Jarvis {
           const text = typeof body.text === 'string' ? body.text.trim().slice(0, MAX_TEXT) : '';
           if (!text) return json(400, { error: 'Missing text.' });
           const state = typeof body.state === 'string' ? body.state.slice(0, MAX_STATE) : '';
+          const context = typeof body.context === 'string' ? body.context.slice(0, MAX_CONTEXT) : '';
           if (!guards.underSpendCap(cfg.dailyCapUsd)) return json(429, { error: 'Daily budget reached.' });
           if (!guards.take('brain', ip)) return json(429, { error: 'Too many requests.' });
-          return sse((emit, signal) => runBrain(text, state, emit, signal, { cfg, guards, fetch: opts.fetch, now, log, health, firstTokenMs: opts.firstTokenMs }));
+          return sse((emit, signal) => runBrain(text, state, emit, signal, { cfg, guards, fetch: opts.fetch, now, log, health, firstTokenMs: opts.firstTokenMs }, context));
         }
         case 'tts': {
           if (req.method !== 'POST') return json(405, { error: 'Method not allowed.' });

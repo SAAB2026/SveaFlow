@@ -1,6 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { JARVIS_SYSTEM, JARVIS_TOOLS } from '../../src/jarvis/tools.js';
-import { CLAUDE_MODEL } from './config.js';
+import { CLAUDE_MODEL, TIERS, type Tier } from './config.js';
 import type { Emit } from './http.js';
 import { SentenceSplitter, checkToolInput } from './text.js';
 
@@ -10,6 +10,10 @@ export interface ClaudeRun {
   apiKey: string;
   fetch?: typeof fetch;
   userContent: string;
+  /** Stable per-session text (catalogue, placement rules): sent first and cached. */
+  context?: string;
+  /** Model, effort and room for this request; quick unless set. */
+  tier?: Tier;
   emit: Emit;
   signal: AbortSignal;
   /** Called once, when the model starts its first content block. */
@@ -34,7 +38,7 @@ const TOOLS = JARVIS_TOOLS.map(t => ({
   name: t.name,
   description: t.description,
   input_schema: t.input_schema as Anthropic.Tool.InputSchema,
-  strict: true,
+  strict: t.strict !== false,
   eager_input_streaming: true,
 }));
 
@@ -51,16 +55,20 @@ function clientFor(apiKey: string, f?: typeof fetch): Anthropic {
   return c;
 }
 
-function request(userContent: string, speed: Speed) {
+function request(run: Pick<ClaudeRun, 'userContent' | 'context' | 'tier'>, speed: Speed) {
+  const tier = TIERS[run.tier ?? 'quick'];
+  const content: Anthropic.TextBlockParam[] = [];
+  if (run.context?.trim()) content.push({ type: 'text', text: run.context.trim(), cache_control: { type: 'ephemeral' } });
+  content.push({ type: 'text', text: run.userContent });
   return {
-    model: CLAUDE_MODEL,
-    max_tokens: 1024,
+    model: tier.model,
+    max_tokens: tier.maxTokens,
     speed,
-    output_config: { effort: 'low' as const },
+    output_config: { effort: tier.effort },
     system: [{ type: 'text' as const, text: JARVIS_SYSTEM, cache_control: { type: 'ephemeral' as const } }],
     tools: TOOLS,
     tool_choice: { type: 'auto' as const },
-    messages: [{ role: 'user' as const, content: userContent }],
+    messages: [{ role: 'user' as const, content }],
   };
 }
 
@@ -79,7 +87,7 @@ export async function streamClaude(run: ClaudeRun): Promise<ClaudeResult> {
   let speed: Speed = 'fast';
   for (let attempt = 0; attempt < 3; attempt++) {
     const withFallbacks = fallbacksOn;
-    const params = request(run.userContent, speed);
+    const params = request(run, speed);
     const events: AsyncIterable<StreamEvent> = withFallbacks
       ? client.beta.messages.stream({ ...params, betas: [FALLBACK_BETA], fallbacks: 'default' }, { signal: run.signal })
       : client.messages.stream(params, { signal: run.signal });
@@ -88,7 +96,7 @@ export async function streamClaude(run: ClaudeRun): Promise<ClaudeResult> {
       return await consume(events, run, speed, progress);
     } catch (err) {
       if (progress.started || run.signal.aborted) throw err;
-      if (withFallbacks && err instanceof Anthropic.BadRequestError) {
+      if (withFallbacks && err instanceof Anthropic.BadRequestError && /fallback/i.test(err.message)) {
         fallbacksOn = false;
         run.log('claude fallbacks rejected (400), continuing without');
         continue;

@@ -30,6 +30,7 @@ type Schema = Record<string, unknown>;
 
 /** Checks a value against the small JSON Schema subset the tool definitions use. */
 export function matchesSchema(schema: Schema, value: unknown): boolean {
+  if (Array.isArray(schema.enum) && !schema.enum.includes(value)) return false;
   switch (schema.type) {
     case 'object': {
       if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
