@@ -4,7 +4,8 @@ import { rect, footprint } from '../../core/geometry';
 import { resolvedBuildings } from '../../core/site';
 import { useJarvis, type PilotGesture, type PlanPoint } from '../contract';
 import type { AppCommand } from '../../ai/commands';
-import type { Intent } from '../../ai/parse';
+import { knownAssets, type Intent } from '../../ai/parse';
+import { arrangeItems, type Anchor, type Arrange, type Side } from './arrange';
 import { propose, type PlanProposal, type PlanResult } from '../../ai/planner';
 import { runAppCommand } from '../../ai/runCommand';
 import { useEnvStore } from '../../env/envStore';
@@ -77,7 +78,7 @@ function appLine(cmd: AppCommand, chip: string, fail?: boolean): string {
     case 'sim':
       if (cmd.run === 'stop') return 'Day stopped.';
       return cmd.demand && cmd.demand > 1 ? `Day running, ${cmd.demand === 3 ? 'triple' : 'double'} demand.` : cmd.extraShift ? 'Day running, two shifts.' : 'Day running.';
-    case 'env': return cmd.overlay === null ? 'Overlay off.' : words(chip.replace(/·/g, ','), 5);
+    case 'env': return cmd.overlay === null ? 'Overlay off.' : words(chip.replace(/\s*·\s*/g, ', '), 6);
     case 'presets': return cmd.id ? 'Preset loaded.' : 'Presets.';
     case 'flows': return cmd.on ? 'Flows on.' : 'Flows off.';
     case 'route': return 'New route.';
@@ -366,24 +367,63 @@ const COUNT_WORD = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', '
 const plural = (s: string) => (/(s|x|z|ch|sh)$/i.test(s) ? `${s}es` : `${s}s`);
 const lowerFirst = (s: string) => (/^[A-Z]{2}/.test(s) ? s : s.charAt(0).toLowerCase() + s.slice(1));
 
-/** "Two workbenches near storage": place the item n times, each planned against the layout the last one left. */
-export async function runPlaceMany(intent: Extract<Intent, { kind: 'place' }>, n: number, point?: PlanPoint): Promise<Outcome> {
-  let done = 0;
-  let last: Outcome | null = null;
-  for (let k = 0; k < n; k++) {
-    last = await runLayout(intent, point);
-    if (!last.ok) break;
-    done++;
+/** Place a set of new items as one undo step, the pilot's hand dropping each in turn. */
+export async function dropItems(items: Item[], label: string): Promise<void> {
+  const per = Math.max(30, Math.min(110, 700 / items.length));
+  try {
+    for (let k = 0; k < items.length; k++) {
+      jarvis().set({ gesture: 'place', target: { ...items[k].position } });
+      await wait(k === 0 ? LEAD_MS : per);
+      useStore.getState().preview({ t: 'addItems', items: [items[k]] });
+    }
+  } finally {
+    // One history entry from the state before the first item.
+    const s = useStore.getState();
+    const missing = items.filter(i => !s.project.items.some(x => x.id === i.id));
+    const ops: Op[] = missing.length ? [{ t: 'addItems', items: missing }] : [];
+    if (s.gestureBase || ops.length) s.apply(ops, label);
   }
-  if (done === n) return { ok: true, line: `${COUNT_WORD[n] ?? n} ${plural(lowerFirst(shortAsset(intent.assetName)))} placed.` };
-  if (!done || !last) return last ?? settle({ ok: false, line: 'No room there.' });
-  return settle({ ok: false, line: `${done} of ${n} placed.`, detail: last.detail ?? 'No room for the rest.' });
+  useStore.getState().select(items.map(i => i.id));
+  const last = items[items.length - 1];
+  remember({ kind: 'item', id: last.id, label: tagOf(last), at: { ...last.position } });
+}
+
+/** "Four workbenches along the north wall": lay out n copies, apply them as one step. */
+export async function runPlaceMany(intent: Extract<Intent, { kind: 'place' }>, n: number, point?: PlanPoint, arrange?: Arrange, side?: Side): Promise<Outcome> {
+  const p = useStore.getState().project;
+  const asset = knownAssets(p).find(a => a.id === intent.assetId);
+  if (!asset) return settle({ ok: false, line: 'Not in the catalogue.' });
+  const t = intent.target;
+  const item = t?.kind === 'item' ? p.items.find(i => i.id === t.id) : undefined;
+  const zone = t?.kind === 'zone' ? p.zones.find(z => z.id === t.id) : undefined;
+  const anchor: Anchor | undefined = item ? { kind: 'item', item } : zone ? { kind: 'zone', zone } : point ? { kind: 'point', at: point } : undefined;
+  const res = arrangeItems(p, { asset, count: n, arrange, anchor, side, within: !!intent.within });
+  if (!res.items.length) return settle({ ok: false, line: 'No room there.', detail: res.short });
+  const name = lowerFirst(shortAsset(intent.assetName));
+  const k = res.items.length;
+  await dropItems(res.items, `Pilot: place ${k > 1 ? `${k} ${plural(name)}` : name}`);
+  jarvis().set({ gesture: 'nod' });
+  if (k < n) return { ok: true, line: `${k} of ${n} fit. Placed.`, detail: res.short };
+  return { ok: true, line: k === 1 ? `${shortAsset(intent.assetName)} placed.` : `${COUNT_WORD[k] ?? k} ${plural(name)} placed.` };
+}
+
+/** "Undo the last three": step back (or forward) through history. */
+export function runHistory(steps: number, redo: boolean): Outcome {
+  const st = useStore.getState();
+  const have = redo ? st.future.length : st.past.length;
+  if (!have) return settle({ ok: false, line: redo ? 'Nothing to redo.' : 'Nothing to undo.' });
+  const n = Math.min(steps, have);
+  for (let k = 0; k < n; k++) (redo ? useStore.getState().redo : useStore.getState().undo)();
+  const word = (COUNT_WORD[n] ?? String(n)).toLowerCase();
+  return settle({ ok: true, line: n === 1 ? (redo ? 'Redone.' : 'Undone.') : `${redo ? 'Redid' : 'Undid'} ${word} changes.` });
 }
 
 export async function runAct(a: Act): Promise<Outcome> {
   switch (a.kind) {
     case 'app': return runApp(a.cmd);
-    case 'layout': return a.count && a.count > 1 && a.intent.kind === 'place' ? runPlaceMany(a.intent, a.count, a.point) : runLayout(a.intent, a.point);
+    // Every placement, one or many, goes through the arranger: ontology spots, checked and scored.
+    case 'layout': return a.intent.kind === 'place' ? runPlaceMany(a.intent, a.count ?? 1, a.point, a.arrange, a.side) : runLayout(a.intent, a.point);
+    case 'history': return runHistory(a.steps, a.redo);
     case 'nudge': return runNudge(a.itemId, a.dx, a.dy);
     case 'ask': return answer(a.topic, a.itemId);
   }

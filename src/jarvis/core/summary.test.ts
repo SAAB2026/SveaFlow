@@ -3,7 +3,7 @@ import type { Item, Project, Zone } from '../../core/types';
 import { rect } from '../../core/geometry';
 import { sampleWorkshopProject } from '../../data/sampleWorkshop';
 import type { Weather } from '../../env/weather';
-import { buildSummary, MAX } from './summary';
+import { buildContext, buildSummary, MAX } from './summary';
 import { confirmTools } from './confirm';
 
 const P = sampleWorkshopProject();
@@ -36,15 +36,16 @@ function shuffled<T>(xs: T[], seed: number): T[] {
 }
 
 describe('layout summary', () => {
-  it('covers view, building, hall, selection, score, bottleneck, items, zones and flows', () => {
+  it('covers view, building, hall, selection, score, bottleneck, items with roles, zones and flows', () => {
     const s = buildSummary(P, { ...base, weather });
-    expect(s).toMatch(/^View plan\. Building Mechanical workshop\. Hall 22x13x6 m\./);
+    expect(s).toMatch(/^View plan\. Open building Mechanical workshop\./);
+    expect(s).toContain('Hall 22x13x6 m');
     expect(s).toContain('Selected: A2.');
     expect(s).toMatch(/Score \d+\/100\./);
     expect(s).toMatch(/Bottleneck M1 \d+%/);
-    expect(s).toContain('M4 Band saw|machine|8.2,3.1|Ready');
-    expect(s).toMatch(/H1 Storage rack\|storage\|20\.3,1\|(Ready|Tight|Blocked)/);
-    expect(s).toContain('Main corridor (corridor, min 1.9 m)');
+    expect(s).toMatch(/M4 Band saw\|machine\/machining\|8\.2,3\.1/);
+    expect(s).toMatch(/H1 Storage rack\|storage\|20\.3,1\|.*tight\(access\)/);
+    expect(s).toContain('[Main corridor] corridor');
     expect(s).toContain('Machined bracket 8/day P1>M4>M1>M3>M11>A5>P2');
     expect(s).toMatch(/Outdoor Tight \(Strong gusts/);
     expect(s).toContain('blocked from 11:00');
@@ -54,17 +55,12 @@ describe('layout summary', () => {
     expect(buildSummary(P, base).length).toBeLessThanOrEqual(MAX);
     const big = buildSummary(bigProject(), { ...base, weather, sim: { on: true, playing: true, demand: 3, extraShift: true, minute: 600, done: 12, blocked: 1 } });
     expect(big.length).toBeLessThanOrEqual(MAX);
-    expect(big).toMatch(/\+\d+ more/);
     expect(big).toContain('Sim playing, 3x demand, two shifts, clock 10:00');
   });
 
-  it('counts items by kind when the item list has to be cut', () => {
-    const big = buildSummary(bigProject(), base);
-    expect(big).toMatch(/\+\d+ more/);
-    expect(big).toContain('Counts: Long equipment name number 300 B0-B299');
-    expect(big.length).toBeLessThanOrEqual(MAX);
-    const small = { ...P, items: P.items.slice(0, 5) };
-    expect(buildSummary(small, base)).not.toContain('Counts:');
+  it('carries the last turns so follow-ups make sense', () => {
+    const s = buildSummary(P, { ...base, recent: ['"four benches on the north wall" -> Four workbenches placed. A7-A10'] });
+    expect(s).toContain('Recent: "four benches on the north wall" -> Four workbenches placed. A7-A10');
   });
 
   it('is deterministic and independent of the order things were added', () => {
@@ -76,17 +72,19 @@ describe('layout summary', () => {
     }
   });
 
-  it('lists items in natural tag order', () => {
-    const s = buildSummary(P, base);
-    expect(s.indexOf('\nM2 ')).toBeLessThan(s.indexOf('\nM10 '));
-    expect(s.indexOf('\nA1 ')).toBeLessThan(s.indexOf('\nA2 '));
-  });
-
   it('notes the lens and the site buildings when relevant', () => {
     const s = buildSummary(P, { view: 'site', lens: 'flow', selection: ['b:b_workshop'] });
     expect(s).toMatch(/^View site, lens flow\./);
-    expect(s).toContain('Buildings: Mechanical workshop (workshop)');
+    expect(s).toContain('Mechanical workshop (open)|workshop');
     expect(s).toContain('Selected: Mechanical workshop.');
+  });
+
+  it('context lists the catalogue with sizes and where each kind belongs', () => {
+    const c = buildContext(P);
+    expect(c).toMatch(/Catalogue \(name WxD m\): .*Workbench 2\.4x0\.9/);
+    expect(c).toContain('CNC mill 2.6x1.8');
+    expect(c).toMatch(/Where things belong, by role:\n/);
+    expect(buildContext(P)).toBe(c);
   });
 });
 

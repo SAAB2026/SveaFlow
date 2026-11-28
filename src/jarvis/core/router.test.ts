@@ -78,7 +78,7 @@ describe('router', () => {
     handle('make space for a bench by the saw and show me the traffic afterwards', true);
     await until(() => J().phase === 'idle' && J().route === 'brain');
     const body = JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
-    expect(body.state).toContain('Items (37)');
+    expect(body.state).toContain('M4 Band saw');
     expect(useStore.getState().pastLabels.at(-1)).toBe('Pilot: place workbench');
     expect(useLens.getState().lens).toBe('flow');
     expect(J().steps.map(s => [s.text, s.status])).toEqual([['Free space near M4', 'done'], ['Bench by the saw', 'done'], ['Check flow', 'done']]);
@@ -172,16 +172,70 @@ describe('router', () => {
 
   it('brain: removals are capped per request', async () => {
     useJarvis.setState({ smart: true });
-    const tags = ['M1', 'M2', 'M3', 'M4', 'A1'];
+    const tags = ['M1', 'M2', 'M3', 'M4', 'M5', 'M6', 'M7', 'A1', 'A2', 'A3'];
     vi.stubGlobal('fetch', vi.fn(async () => sseResponse([
-      ...tags.map((t, k) => ({ type: 'tool' as const, id: `r${k}`, name: 'remove', input: { target: t, why: 'Remove' } })),
+      { type: 'tool', id: 'r1', name: 'remove', input: { targets: tags.slice(0, 6), why: 'Remove' } },
+      { type: 'tool', id: 'r2', name: 'remove', input: { targets: tags.slice(6), why: 'Remove' } },
       { type: 'done', ms: 400, model: 'test' },
     ])));
     const before = useStore.getState().project.items.length;
     handle('get rid of the old machines', true);
     await until(() => J().phase === 'idle' && J().route === 'brain');
-    expect(useStore.getState().project.items.length).toBe(before - 3);
+    expect(useStore.getState().project.items.length).toBe(before - 6);
     expect(spoken).toEqual(['Name each item to remove.']);
+  });
+
+  it('brain: "clear the hall" empties it in one step that one undo restores', async () => {
+    useJarvis.setState({ smart: true });
+    vi.stubGlobal('fetch', vi.fn(async () => sseResponse([
+      { type: 'tool', id: 'c1', name: 'clear', input: { why: 'Empty the hall' } },
+      { type: 'done', ms: 400, model: 'test' },
+    ])));
+    const before = useStore.getState().project.items;
+    handle('clear the hall', true);
+    await until(() => J().phase === 'idle' && J().route === 'brain');
+    expect(useStore.getState().project.items.filter(i => !i.locked)).toHaveLength(0);
+    useStore.getState().undo();
+    expect(useStore.getState().project.items).toEqual(before);
+  });
+
+  it('brain: clear without an explicit request does nothing', async () => {
+    useJarvis.setState({ smart: true });
+    vi.stubGlobal('fetch', vi.fn(async () => sseResponse([
+      { type: 'tool', id: 'c1', name: 'clear', input: { why: 'Empty the hall' } },
+      { type: 'done', ms: 400, model: 'test' },
+    ])));
+    const before = useStore.getState().project.items.length;
+    handle('make some room', true);
+    await until(() => J().phase === 'idle' && J().route === 'brain');
+    expect(useStore.getState().project.items.length).toBe(before);
+  });
+
+  it('brain: four benches in one place call land as one undo step, with several tools folded together', async () => {
+    useJarvis.setState({ smart: true });
+    vi.stubGlobal('fetch', vi.fn(async () => sseResponse([
+      { type: 'tool', id: 'p1', name: 'place', input: { asset: 'Workbench', count: 4, arrange: 'wall', side: 'north', why: 'Benches on north wall' } },
+      { type: 'tool', id: 'm1', name: 'edit', input: { action: 'rotate', targets: ['M4'], angle: 90, why: 'Turn the saw' } },
+      { type: 'done', ms: 400, model: 'test' },
+    ])));
+    const st = useStore.getState();
+    const before = st.project.items.length, past = st.past.length;
+    handle('four workbenches along the north wall and turn M4', true);
+    await until(() => J().phase === 'idle' && J().route === 'brain', 15000);
+    expect(useStore.getState().project.items.length).toBe(before + 4);
+    expect(useStore.getState().past.length).toBe(past + 1);
+    useStore.getState().undo();
+    expect(useStore.getState().project.items.length).toBe(before);
+  }, 20000);
+
+  it('reflex: "undo the last 3" steps back three changes', async () => {
+    const st = useStore.getState();
+    for (const deg of [10, 20, 30]) st.apply({ t: 'updateItems', patches: [{ id: st.project.items[0].id, patch: { rotation: deg } }] }, `Turn ${deg}`);
+    const past = useStore.getState().past.length;
+    handle('undo the last 3', true);
+    await until(() => J().phase === 'idle' && J().route === 'reflex');
+    expect(useStore.getState().past.length).toBe(past - 3);
+    expect(spoken.at(-1)).toBe('Undid three changes.');
   });
 
   it('interim: runs stable navigation early and does not repeat it on the final', async () => {

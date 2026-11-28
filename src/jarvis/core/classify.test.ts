@@ -305,7 +305,9 @@ describe('spoken requests as recognisers write them', () => {
   });
 
   it('carries a count on placements the parser reads as one', () => {
-    expect(classify('place two workbenches near M4', P, ctx).route).toBe('brain');
+    expect(classify('place two workbenches near M4', P, ctx)).toMatchObject({ route: 'reflex', acts: [{ kind: 'layout', count: 2 }] });
+    expect(classify('place four workbenches along the north wall', P, ctx)).toMatchObject({ route: 'reflex', acts: [{ kind: 'layout', count: 4, arrange: 'wall', side: 'north' }] });
+    expect(classify('add two tool trolleys and paint them red', P, ctx).route).toBe('brain');
     expect(one('fit two workbenches near storage without reducing the corridor', { ...ctx, smart: false })?.[0]).toMatchObject({ kind: 'layout', count: 2, intent: { kind: 'place', assetId: 'bench' } });
     expect(one('place a workbench near M4', { ...ctx, smart: false })?.[0]).not.toHaveProperty('count');
   });

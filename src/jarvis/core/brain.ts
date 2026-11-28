@@ -12,11 +12,12 @@ function unlockKey(): string | undefined {
   try { return localStorage.getItem(JARVIS_UNLOCK_KEY) || undefined; } catch { return undefined; }
 }
 
-export async function streamBrain(text: string, state: string, onEvent: (e: BrainEvent) => void, signal?: AbortSignal): Promise<void> {
+/** `context` is the stable per-session reference (catalogue, placement rules); the server caches it. */
+export async function streamBrain(text: string, state: string, onEvent: (e: BrainEvent) => void, signal?: AbortSignal, context?: string): Promise<void> {
   const res = await fetch('/api/jarvis/brain', {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
-    body: JSON.stringify({ text, state, unlock: unlockKey() }),
+    body: JSON.stringify({ text, state, context, unlock: unlockKey() }),
     signal,
   });
   if (!res.ok || !res.body) {

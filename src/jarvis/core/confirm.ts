@@ -25,6 +25,6 @@ export function confirmTools(results: ToolOutcome[], hasCorridor = false): strin
     }
     out = [...verbs].slice(0, 2).map(([v, n]) => `${COUNT[n] ?? n} ${v}.`).join(' ');
   }
-  if (hasCorridor && results.some(r => r.edit) && wc(out) <= 3) out = `${out.replace(/[.!]*$/, '.')} Corridor kept.`;
+  if (hasCorridor && results.some(r => r.edit && /\b(placed|moved)\.?$/i.test(r.line.trim())) && wc(out) <= 3) out = `${out.replace(/[.!]*$/, '.')} Corridor kept.`;
   return wc(out) <= 5 ? out : words(out, 5);
 }

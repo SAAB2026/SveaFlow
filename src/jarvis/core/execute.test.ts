@@ -34,7 +34,7 @@ describe('execute', () => {
     const before = st().project.items.length;
     const r = await execute({ name: 'place', input: { asset: 'crane on the roof', why: 'Crane' } });
     expect(r.ok).toBe(false);
-    expect(r.line).toBe('Unknown item.');
+    expect(r.line).toBe('Not in the catalogue.');
     expect(st().project.items.length).toBe(before);
   });
 

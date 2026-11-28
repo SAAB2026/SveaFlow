@@ -15,6 +15,20 @@ let last: Ref | null = null;
 export function remember(ref: Ref | null) { last = ref; }
 export function lastRef(): Ref | null { return last; }
 
+// The last few turns, so "two more", "undo that" and "now the other side" make sense to the brain.
+const turns: string[] = [];
+const MAX_TURNS = 3;
+
+/** Record a finished turn: what was asked and what came of it. */
+export function noteTurn(heard: string, outcome: string) {
+  const h = heard.trim().replace(/\s+/g, ' ').slice(0, 90);
+  const o = outcome.trim().replace(/\s+/g, ' ').slice(0, 110);
+  if (!h) return;
+  turns.push(`"${h}" -> ${o || 'nothing'}`);
+  while (turns.length > MAX_TURNS) turns.shift();
+}
+export function recentTurns(): string[] { return [...turns]; }
+
 export function refOf(p: Project, id: string): Ref | null {
   if (id.startsWith('b:')) {
     const b = resolvedBuildings(p).find(x => x.id === id.slice(2));

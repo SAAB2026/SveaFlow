@@ -1,16 +1,16 @@
 import { useStore } from '../../core/store';
-import { say, stopSpeaking, useJarvis, type BrainEvent, type JarvisState } from '../contract';
+import { say as speakOut, stopSpeaking, useJarvis, type BrainEvent, type HeardOptions, type JarvisState } from '../contract';
 import { closest, type AppCommand } from '../../ai/commands';
 import { useLens } from '../../render/look/lensStore';
 import { restore, snapshot } from '../../nav/history';
 import { classify, commandKey, speculative, type Act } from './classify';
 import { runAct, runApp, type Outcome } from './act';
-import { liveRefs } from './context';
+import { liveRefs, noteTurn } from './context';
 import { plain, stripWake } from './text';
 import { dropFillers } from './asr';
 import { BrainHttpError, streamBrain } from './brain';
-import { summary } from './summary';
-import { execute, type ExecResult } from './execute';
+import { context, summary } from './summary';
+import { execute, MAX_REMOVALS, type ExecResult } from './execute';
 import { confirmTools } from './confirm';
 
 // The utterance handler: live transcripts may pre-run safe navigation; finished ones go reflex first
@@ -33,6 +33,15 @@ function lat(patch: Partial<Record<Stage, number>>) {
 
 let seq = 0;
 let ctl: AbortController | null = null;
+/** The current request was typed: show replies, do not speak them. */
+let quiet = false;
+
+/** Speak a line, or only show it when the request was typed. */
+function say(text: string): Promise<void> {
+  if (!quiet) return speakOut(text);
+  J().set({ reply: text });
+  return Promise.resolve();
+}
 
 // ---------------------------------------------------------------- speculation on live transcripts
 
@@ -95,8 +104,10 @@ async function finish(id: number, line: string, reply?: string) {
 
 // ---------------------------------------------------------------- routes
 
-async function reflex(id: number, acts: Act[], sp: Spec | null, t0: number) {
+async function reflex(id: number, acts: Act[], sp: Spec | null, t0: number, text = '') {
   J().set({ route: 'reflex', phase: 'acting' });
+  const from = useStore.getState().past.length;
+  const moves = acts.some(a => a.kind === 'history' || (a.kind === 'app' && (a.cmd.kind === 'undo' || a.cmd.kind === 'redo')));
   const tAct = now();
   const lines: string[] = [];
   let detail: string | undefined;
@@ -114,8 +125,10 @@ async function reflex(id: number, acts: Act[], sp: Spec | null, t0: number) {
     if (!o.ok) { detail = o.detail; break; }
   }
   if (sp && !reused && !nav) revert(sp);
+  if (!moves && acts.length > 1) foldHistory(from, turnLabel(text));
   lat({ act: now() - tAct, total: now() - t0 });
   const line = lines.join(' ');
+  noteTurn(text, line);
   await finish(id, line, detail ? `${line} ${detail}` : undefined);
 }
 
@@ -134,24 +147,50 @@ function suggestionsFor(text: string): string[] {
   return closest(text, s.project, { view: s.view, theme: s.theme }, 2).map(x => x.label);
 }
 
-/** Removals the brain may make in one request, each by name. */
-export const MAX_REMOVALS = 3;
-const BLANKET = /\b(everything|every (item|machine|thing)|all (the )?(items|machines|equipment|stuff|of it|of them)|the whole (layout|hall|building|floor|room)|clear (out )?(the )?(hall|floor|layout|building|room))\b|^(delete|remove|clear) all\b/i;
+const BLANKET = /\b(everything|every (item|machine|thing|piece)|all (the )?(items|machines|equipment|stuff|of it|of them)|the whole (layout|hall|building|floor|room)|(clear|empty|wipe) (out )?(the )?(hall|floor|layout|building|room|zone|area)|start (over|again|fresh) with an empty)\b|^(delete|remove|clear) all\b/i;
 
-/** The model decides what to remove; a spoken "delete everything" must not empty the hall one tool call at a time. */
-function bulkRemoval(tool: string, request: string, done: number): ExecResult | null {
+/**
+ * The model decides what to remove, so the request itself must back a bulk removal: "clear the hall" (one step,
+ * one undo brings it all back) only when the user asked to clear or remove everything, and named removals up to
+ * MAX_REMOVALS per request.
+ */
+export function guardTool(tool: string, input: Record<string, unknown>, request: string, removed: number): ExecResult | null {
+  if (tool === 'clear') {
+    if (BLANKET.test(request)) return null;
+    J().set({ gesture: 'shake' });
+    return { ok: false, line: 'Say clear the hall to confirm.', text: 'Clearing needs an explicit request to clear or remove everything.' };
+  }
   if (tool !== 'remove') return null;
-  if (!BLANKET.test(request) && done < MAX_REMOVALS) return null;
+  if (BLANKET.test(request)) {
+    // "Delete everything" is one clear step that one undo restores, never a string of removals.
+    J().set({ gesture: 'shake' });
+    return { ok: false, line: 'Name each item to remove.', text: 'Say "clear the hall" to empty it in one undoable step.' };
+  }
+  const n = (Array.isArray(input.targets) ? input.targets.length : 0) + (typeof input.target === 'string' ? 1 : 0);
+  if (removed + n <= MAX_REMOVALS) return null;
   J().set({ gesture: 'shake' });
   return { ok: false, line: 'Name each item to remove.', text: `Removal refused: name the items, at most ${MAX_REMOVALS} per request.` };
 }
+
+/** Fold every history entry since `from` into one, so a single undo takes back the whole request. */
+export function foldHistory(from: number, label: string) {
+  const s = useStore.getState();
+  if (s.past.length - from < 2 || s.gestureBase) return;
+  useStore.setState({
+    past: s.past.slice(0, from + 1),
+    pastLabels: [...s.pastLabels.slice(0, from), label],
+  });
+}
+
+const turnLabel = (text: string) => `Pilot: ${text.trim().replace(/\s+/g, ' ').slice(0, 48)}`;
 
 async function brain(id: number, text: string, t0: number) {
   J().set({ route: 'brain', phase: 'thinking', gesture: 'think' });
   const c = new AbortController();
   ctl = c;
   const tB = now();
-  let first = false, n = 0, tools = 0, failed = 0, actMs = 0, removals = 0;
+  let first = false, n = 0, tools = 0, failed = 0, actMs = 0, removals = 0, history = false;
+  const from = useStore.getState().past.length;
   let error: string | null = null;
   let queue: Promise<void> = Promise.resolve();
   const spoken: string[] = [];
@@ -185,8 +224,9 @@ async function brain(id: number, text: string, t0: number) {
           if (id !== seq) return;
           J().set({ phase: 'acting' });
           const t = now();
-          const r = bulkRemoval(ev.name, text, removals) ?? await execute(ev);
-          if (ev.name === 'remove' && r.ok) removals++;
+          const r = guardTool(ev.name, ev.input ?? {}, text, removals) ?? await execute(ev);
+          if (ev.name === 'remove' && r.ok) removals += (Array.isArray(ev.input?.targets) ? ev.input.targets.length : 1);
+          if (r.history) history = true;
           actMs += now() - t;
           tools++;
           results.push(r);
@@ -197,11 +237,13 @@ async function brain(id: number, text: string, t0: number) {
       }
       case 'say':
         queue = queue.then(() => {
-          if (id !== seq || !ev.text.trim()) return;
+          // Plain words only: no markdown emphasis or code marks in speech or captions.
+          const line = ev.text.replace(/\*\*|__|`/g, '').replace(/^\s*[-*]\s+/, '').trim();
+          if (id !== seq || !line) return;
           close();
-          spoken.push(ev.text.trim());
+          spoken.push(line);
           J().set({ phase: 'speaking' });
-          speech.push(say(ev.text.trim()).catch(() => {}));
+          speech.push(say(line).catch(() => {}));
           J().set({ reply: spoken.join(' ') });
         });
         break;
@@ -215,7 +257,7 @@ async function brain(id: number, text: string, t0: number) {
 
   let unreachable = false;
   try {
-    await streamBrain(text, summary(), onEvent, c.signal);
+    await streamBrain(text, summary(), onEvent, c.signal, context());
   } catch (e) {
     if (c.signal.aborted || id !== seq) return;
     error = e instanceof Error ? e.message : String(e);
@@ -224,12 +266,15 @@ async function brain(id: number, text: string, t0: number) {
   }
   await queue;
   if (ctl === c) ctl = null;
+  // Whatever the turn changed comes back with one undo.
+  if (!history) foldHistory(from, turnLabel(text));
   if (id !== seq) return;
   close();
   lat({ brain_total: now() - tB, act: actMs, total: now() - t0 });
   if (error) J().set({ error });
   if (error && !tools && !spoken.length) {
     // "Say again" would only invite the same failed request: say that the line is down and what still works.
+    noteTurn(text, 'not understood');
     if (unreachable) await none(id, text, suggestionsFor(text), t0, OFFLINE_LINE);
     else await none(id, text, suggestionsFor(text), t0);
     return;
@@ -245,17 +290,19 @@ async function brain(id: number, text: string, t0: number) {
     speech.push(say(line).catch(() => {}));
     if (why && why !== line) J().set({ reply: `${line} ${why}` });
     if (!failed && tools) J().set({ gesture: 'nod' });
-  }
+    noteTurn(text, results.map(r => r.text).join(' ') || line);
+  } else noteTurn(text, [...results.map(r => r.text), spoken.join(' ')].join(' '));
   await Promise.all(speech);
   const rest = HOLD_MS - (now() - t);
   if (rest > 0) await wait(rest);
   if (id === seq) J().set({ phase: 'idle', gesture: 'idle' });
 }
 
-async function onFinal(raw: string) {
+async function onFinal(raw: string, opts?: HeardOptions) {
   if (pending) { clearTimeout(pending.timer); pending = null; }
   const text = stripWake(raw);
   const id = ++seq;
+  quiet = !!opts?.silent;
   ctl?.abort();
   ctl = null;
   const t0 = now();
@@ -277,17 +324,17 @@ async function onFinal(raw: string) {
   const s = useStore.getState();
   const decision = classify(text, s.project, { view: s.view, theme: s.theme, smart: J().smart, refs: liveRefs() });
   lat({ route: now() - t0 });
-  if (decision.route === 'reflex') return reflex(id, decision.acts, sp, t0);
+  if (decision.route === 'reflex') return reflex(id, decision.acts, sp, t0, text);
   if (sp) revert(sp);
   if (decision.route === 'brain') return brain(id, text, t0);
   return none(id, text, decision.suggestions, t0);
 }
 
 /** Registered with the contract: voice calls it with live (final=false) and finished (final=true) text. */
-export function handle(text: string, final: boolean): void {
+export function handle(text: string, final: boolean, opts?: HeardOptions): void {
   if (!J().enabled) return;
   if (!final) { onInterim(text); return; }
-  onFinal(text).catch(e => {
+  onFinal(text, opts).catch(e => {
     J().set({ error: e instanceof Error ? e.message : String(e), phase: 'idle', gesture: 'shake' });
   });
 }

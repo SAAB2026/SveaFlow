@@ -6,6 +6,7 @@ import { NO_REFS, resolveDeixis, type DeixisRefs, type Ref } from './deixis';
 import { isQuestion, plain, splitCompound, stripWake } from './text';
 import { dropFillers, repairSpeech } from './asr';
 import { assetGrounded } from './grounded';
+import type { Arrange, Side } from './arrange';
 
 // The routing decision for one utterance, made by the app's own deterministic parsers.
 // Pure: no stores are read, so the same text and project always route the same way.
@@ -14,7 +15,8 @@ export type AskTopic = 'score' | 'bottleneck' | 'weather' | 'status';
 
 export type Act =
   | { kind: 'app'; cmd: AppCommand; text: string }
-  | { kind: 'layout'; intent: Exclude<Intent, { kind: 'unknown' }>; text: string; point?: PlanPoint; count?: number }
+  | { kind: 'layout'; intent: Exclude<Intent, { kind: 'unknown' }>; text: string; point?: PlanPoint; count?: number; arrange?: Arrange; side?: Side }
+  | { kind: 'history'; steps: number; redo: boolean; text: string }
   | { kind: 'nudge'; itemId: Id; label: string; dx: number; dy: number; text: string }
   | { kind: 'ask'; topic: AskTopic; text: string; itemId?: Id };
 
@@ -122,15 +124,54 @@ const REPHRASE: [RegExp, string][] = [
 ];
 const rephrase = (t: string) => { for (const [re, to] of REPHRASE) if (re.test(t.trim())) return t.trim().replace(re, to); return t; };
 
-const NUMBER: Record<string, number> = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9 };
-const COUNTED = /\b(two|three|four|five|six|seven|eight|nine|[2-9]|a couple of|a pair of)\s+(?!(m|metres?|meters?|cm|centimet\w*|degrees?|minutes?|hours?|days?|times?|percent|shifts?)\b)[a-z-]+s\b/;
+const NUMBER: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, twice: 2, thrice: 3 };
+const COUNTED = /\b(two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|[2-9]|1[0-2]|a couple of|a pair of)\s+(?!(m|metres?|meters?|cm|centimet\w*|degrees?|minutes?|hours?|days?|times?|percent|shifts?)\b)(?:[a-z-]+\s+){0,2}?[a-z-]+s\b/;
 
 /** "Two workbenches near storage": how many of the item to place (the parsers read one). */
 function countOf(p: string): number | undefined {
   const m = COUNTED.exec(p);
   if (!m) return undefined;
-  const n = /^\d$/.test(m[1]) ? parseInt(m[1], 10) : /couple|pair/.test(m[1]) ? 2 : NUMBER[m[1]];
+  const n = /^\d+$/.test(m[1]) ? parseInt(m[1], 10) : /couple|pair/.test(m[1]) ? 2 : NUMBER[m[1]];
   return n && n > 1 ? n : undefined;
+}
+
+const SIDES = '(north ?east|north ?west|south ?east|south ?west|north|south|east|west|left|right|top|bottom|back|front|far)';
+const SIDE_OF: Record<string, Side> = {
+  north: 'north', south: 'south', east: 'east', west: 'west', left: 'west', right: 'east', top: 'north', bottom: 'south', back: 'north', front: 'south', far: 'north',
+  northeast: 'northeast', northwest: 'northwest', southeast: 'southeast', southwest: 'southwest',
+};
+const WALL_PHRASE = new RegExp(`\\b(?:along|against|on|by|at|next to|lining)\\s+(?:the\\s+)?${SIDES}\\s+(?:side\\s+)?wall\\b`);
+const CORNER_PHRASE = new RegExp(`\\b(?:in|into|at|to)\\s+(?:the\\s+)?${SIDES}\\s+(?:corner|side|end|part)(?:\\s+of\\s+the\\s+(?:hall|room|building|floor))?\\b`);
+const ARRANGE_WORDS: [RegExp, Arrange][] = [
+  [/\bin an? (?:straight )?(?:row|line)\b|\bside by side\b/, 'row'],
+  [/\bin an? column\b/, 'column'],
+  [/\bin an? (?:grid|block|square)\b/, 'grid'],
+  [/\b(?:around|surrounding|in an? (?:circle|ring) around)\b/, 'around'],
+];
+
+/** Layout words the parsers do not read: "along the north wall", "in a row", "in the north-east corner". Returns the text without them. */
+export function arrangement(p: string): { text: string; arrange?: Arrange; side?: Side } {
+  let text = p;
+  let arrange: Arrange | undefined;
+  let side: Side | undefined;
+  const w = WALL_PHRASE.exec(text);
+  if (w) { side = SIDE_OF[w[1].replace(' ', '')]; arrange = 'wall'; text = text.replace(w[0], ' '); }
+  const c = !w ? CORNER_PHRASE.exec(text) : null;
+  if (c) { side = SIDE_OF[c[1].replace(' ', '')]; text = text.replace(c[0], ' '); }
+  for (const [re, a] of ARRANGE_WORDS) {
+    const m = re.exec(text);
+    if (m && !arrange) { arrange = a; if (a !== 'around') text = text.replace(m[0], ' '); }
+  }
+  return { text: text.replace(/\s+/g, ' ').trim(), arrange, side };
+}
+
+/** "Undo the last three changes", "redo twice". Plain "undo" stays an app command. */
+const HISTORY = /^(undo|redo|revert|go back)\s+(?:the\s+)?(?:last\s+)?(\d+|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twice|thrice)(?:\s+(?:changes?|steps?|edits?|actions?|things?|moves?|times?))?$/;
+export function parseHistory(p: string): { steps: number; redo: boolean } | null {
+  const m = HISTORY.exec(p);
+  if (!m) return null;
+  const steps = /^\d+$/.test(m[2]) ? parseInt(m[2], 10) : NUMBER[m[2]];
+  return steps ? { steps: Math.min(50, steps), redo: m[1] === 'redo' } : null;
 }
 
 function classifyOne(text: string, project: Project, ctx: ClassifyContext, refs: DeixisRefs): One {
@@ -146,6 +187,8 @@ function classifyOne(text: string, project: Project, ctx: ClassifyContext, refs:
   }
 
   if (!question) {
+    const h = parseHistory(p);
+    if (h) return { ok: true, act: { kind: 'history', ...h, text: p } };
     const nudge = parseNudge(p, project);
     if (nudge) return { ok: true, act: nudge, subject: { kind: 'item', id: nudge.itemId, label: nudge.label } };
   }
@@ -158,7 +201,10 @@ function classifyOne(text: string, project: Project, ctx: ClassifyContext, refs:
     return { ok: true, act: { kind: 'app', cmd, text: p }, subject };
   }
 
-  const intent = parseCommand(d.text, project, { view: ctx.view });
+  // "Four benches along the north wall": the parsers read the item and the anchor, the arranger the layout words.
+  const arr = !question && countOf(p) ? arrangement(p) : { text: p };
+  const parsedText = arr.text !== p ? arr.text : d.text;
+  const intent = parseCommand(parsedText, project, { view: ctx.view });
   if (intent.kind === 'unknown') {
     const byName = question ? undefined : removeByName(p, project);
     if (byName) return { ok: true, act: { kind: 'layout', intent: { kind: 'delete', itemIds: [byName.id] }, text: p }, subject: { kind: 'item', id: byName.id, label: byName.label || byName.name } };
@@ -175,7 +221,8 @@ function classifyOne(text: string, project: Project, ctx: ClassifyContext, refs:
   if (intent.kind === 'move' && !intent.target && !point && ctx.smart) return { ok: false, why: 'vague' };
   const usesPoint = point && ((intent.kind === 'place' && !intent.target) || (intent.kind === 'move' && !intent.target));
   const count = intent.kind === 'place' ? countOf(p) : undefined;
-  return { ok: true, act: { kind: 'layout', intent, text: p, ...(usesPoint ? { point } : {}), ...(count ? { count } : {}) }, subject: subjectOf(intent, project) };
+  const extra = intent.kind === 'place' && count ? { ...(arr.arrange ? { arrange: arr.arrange } : {}), ...(arr.side ? { side: arr.side } : {}) } : {};
+  return { ok: true, act: { kind: 'layout', intent, text: p, ...(usesPoint ? { point } : {}), ...(count ? { count } : {}), ...extra }, subject: subjectOf(intent, project) };
 }
 
 /** "Remove the swarf bin": the parser wants a tag, so accept a name that fits exactly one item. */
@@ -194,7 +241,9 @@ const ACTION_START = /^(make|let|set|change|play|run|stop|start|show|hide|open|c
 const isBareGoto = (a: Act) => a.kind === 'app' && a.cmd.kind === 'goto' && !NAV_VERB.test(a.text);
 
 /** Route one utterance: reflex acts when the local parsers are sure, otherwise the brain (or nothing). */
-const MANY = /\b(two|three|four|five|six|seven|eight|nine|ten|several|couple of|few|[2-9]|1[0-9])\s+(?!(m|metres?|meters?|cm|centimet\w*|degrees?|minutes?|hours?|days?|times?|percent|shifts?)\b)[a-z-]+s\b/;
+const MANY = /\b(two|three|four|five|six|seven|eight|nine|ten|several|couple of|few|[2-9]|1[0-9])\s+(?!(m|metres?|meters?|cm|centimet\w*|degrees?|minutes?|hours?|days?|times?|percent|shifts?)\b)(?:[a-z-]+\s+){0,2}?[a-z-]+s\b/;
+
+const NEW_THING = /\b(?:create|add|make|define|set up|draw|pin|put|mark|leave)\s+(?:an?\s+|the\s+|another\s+|new\s+|one\s+)?(?:[a-z-]+\s+){0,2}?(?:flow|process|zone|note|comment|door|gate|opening)s?\b|\b(?:make|extend|enlarge|grow|shrink|widen|lengthen|resize)\s+(?:the\s+)?(?:hall|building|room|floor)\b/;
 
 /** The words the parsers read: hesitations, the wake word and recogniser slips taken out. */
 export function heardText(text: string, project: Pick<Project, 'items'>): string {
@@ -208,8 +257,14 @@ export function classify(text: string, project: Project, ctx: ClassifyContext = 
     ? { route: 'brain', why }
     : { route: 'none', why, suggestions: closest(t, project, { view: ctx.view, theme: ctx.theme }, 2).map(s => s.label) });
   if (!plain(t)) return miss('empty');
-  // "Two tool trolleys", "three benches": the parsers place one item, so counted requests go to the model.
-  if (ctx.smart && MANY.test(plain(t))) return { route: 'brain', why: 'unknown' };
+  // New flows, zones, notes, doors and hall sizes: the parsers would read these as other edits.
+  if (ctx.smart && NEW_THING.test(plain(t))) return { route: 'brain', why: 'unknown' };
+  // Counted requests stay local only when the parsers read one item to place, a count up to twelve and nothing else.
+  if (ctx.smart && MANY.test(plain(t))) {
+    const one = splitCompound(t).length === 1 ? classifyOne(t, project, ctx, refs) : null;
+    const sure = one?.ok && one.act.kind === 'layout' && one.act.intent.kind === 'place' && (one.act.count ?? 0) > 1 && (one.act.count ?? 0) <= 12;
+    return sure && one?.ok ? { route: 'reflex', acts: [one.act] } : { route: 'brain', why: 'unknown' };
+  }
 
   const parts = splitCompound(t);
   let partial = false;
@@ -241,6 +296,7 @@ export function kindOf(a: Act): string {
   if (a.kind === 'app') return a.cmd.kind;
   if (a.kind === 'layout') return a.intent.kind;
   if (a.kind === 'ask') return `ask:${a.topic}`;
+  if (a.kind === 'history') return a.redo ? 'redo' : 'undo';
   return 'nudge';
 }
 
