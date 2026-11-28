@@ -7,7 +7,7 @@ import { buildingFootprint, fromSite, resolvedBuildings, toSite } from '../core/
 import type { Building, Hall, Item, Project, Vec2, ViewMode } from '../core/types';
 import { setVeil, useWorld, veil } from './scene/world';
 
-const EYE = 1.65, R = 0.25, WALK = 1.4, RUN = 3.4, STRIDE = 1.6, BOB = 0;
+const EYE = 1.65, R = 0.25, WALK = 1.7, RUN = 3.9, STRIDE = 1.75, BOB = 0;
 const EDGE = 0.15;            // m past a wall line before the walker counts as inside or outside
 const SITE_FAR = 1500, FOG_NEAR = 70, FOG_FAR = 620;
 
@@ -220,7 +220,7 @@ export default function WalkMode() {
 
   const startAnim = (from: CamPose, to: Pose) => {
     const d = Math.hypot(to.x - from.x, to.y - from.y, EYE - from.h);
-    anim.current = { t0: performance.now(), ms: reduced() ? 1 : clamp(420 + d * 22, 500, 1900), from, to };
+    anim.current = { t0: performance.now(), ms: reduced() ? 1 : clamp(400 + d * 18, 480, 1600), from, to };
     vel.current = { x: 0, y: 0 };
     invalidate();
   };
