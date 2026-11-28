@@ -79,3 +79,6 @@
   .scrim, .palette, .thumb { animation: none; }
   .icon { transition: none; }
 }
+
+/* Sets the close button apart from the text field so it never reads as clear-text. */
+.divider { flex: none; width: 1px; height: 20px; background: var(--line); }

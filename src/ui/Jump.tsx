@@ -162,6 +162,7 @@ function Palette() {
               spellCheck={false}
               autoComplete="off"
             />
+            <span className={s.divider} aria-hidden />
             <CloseButton onClick={cancel} />
           </div>
           {empty && recent.length > 0 && <div className={s.section}>Recent</div>}
