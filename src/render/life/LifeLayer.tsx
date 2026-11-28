@@ -12,6 +12,7 @@ import { outlineParts } from '../models/materials';
 import { patchLook, patchLookFlat } from '../look/patchLook';
 import { itemsRoot } from '../scene/Items';
 import { SHADOW_LAYER, shadowBake } from '../scene/Shadows';
+import { ambientFrame } from '../scene/AdaptiveQuality';
 import { useSimStore, type StationState } from '../../sim/simStore';
 import {
   HOME, MACHINE_SHAPES, armCycle, emitArm, emitBody, idleBody, machineAnchors, mixPose, workBody,
@@ -324,7 +325,7 @@ export default function LifeLayer() {
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     }
 
-    if (moving && typeof document !== 'undefined' && document.visibilityState === 'visible') invalidate();
+    if (moving && typeof document !== 'undefined' && document.visibilityState === 'visible') ambientFrame(invalidate);
   });
 
   return (

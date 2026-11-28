@@ -47,6 +47,18 @@ export function nextStep(step: number, avgMs: number, run: { slow: number; fast:
 
 const cur = () => useQuality.getState().step;
 
+// Ambient motion (people at work) needs no more than ~30 fps. Once the machine has shown it is slow, it asks
+// for its next frame through ambientFrame() instead of at once, which halves the steady load at rest.
+// Those paced frames are left out of the speed verdict, or the pacing itself would read as slowness.
+const AMBIENT_MS = 33;
+let ambientTimer: ReturnType<typeof setTimeout> | null = null;
+let pacedFrame = false;
+export function ambientFrame(invalidate: () => void) {
+  if (cur() === 0) { invalidate(); return; }
+  if (ambientTimer) return;
+  ambientTimer = setTimeout(() => { ambientTimer = null; pacedFrame = true; invalidate(); }, AMBIENT_MS);
+}
+
 export default function AdaptiveQuality() {
   const st = useRef({ last: 0, sum: 0, n: 0, run: { slow: 0, fast: 0 }, flips: 0, floor: 0, lastDir: 0 });
 
@@ -55,6 +67,7 @@ export default function AdaptiveQuality() {
     const now = performance.now();
     const dt = now - s.last;
     s.last = now;
+    if (pacedFrame) { pacedFrame = false; return; }
     if (dt > IDLE_GAP_MS) {
       // Back from a rest: drop the partial window, and on a capped screen try one step sharper.
       s.sum = 0; s.n = 0;
