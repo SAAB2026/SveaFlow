@@ -33,9 +33,15 @@ Plan an industrial site from the globe down to a single workstation, watch a wor
 - **History.** H opens a timeline of recent edits with a small plan preview, so you can step to any earlier state and back.
 - **Jig focus.** Double-click an assembly jig, or press F2, to frame the work around it. The panel shows the crew within reach, the tool cart, the live station state and whether the cycle fits the takt time.
 - **Site insights.** A drawer turns the layout into plain figures such as the distance vehicles drive each year, the walking distance of staff, vehicle emissions, route crossings, daylight and roof solar yield. Each card states its assumptions and is left out when its inputs are missing.
+- **Fresh start on every visit.** Each visit opens on the start screen with default settings, so nobody inherits an earlier session. Pick a preset, open the sample compound, watch the tour or draw a blank hall. In the workspace the project menu holds **Select Presets…**, and on first look a small hint arrow points to it. The arrow never blocks anything and leaves when the menu opens, on its close button or after 12 seconds.
 - **First-run hints.** A few one-time hints appear beside the cursor the first time they are useful and go away on the next action.
+- **Weather and map.** The site sits on a label-free map at true scale. A weather chip rates live conditions at the site as Ready, Tight or Blocked for outdoor work such as towing, forklift and truck traffic and yard lifts. The numbers behind the rating open on demand and refresh every 15 minutes while the site is on screen.
+- **Walk mode.** Walk through a building at eye height with WASD or the arrow keys, hold Shift to move faster and press Esc to leave. Walking through a door carries you from the site into the building without a camera cut.
+- **Tour.** Present > Auto tour, or Watch tour on the start screen, plays a scripted tour: the site, a sun sweep, moving flows, the inside of a hall, the Blueprint lens, the day reel, jig focus, an operator walk and back out. Present can also play a story made from moments you saved.
 - **Versions.** Save a named version of one building or of the whole site. Each version lists what moved, was added or removed and how flow, routes, conflicts and space compare with now. Restore applies it as a single undo step, and Morph first glides the buildings from where they stand to the saved layout.
-- **Ask.** A command bar turns plain-language requests into previewable placements that you accept or discard. Inside a building it places and arranges equipment, and on the site it places buildings, roads, gates and parking and adds routes between them. Every site proposal is routed before it is offered, and none may make a route worse than it is today.
+- **Pilot assistant.** Hold V and speak to the pilot, a small companion in the corner of the stage. With continuous listening on, starting a sentence with "Pilot" works too. He answers with a short spoken reply and captions, and acts on the layout. One request can place several items at once ("put three workbenches along the north wall"), and he can move, rotate, align, lock or swap equipment, edit zones, the hall, flows and notes, and switch views, lenses or the day reel. Words like "this" and "there" refer to what you have selected or are pointing at. Each request lands as a single undo step, so Ctrl+Z (or "undo that") takes back everything one request did.
+- **Ask.** The command bar (/ or Ctrl+K) shares the pilot's brain. A typed request gets the same understanding and the same actions, and the reply is shown without being spoken. The app's own parser handles simple commands at once, and anything it cannot read goes to the brain. Inside a building it places and arranges equipment, and on the site it places buildings, roads, gates and parking and adds routes between them. Every site proposal is routed before it is offered, and none may make a route worse than it is today.
+- **Scene ontology.** Every object type carries a role (machining, storage, logistics, safety and so on), what it is for and where it belongs: against a wall, beside its partner machine, clear of doors and corridors. The pilot reads a compact description of the scene built from these rules and asks the same rules for legal, ranked positions, so a placement respects clearances and keep-out zones before it is applied.
 - **Real CAD.** Five STEP models ship with measured footprints, other equipment is drawn from procedural models, and your own STEP, IGES, GLB, glTF, STL or OBJ files become placeable assets that stay in the browser between sessions.
 - **VR walkthrough.** On a device with a headset, a button starts an immersive WebXR walkthrough of the building or site. The button is hidden when no headset is available.
 - **Share and export.** Copy a link that reopens the same building and view, or export a plan PDF, site plan PDF, plan image, 3D model, STEP model, equipment list or project file. Projects autosave in the browser.
@@ -93,6 +99,29 @@ The day simulation is a discrete-event model that draws no random numbers, so th
 
 Gate exposure counts the share of all hours in a year below 5 degrees C with wind of at least 5 m/s blowing at the facade, from within 45 degrees of the way it faces. Under 2% is sheltered, 2 to 5% is exposed and over 5% is blasted. Roof yield assumes 60% of the roof is usable, 21% module efficiency and an 80% performance ratio. Sun position follows the NOAA solar equations, which are accurate far beyond what a site view can show.
 
+### The pilot
+
+```mermaid
+flowchart LR
+  K["Hold V, or say Pilot ..."] --> STT[Realtime speech-to-text]
+  A[Ask box] --> R{Router}
+  STT --> R
+  R -->|known command| L[Local parser]
+  R -->|anything else| B["/api/jarvis/brain"]
+  O[Scene ontology] --> B
+  B -->|streamed tool calls| X[Executor]
+  L --> X
+  O --> X
+  X -->|one undo step| M[(Project)]
+  B --> T["/api/jarvis/tts"] --> P[Spoken reply and captions]
+```
+
+A finished utterance goes to the app's own parsers first, so navigation and simple edits respond at once without the network. Anything else goes to `POST /api/jarvis/brain`, which sends the request with a budgeted text summary of the scene to Claude and streams tool calls back as server-sent events. A backup model on Nebius Token Factory takes over when Claude is missing, failing or slow. The executor in the browser applies the tool calls through the same actions as the interface, checks placements against the scene ontology and folds the whole request into one undo step. Speech-to-text runs over a WebSocket to ElevenLabs with a single-use token from `GET /api/jarvis/stt-token`, and the spoken reply streams from `POST /api/jarvis/tts` as MP3 that starts playing as it arrives. `GET /api/jarvis/status` tells the app which of these are available. API keys stay on the server, and without them the pilot keeps working on the local parser and the browser's own speech.
+
+The server keeps a daily spend cap for the brain and a daily character cap for speech, rate-limits each caller, refuses brain calls from other sites and can be switched off with one variable.
+
+### Planners
+
 The assistant parses a request locally, searches candidate placements and checks each one against the hard constraints. In a building it searches positions for equipment. On the site it searches building positions on a 2 m grid in four rotations, keeps 4 m between buildings and off roads, runways and fences, and routes the best candidates for real. Because the planner verifies every proposal against the model, an accepted change never violates a hard constraint, and when nothing satisfies a request it names the constraint that blocks it. Interpretation sits behind the interface in `src/ai/provider.ts`, so a hosted language model can replace the local parser while validation stays local.
 
 ## Keyboard shortcuts
@@ -110,7 +139,8 @@ Shortcuts apply whenever focus is outside a text field.
 | 1 to 9 | Take a recently placed item in hand |
 | Wheel | Rotate the held item |
 | Right-click | Cancel or remove the held item |
-| V / M / N | Select, Measure (click again for Area) and Note tools |
+| V (tap) / M / N | Select, Measure (click again for Area) and Note tools |
+| V (hold) | Talk to the pilot |
 | H | Open the history timeline |
 | F2 | Focus the work around the selected jig |
 | R, Q / E | Rotate selection or held item by 90 degrees (Shift for 15) |
@@ -123,9 +153,10 @@ Shortcuts apply whenever focus is outside a text field.
 | Ctrl+A | Select all |
 | Ctrl+Z / Ctrl+Y | Undo and redo (Ctrl+Shift+Z also redoes) |
 | / or Ctrl+K | Open Ask |
-| Esc | Cancel placement and clear selection |
+| WASD / arrows, Shift | Move in walk mode, Shift to go faster |
+| Esc | Cancel placement and clear selection, or leave walk mode |
 
-Example requests for Ask are "put the band saw next to the pillar drill" and "add a tool cabinet beside the CNC mill".
+Example requests for Ask or the pilot are "put the band saw next to the pillar drill", "add a tool cabinet beside the CNC mill", "place four pallet racks along the east wall", "move this to the assembly zone" and "undo that".
 
 ## Imports and exports
 
@@ -153,6 +184,8 @@ Vector PDFs are analysed for walls and dimension text so the scale is set automa
 - pdf.js for reading drawings and jsPDF for plan export
 - idb-keyval for local persistence and lz-string for share links
 - Vitest and Playwright for tests
+- Vercel serverless functions for the pilot's API
+- Integrations: Claude (Anthropic API) as the pilot's brain, Nebius Token Factory as its backup, ElevenLabs for realtime speech-to-text and text-to-speech, Open-Meteo for weather, OpenStreetMap and Esri for the map
 
 ## Getting started
 
@@ -166,7 +199,31 @@ npm test             # unit tests
 npx playwright test  # end-to-end tests
 ```
 
-Static checks run with `npm run typecheck` and `npm run lint`. The end-to-end tests expect the app on `http://127.0.0.1:5197`, which Playwright starts on its own. No configuration or environment variables are needed.
+Static checks run with `npm run typecheck` and `npm run lint`. The end-to-end tests expect the app on `http://127.0.0.1:5197`, which Playwright starts on its own.
+
+### Environment variables
+
+The planner needs no configuration. The pilot's brain and server voice need API keys, which are read only on the server. Copy the example file and fill in what you have:
+
+```bash
+cp .env.example .env.local
+```
+
+| Variable | Needed for | Default |
+| --- | --- | --- |
+| `ANTHROPIC_API_KEY` | The pilot's brain (Claude) | none |
+| `NEBIUS_API_KEY` | Backup brain when Claude is missing, failing or slow | none |
+| `NEBIUS_BASE_URL`, `NEBIUS_MODEL` | Overriding the backup endpoint and model | Token Factory defaults |
+| `ELEVENLABS_API_KEY` | Realtime speech-to-text and the spoken reply | none (browser speech) |
+| `JARVIS_VOICE_ID` | Choosing the ElevenLabs voice | premade voice "Daniel" |
+| `JARVIS_DAILY_CAP_USD` | Daily brain spend cap per server instance | 5 |
+| `JARVIS_TTS_DAILY_CHARS` | Daily speech character cap per server instance | 20000 |
+| `JARVIS_UNLOCK` | Optional access code for the assistant endpoints | unset (open) |
+| `JARVIS_OFF` | `1` turns every assistant endpoint off | unset |
+
+Never prefix these with `VITE_`, which would put them in the browser bundle. The dev server serves `/api/jarvis/*` itself and re-reads `.env.local` every few seconds, so a new key applies without a restart. With no keys at all, the pilot still runs on the local parser and the browser's own speech recognition and voice.
+
+When `JARVIS_UNLOCK` is set, requests from anywhere other than localhost must present the code. Opening the site once with `?unlock=CODE` stores it in the browser, where it survives the fresh start, and removes it from the address bar.
 
 ## Project structure
 
@@ -188,16 +245,37 @@ src/
 scripts/       STEP to GLB conversion
 cad-source/    original STEP files
 public/        sample drawings, converted models, Natural Earth outlines, OpenCascade WASM
+  jarvis/      pilot assistant: router, brain client, executor, scene ontology, voice, pilot figure, panel
+api/jarvis/    serverless entry for /api/jarvis/* (status, brain, tts, stt-token)
+server/jarvis/ brain (Claude and backup), voice, spend guards and rate limits, dev-server plugin
 tests/e2e/     Playwright specs
 ```
 
 ## Testing
 
-`npm test` runs 365 Vitest unit tests in 36 files. They cover geometry and snapping, surface stacking, building edits, the store and actions, presets and templates, persistence, checks and categorical status, routing, the layout score, station analysis, site insights, version diffs, the sun, exposure and climate models, scale crossings, lens fields, the day simulation, airfield geometry, drawing detection, CAD import, both planners, plan output and STEP export. The STEP tests read the written file back with OpenCascade to confirm that every part and its colour survive. `tests/e2e/journey.spec.ts` drives the demo path in a browser and fails on any page or console error, and `tests/e2e/import.spec.ts` imports STEP, GLB, IGES, PDF and PNG files in a real browser. `npm run typecheck` and `npm run lint` cover static checks.
+`npm test` runs 365 Vitest unit tests in 36 files. They cover geometry and snapping, surface stacking, building edits, the store and actions, presets and templates, persistence, checks and categorical status, routing, the layout score, station analysis, site insights, version diffs, the sun, exposure and climate models, scale crossings, lens fields, the day simulation, airfield geometry, drawing detection, CAD import, both planners, plan output and STEP export. The STEP tests read the written file back with OpenCascade to confirm that every part and its colour survive. `tests/e2e/journey.spec.ts` drives the demo path in a browser and fails on any page or console error, and `tests/e2e/import.spec.ts` imports STEP, GLB, IGES, PDF and PNG files in a real browser. `tests/e2e/jarvis.spec.ts` drives the pilot end to end, including several items placed in one request and taken back with a single undo. The pilot's unit tests cover the router, pointing words, the executor, the scene ontology, the stream parser and the voice pipeline, and the server tests cover the brain, voice, guards and handlers.
+
+```bash
+npm test                                          # unit tests
+npx vitest run --config server/vitest.config.ts   # server tests
+npx tsc --noEmit -p tsconfig.app.json             # type check the app
+npx tsc --noEmit -p server/tsconfig.json          # type check the server and API
+npm run lint                                      # oxlint
+npx playwright test                               # end-to-end tests
+```
 
 ## Deployment
 
-SveaFlow is a static single-page app. The entry chunk is about 218 kB gzipped and the 3D engine adds about 667 kB. Heavy modules load on demand, namely the compound renderer, PDF reading and export, STEP export, the globe, the place panel, the assistant and the importers. Vercel builds it with `npm run build`, serves `dist/` and rewrites unknown routes to `index.html`. Models are cached as immutable because their content never changes under the same name. Every response carries a content security policy that denies framing, `nosniff`, a strict referrer policy and a permissions policy that turns off camera, microphone and location. The policy allows WebAssembly and blob workers because STEP conversion needs both, and it allows HTTPS connections so weather data can load and Esri basemap tiles for images.
+SveaFlow is a single-page app with one serverless function for the pilot. The entry chunk is about 218 kB gzipped and the 3D engine adds about 667 kB. Heavy modules load on demand, namely the compound renderer, PDF reading and export, STEP export, the globe, the place panel, the assistant and the importers. Vercel builds it with `npm run build`, serves `dist/` and rewrites unknown routes to `index.html`. Models are cached as immutable because their content never changes under the same name. `/api/*` is kept out of the single-page rewrite and served by `api/jarvis/[route].ts`, which may run for up to 60 seconds so a streamed brain reply is never cut short. Every response carries a content security policy that denies framing, `nosniff`, a strict referrer policy and a permissions policy that turns off camera and location and allows the microphone for this site only. The policy allows WebAssembly and blob workers because STEP conversion needs both, blob media because the spoken reply plays from a stream, HTTPS connections so weather data can load, the ElevenLabs speech socket, and Esri basemap tiles for images.
+
+To deploy your own copy:
+
+1. Import the repository into Vercel. The framework (Vite), build command and output directory come from `vercel.json`.
+2. Under Project Settings > Environment Variables, add `ANTHROPIC_API_KEY` and `ELEVENLABS_API_KEY`, and `NEBIUS_API_KEY` for the backup brain. Set `JARVIS_DAILY_CAP_USD` and `JARVIS_TTS_DAILY_CHARS` to the daily spend you accept. The other variables are optional.
+3. Deploy. From then on a push to `main` builds and goes live automatically.
+4. Open `/api/jarvis/status` on the deployed site. It reports whether the brain, speech-to-text and text-to-speech are available and which brain is in use.
+
+For an open public demo, leave `JARVIS_UNLOCK` unset and rely on the daily caps and per-caller rate limits. Setting `JARVIS_OFF=1` and redeploying switches the assistant off without a code change.
 
 ## Data sources
 
@@ -210,6 +288,10 @@ If map tiles cannot load, the compound keeps its plain lawn, so planning continu
 ## Roadmap and limitations
 
 - Server-side CAD conversion and shared projects through the repository interface.
+- The pilot's spend caps and rate limits live in memory on each server instance, so they reset on a cold start and are not shared between instances.
+- Hold-to-talk needs microphone permission on a secure page (HTTPS or localhost). Without an ElevenLabs key, recognition depends on the browser's built-in speech support.
+- The pilot speaks and understands English.
+- Nothing is kept between visits apart from the assistant access code and rendered thumbnails. Save a project file or copy a share link to keep work.
 - Presets are illustrative, and the layout score is a planning aid that supports engineering judgement without replacing it.
 
 ## Contributing
