@@ -83,7 +83,7 @@ export default function Movers({ flows, coins, clock }: { flows: MoverFlow[]; co
         blob.setMatrixAt(i, B.multiplyMatrices(M, LOCAL.blobAgv));
       } else {
         cart?.setMatrixAt(iw, M);
-        const bob = 0;
+        const bob = st.moving ? Math.abs(Math.sin((st.walk * Math.PI) / 0.75)) * 0.04 : 0;
         W.makeTranslation(0, bob, 0);
         person?.setMatrixAt(iw++, B.multiplyMatrices(M, W));
         load.setMatrixAt(i, W.multiplyMatrices(M, LOCAL.loadCart));

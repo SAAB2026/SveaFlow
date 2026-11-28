@@ -219,7 +219,7 @@ function buildShell(b: Building): Shell {
   const free0 = H >= 5 && bandY0 > 4.6 ? 3.95 : baseY + 0.2, free1 = bandY0 - 0.2;
   const onWall = free1 - free0 > 1.1;
   const y = onWall ? (free0 + free1) / 2 : (bandY0 + bandY1) / 2;
-  const size = Math.min(onWall ? Math.min(2.4, (free1 - free0) * 0.62) : bandH * 0.62, (best.L * 0.8) / (chars * 0.8));
+  const size = Math.min(onWall ? Math.min(2.4, (free1 - free0) * 0.62) : bandH * 0.62, (best.L * 0.8) / (chars * 0.72));
   const off = T / 2 + (onWall ? 0.14 : 0.07);
   const sp = { x: best.A.x + best.u.x * best.L / 2 + best.n.x * off, z: best.A.y + best.u.y * best.L / 2 + best.n.y * off };
   const sign = { pos: [sp.x, y, sp.z] as [number, number, number], rotY: Math.atan2(best.n.x, best.n.y), size, width: best.L * 0.86, y, onWall };
