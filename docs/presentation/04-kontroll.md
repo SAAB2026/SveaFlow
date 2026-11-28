@@ -16,14 +16,15 @@ Gå igenom listan med den färdiga filmen.
 - [ ] En tung fil blir lätt, med siffran synlig.
 - [ ] Det hörs att siffrorna kommer från geometrin.
 - [ ] Det hörs att en människa alltid väljer.
-- [ ] Det hörs att vi inte simulerar.
+- [ ] Det hörs att layouten går vidare till de verktyg man redan har.
+- [ ] Dagsimuleringen är högst en mening, inte först, och kallas inte "simulation".
 
 ## Påståenden
 
 - [ ] Varje påstående i rösten har ett belägg i `02-scenplan.json`.
-- [ ] "Konverteras i förväg", inte "direkt".
-- [ ] "Saabs exempelritning", inte "vilken ritning som helst".
-- [ ] Export nämns inte som något som finns.
+- [ ] "Converted in the background", inte "instantly".
+- [ ] Ritningsimporten beskrivs som den faktiskt fungerar, se `06-stammer-mot-sveaflow.md`.
+- [ ] Inget sägs finnas som inte står i SveaFlows README eller syns i inspelningen.
 - [ ] Det sägs att datat är påhittat.
 
 ## Gör inte
@@ -31,7 +32,6 @@ Gå igenom listan med den färdiga filmen.
 - [ ] Inget krigsspråk, ingen Ukraina, inga drönare, ingen F-35.
 - [ ] Inga jurymedlemmar nämns vid namn.
 - [ ] Inga priser, poäng eller topplistor.
-- [ ] Ordet "simulera" används inte om det vi gör.
 
 ## Tekniskt
 

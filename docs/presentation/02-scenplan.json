@@ -1,6 +1,7 @@
 {
   "om": {
-    "beskrivning": "Pitchfilmen kapitel för kapitel, i oz0-formen. Formatet bygger på ContentMachines scene_plan, förenklat. Rösten är ett utkast på engelska.",
+    "beskrivning": "Pitchfilmen kapitel för kapitel, i oz0-formen, byggd på vad SveaFlow har. Formatet bygger på ContentMachines scene_plan, förenklat. Rösten är ett utkast på engelska.",
+    "status": "Första utkastet. Scenariot är inte bestämt.",
     "uppdaterad": "2026-11-28",
     "version": 3,
     "mal_langd_sekunder": 300,
@@ -9,42 +10,81 @@
       "kapitel": "Kapitlets namn, som i YouTube-kapitel",
       "klocka": "Tidsstämpeln i hörnet",
       "del": "problem, losning eller varde",
+      "sveaflow": "Funktionerna i SveaFlow som visas",
       "tittarens_fraga": "Vad tittaren undrar när scenen börjar",
       "rost": "Det som sägs",
       "bild": "Vad som syns, utan stil",
       "grepp": "Namn ur 05-forklaringsgrepp.md",
       "kalla": "app, animation, film eller blandat",
-      "belagg": "Varje påstående: text och status (bekräftat, mätt, vårt val)",
+      "belagg": "Varje påstående: text och status (bekräftat = Saab sa det, mätt, finns = står i SveaFlows README, vårt val)",
       "ad": "Art direction, fylls i senare",
       "lage": "finns, saknas eller osäkert"
-    },
-    "status": "Första utkastet. Scenariot är inte bestämt."
+    }
   },
   "scener": [
     {
       "id": "k1",
-      "kapitel": "A machine on Monday",
+      "kapitel": "A jig on Monday",
       "start": "0:00",
       "sekunder": 30,
       "klocka": "Thu 08:40",
+      "sveaflow": [
+        "Site",
+        "B: gå in i byggnaden"
+      ],
       "tittarens_fraga": "",
-      "rost": "Thursday, twenty to nine. A new machine arrives on Monday. Hall two is already full. Twenty-two by thirteen metres, five zones, one main aisle. Will it fit?",
-      "bild": "Hallen ovanifrån som schema, full. En ny ruta svävar utanför. Klockan i hörnet.",
+      "rost": "Thursday, twenty to nine. Five buildings, and the flows between them. In the machining workshop, a new jig arrives on Monday. Will it fit?",
+      "bild": "Området ovanifrån med flödena. Kameran flyger in i verkstaden. Jiggen svävar utanför. Klockan i hörnet.",
       "grepp": [
         "klocka",
         "karta"
       ],
-      "kalla": "animation",
+      "kalla": "blandat",
       "belagg": [
-        {
-          "text": "22 × 13 m, fem zoner, huvudgång",
-          "status": "bekräftat",
-          "kalla": "Example of workshop layout.pdf"
-        },
         {
           "text": "Will it fit, Saabs egen fråga",
           "status": "bekräftat",
           "kalla": "Kickoff"
+        },
+        {
+          "text": "Fem byggnader med flöden",
+          "status": "finns",
+          "kalla": "SveaFlow README, Start building"
+        }
+      ],
+      "ad": "öppen",
+      "lage": "finns",
+      "del": "problem"
+    },
+    {
+      "id": "k2",
+      "kapitel": "Four people, four steps",
+      "start": "0:30",
+      "sekunder": 30,
+      "klocka": "08:45",
+      "sveaflow": [],
+      "tittarens_fraga": "Varför är det svårt?",
+      "rost": "Four people will live with that jig. Each knows their own step. But the layout sits in a heavy tool that few people use. The others see it when it is done.",
+      "bild": "Fyra rutor: Sara, Jonas, Amir, Elin, med sitt steg under. Bara en ruta har layouten.",
+      "grepp": [
+        "sida-vid-sida"
+      ],
+      "kalla": "animation",
+      "belagg": [
+        {
+          "text": "Tunga verktyg, mycket utbildning",
+          "status": "bekräftat",
+          "kalla": "Kickoff"
+        },
+        {
+          "text": "Not for a single person",
+          "status": "bekräftat",
+          "kalla": "Kickoff"
+        },
+        {
+          "text": "De andra ser den när den är klar",
+          "status": "vårt val",
+          "kalla": "Tolkning"
         }
       ],
       "ad": "öppen",
@@ -52,95 +92,61 @@
       "del": "problem"
     },
     {
-      "id": "k2",
-      "kapitel": "The hall as it is",
-      "start": "0:30",
-      "sekunder": 35,
-      "klocka": "08:45",
-      "tittarens_fraga": "Varför ser de andra inte layouten i tid?",
-      "rost": "Usually, the layout lives in a heavy tool that only a few people use. Everyone else sees it when it is done. Sara starts from the drawing she already has. One click, and the hall stands there. Twenty-six objects.",
-      "bild": "Vänster: en person vid ett tungt verktyg, fler som väntar. Höger glider över i appen: From 2D drawing, ritningen blir 3D.",
-      "grepp": [
-        "sida-vid-sida",
-        "skärmen-tar-över"
-      ],
-      "kalla": "blandat",
-      "belagg": [
-        {
-          "text": "Kräver mycket utbildning, tunga verktyg",
-          "status": "bekräftat",
-          "kalla": "Kickoff"
-        },
-        {
-          "text": "26 av 26 objekt ur Saabs exempelritning",
-          "status": "mätt",
-          "kalla": "4-ritningsdata"
-        }
-      ],
-      "ad": "öppen",
-      "lage": "finns",
-      "del": "problem"
-    },
-    {
       "id": "k3",
-      "kapitel": "The heavy machine",
-      "start": "1:05",
-      "sekunder": 35,
-      "klocka": "08:52",
-      "tittarens_fraga": "Klarar den riktiga modeller?",
-      "rost": "The new machine's CAD file is 271 megabytes. Converted in advance, it is 3.3. Eighty-two times smaller. Sara drags it in like a box.",
-      "bild": "Maskinen som ett moln av trianglar, räknaren på 271 MB. Molnet förenklas, räknaren går till 3,3. Sedan appen: maskinen dras in.",
+      "kapitel": "The drawing",
+      "start": "1:00",
+      "sekunder": 30,
+      "klocka": "08:50",
+      "sveaflow": [
+        "PDF-import",
+        "Automatisk skala"
+      ],
+      "tittarens_fraga": "Måste någon rita allt först?",
+      "rost": "Sara starts from the drawing they already have. The scale is read from the drawing itself. The hall stands in 3D.",
+      "bild": "Ritningen läggs in, mått tänds, hallen reser sig.",
       "grepp": [
-        "räknare",
-        "sprängskiss",
         "skärmen-tar-över"
-      ],
-      "kalla": "blandat",
-      "belagg": [
-        {
-          "text": "271 MB till 3,3 MB, 82 gånger",
-          "status": "mätt",
-          "kalla": "3-modeller/manifest.json"
-        },
-        {
-          "text": "Konverteras i förväg",
-          "status": "mätt",
-          "kalla": "videomanus.md"
-        }
-      ],
-      "ad": "öppen",
-      "lage": "finns",
-      "del": "losning"
-    },
-    {
-      "id": "k4",
-      "kapitel": "1.7 metres",
-      "start": "1:40",
-      "sekunder": 40,
-      "klocka": "09:05",
-      "tittarens_fraga": "Hur vet man att det fungerar?",
-      "rost": "Elin, the production manager, sets the mission. One more machine. A main aisle of at least 1.9 metres. Sara places the machine. The aisle is now 1.7. Red. That number comes from the geometry, not from AI.",
-      "bild": "Uppdraget som lista bredvid hallen. Gången mäts upp med en linje. Kravet blir rött.",
-      "grepp": [
-        "rött-till-grönt",
-        "genomlysning"
       ],
       "kalla": "app",
       "belagg": [
         {
-          "text": "Huvudgång 1,9 m",
-          "status": "bekräftat",
-          "kalla": "Example of workshop layout.pdf"
+          "text": "Vektor-PDF ger skala automatiskt",
+          "status": "finns",
+          "kalla": "SveaFlow README, Imports"
+        }
+      ],
+      "ad": "öppen",
+      "lage": "osäkert",
+      "del": "losning"
+    },
+    {
+      "id": "k4",
+      "kapitel": "The heavy model",
+      "start": "1:30",
+      "sekunder": 30,
+      "klocka": "08:55",
+      "sveaflow": [
+        "Import CAD",
+        "Provenance-märke"
+      ],
+      "tittarens_fraga": "Klarar den riktiga modeller?",
+      "rost": "The jig's CAD model is converted in the background and simplified. The welding bench went from 143,000 triangles to 45,000. Its size comes from the geometry, and it says so.",
+      "bild": "Modellen som ett moln av trianglar, räknaren går ner. Modellen landar med märket CAD.",
+      "grepp": [
+        "räknare",
+        "sprängskiss"
+      ],
+      "kalla": "blandat",
+      "belagg": [
+        {
+          "text": "143 316 till 45 488 trianglar",
+          "status": "mätt",
+          "kalla": "SveaFlow README, Real CAD models"
         },
         {
-          "text": "Uppdrag och kontroll",
-          "status": "vårt val",
-          "kalla": "byggstenar.md"
-        },
-        {
-          "text": "1,7 m",
-          "status": "vårt val",
-          "kalla": "Påhittat exempel, ska stämma med inspelningen"
+          "text": "STEP i bakgrunden, upp till 60 MB",
+          "status": "finns",
+          "kalla": "SveaFlow README"
         }
       ],
       "ad": "öppen",
@@ -149,77 +155,91 @@
     },
     {
       "id": "k5",
-      "kapitel": "Jonas' proposal",
-      "start": "2:20",
-      "sekunder": 40,
-      "klocka": "09:30",
-      "tittarens_fraga": "När får de som arbetar i hallen se ändringen?",
-      "rost": "Jonas has worked at these benches for years. This is the first time he sees the new layout. He doesn't change Sara's. He makes a copy, moves two benches. Two metres. Green.",
-      "bild": "Händerna och skärmen. Kopia, två bänkar flyttas. Förslagen sida vid sida med namn.",
+      "kapitel": "1.9 metres",
+      "start": "2:00",
+      "sekunder": 35,
+      "klocka": "09:05",
+      "sveaflow": [
+        "Live checks",
+        "Status-linsen"
+      ],
+      "tittarens_fraga": "Får den plats?",
+      "rost": "Sara places the jig. The main aisle needs 1.9 metres. Now it is too narrow. Red. She moves it. Green. That check comes from the geometry, not from AI.",
+      "bild": "Jiggen placeras, gången mäts, rött. Flytt, grönt.",
       "grepp": [
-        "följ-saken",
+        "rött-till-grönt",
+        "genomlysning"
+      ],
+      "kalla": "app",
+      "belagg": [
+        {
+          "text": "1,9 m i verkstaden",
+          "status": "finns",
+          "kalla": "SveaFlow README, How it works"
+        }
+      ],
+      "ad": "öppen",
+      "lage": "finns",
+      "del": "losning"
+    },
+    {
+      "id": "k6",
+      "kapitel": "Four lenses",
+      "start": "2:35",
+      "sekunder": 45,
+      "klocka": "09:40",
+      "sveaflow": [
+        "Lenses",
+        "Jig focus",
+        "Flow",
+        "Notes",
+        "Safety"
+      ],
+      "tittarens_fraga": "Vad betyder det för de andra stegen?",
+      "rost": "Same hall. Jonas opens the jig: who can reach it, where the tool cart stands, whether the cycle fits the takt. Amir turns on flow. The truck now goes the long way. He pins a note. Nobody had to learn anyone else's job. Each saw their own step, before anything moved.",
+      "bild": "Kameran står still, linserna byts med en svepning. Jig focus, Flow, en anteckning fästs.",
+      "grepp": [
+        "genomlysning",
+        "följ-saken"
+      ],
+      "kalla": "app",
+      "belagg": [
+        {
+          "text": "Jig focus: räckvidd, verktygsvagn, takt",
+          "status": "finns",
+          "kalla": "SveaFlow README"
+        },
+        {
+          "text": "Flow och Notes",
+          "status": "finns",
+          "kalla": "SveaFlow README"
+        }
+      ],
+      "ad": "öppen",
+      "lage": "finns",
+      "del": "losning"
+    },
+    {
+      "id": "k7",
+      "kapitel": "Two versions",
+      "start": "3:20",
+      "sekunder": 30,
+      "klocka": "10:15",
+      "sveaflow": [
+        "Versions"
+      ],
+      "tittarens_fraga": "Hur jämför man?",
+      "rost": "Jonas saves his own version. He doesn't change Sara's. Side by side: what moved, and how flow, conflicts and space compare.",
+      "bild": "Två versioner sida vid sida med listan över ändringar.",
+      "grepp": [
         "sida-vid-sida"
       ],
       "kalla": "app",
       "belagg": [
         {
-          "text": "Jonas har inte sett verktyget förut",
-          "status": "vårt val",
-          "kalla": "Måste vara sant vid inspelning"
-        },
-        {
-          "text": "Förslag som kopior",
-          "status": "vårt val",
-          "kalla": "byggstenar.md"
-        }
-      ],
-      "ad": "öppen",
-      "lage": "saknas",
-      "del": "losning"
-    },
-    {
-      "id": "k6",
-      "kapitel": "The truck",
-      "start": "3:00",
-      "sekunder": 40,
-      "klocka": "10:10",
-      "tittarens_fraga": "Vad händer med det folk säger?",
-      "rost": "Amir, in logistics, writes: the truck can't turn here. The tool suggests a rule he can measure. He approves it. One proposal turns red. What Amir said is not forgotten. It is checked against every layout from now on.",
-      "bild": "En kommentar i hallen blir en rad i uppdraget. Ett av förslagen blir rött.",
-      "grepp": [
-        "följ-saken",
-        "rött-till-grönt"
-      ],
-      "kalla": "app",
-      "belagg": [
-        {
-          "text": "Invändningen blir en regel",
-          "status": "vårt val",
-          "kalla": "videomanus.md, kant A"
-        }
-      ],
-      "ad": "öppen",
-      "lage": "saknas",
-      "del": "losning"
-    },
-    {
-      "id": "k7",
-      "kapitel": "Who decides",
-      "start": "3:40",
-      "sekunder": 30,
-      "klocka": "10:45",
-      "tittarens_fraga": "Vem bestämmer?",
-      "rost": "The tool sums up what each proposal changes. It does not choose. It waits. Elin reads, and chooses.",
-      "bild": "Allt stannar. Sammanfattningen. En hand klickar Choose. Tystnad före klicket.",
-      "grepp": [
-        "pausen"
-      ],
-      "kalla": "app",
-      "belagg": [
-        {
-          "text": "En människa väljer",
-          "status": "vårt val",
-          "kalla": "byggstenar.md"
+          "text": "Versions med jämförelse",
+          "status": "finns",
+          "kalla": "SveaFlow README"
         }
       ],
       "ad": "öppen",
@@ -228,56 +248,66 @@
     },
     {
       "id": "k8",
-      "kapitel": "The same test again",
-      "start": "4:10",
+      "kapitel": "Who decides",
+      "start": "3:50",
       "sekunder": 30,
-      "klocka": "11:20",
-      "tittarens_fraga": "Håller det?",
-      "rost": "The same check as before, on the chosen layout. Every requirement green. Every step was seen before the choice. Who proposed, which rule was added, who chose. It is all on one record.",
-      "bild": "Kontrollen från k4 igen, nu grön. Loggen rullar fram.",
-      "grepp": [
-        "samma-test-igen",
-        "loggen"
+      "klocka": "10:45",
+      "sveaflow": [
+        "Ask",
+        "Restore",
+        "Morph"
       ],
-      "kalla": "blandat",
+      "tittarens_fraga": "Vem bestämmer?",
+      "rost": "Elin asks for a tool cabinet beside the jig. The tool shows a proposal. Nothing changes until someone accepts it. Elin chooses Jonas' version.",
+      "bild": "Ask-raden, förhandsvisning, godkänn. Tystnad. Morph glider hallen till den valda versionen.",
+      "grepp": [
+        "pausen"
+      ],
+      "kalla": "app",
       "belagg": [
         {
-          "text": "Logg över förslag och val",
-          "status": "vårt val",
-          "kalla": "Delvis byggt"
+          "text": "Förslag som förhandsvisas och godkänns eller avvisas",
+          "status": "finns",
+          "kalla": "SveaFlow README, Ask"
         }
       ],
       "ad": "öppen",
-      "lage": "osäkert",
+      "lage": "finns",
       "del": "varde"
     },
     {
       "id": "k9",
       "kapitel": "The step before",
-      "start": "4:40",
-      "sekunder": 20,
-      "klocka": "",
-      "tittarens_fraga": "Var passar det in?",
-      "rost": "We don't simulate. The layout goes on to the tools that do. This is the step before. And yes. It fits.",
-      "bild": "Kartan zoomar ut, de tunga verktygen till höger. Layouten flyttar dit. Skylt: The story is illustrative. The company, its people and its data are made up.",
+      "start": "4:20",
+      "sekunder": 40,
+      "klocka": "11:20",
+      "sveaflow": [
+        "History",
+        "Export STEP och PDF"
+      ],
+      "tittarens_fraga": "Vad händer sedan?",
+      "rost": "Every step is in the history: who moved what, and when. The layout goes on as STEP and PDF to the tools you already use. This is the step before. And yes. It fits.",
+      "bild": "Historikens tidslinje. Export. Kameran zoomar ut till området igen. Skylt: The story is illustrative. The company, its people and its data are made up.",
       "grepp": [
+        "samma-test-igen",
+        "loggen",
         "karta"
       ],
-      "kalla": "animation",
+      "kalla": "blandat",
       "belagg": [
+        {
+          "text": "History och export",
+          "status": "finns",
+          "kalla": "SveaFlow README"
+        },
         {
           "text": "Simulering är bonus",
           "status": "bekräftat",
           "kalla": "Kickoff"
-        },
-        {
-          "text": "Export",
-          "status": "vårt val",
-          "kalla": "Saknas i appen. Visa som riktning, inte som funktion."
         }
       ],
       "ad": "öppen",
-      "lage": "osäkert",
+      "lage": "finns",
       "del": "varde"
     }
   ]

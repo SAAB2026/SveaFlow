@@ -1,116 +1,126 @@
 # Berättelsen
 
-Första utkastet, 28 november 2026. Scenariot är inte bestämt. Formen kommer från oz0-filmerna (se `03-referenser.md`). Siffrorna och reglerna kommer från `1-underlag/videomanus.md`.
+Första utkastet, version 3, 28 november 2026. Omskriven efter vad SveaFlow faktiskt gör (README på `main`). Formen kommer från oz0-filmerna, se `03-referenser.md`. Scenariot är inte bestämt.
 
 ## Idén
 
-Filmen följer **en ny maskin** genom fyra personer, från frågan "får den plats?" till ett beslut. Varje funktion visas när berättelsen behöver den, aldrig som en lista.
+Filmen följer **en ny jigg** genom fyra personer en förmiddag, från frågan "får den plats?" till ett beslut. Varje funktion visas när berättelsen behöver den, aldrig som en lista.
 
-Alla fyra är bra på sitt jobb. Problemet är inte kunskap. Problemet är överblick: var och en ser sitt eget steg, men inte vad ändringen betyder för de andras steg. Filmen får aldrig se ut som att någon är okunnig.
+Alla fyra är bra på sitt jobb. Problemet är inte kunskap. Problemet är överblick: var och en ser sitt eget steg men inte vad ändringen betyder för de andras. I SveaFlow ser alla samma hall, och var och en slår på sin egen lins.
 
-Problem, lösning och värde ligger i berättelsen:
+- **Problemet** syns i början: fyra personer, fyra steg, och layouten ligger där bara en av dem ser den.
+- **Lösningen** syns när ritningen blir en hall, jiggen placeras, och varje person ser sitt steg i samma modell.
+- **Värdet** syns i slutet: två versioner jämförs, en människa väljer, och allt som ledde dit finns kvar.
 
-- **Problemet** syns i början: layouten finns i ett tungt verktyg som få använder, så de andra ser den inte förrän den är klar.
-- **Lösningen** syns när fyra personer ser samma hall, var och en lägger till det deras steg kräver, och verktyget kontrollerar allt mot samma uppdrag.
-- **Värdet** syns i slutet: ett beslut där alla stegen syntes, med allt som ledde dit sparat.
+Kapitlen följer demovägen i Shafir-underlaget (`docs/ideas/2026-11-28-forenkla-och-wifi.md`): ritning in, får det plats, flödet, jämför och välj.
 
 ## Arbetstitel
 
-*The aisle that was 1.7 metres.* Alternativ: *The machine that came on Monday.* Titeln ska vara en liten gåta, som "The rule that stayed behind".
-
-Maskinen är den tunga modellen vi har mätt (271 MB). En jigg skulle vara närmare Saabs vardag, men då stämmer inte siffran.
+*The jig that came on Monday.* Alternativ: *Four people, one hall.* Titeln ska vara en liten gåta, som "The rule that stayed behind".
 
 ## Personerna
 
-Påhittade, som i referensfilmerna. Inga jurymedlemmar, inga riktiga Saab-roller med namn.
+Påhittade, som i referensfilmerna. Inga jurymedlemmar.
 
-| Person | Roll | Ser bäst | Ser inte utan verktyget |
+| Person | Roll | Ser bäst | Lins eller verktyg i SveaFlow |
 |---|---|---|---|
-| Sara | Produktionstekniker | Om maskinen får plats | Hur montörerna arbetar runt den |
-| Elin | Produktionschef | Uppdraget, tid och kostnad | Vad varje förslag ändrar på golvet |
-| Jonas | Montör, har inte öppnat verktyget förut | Arbetet vid bänkarna | Hela hallens krav |
-| Amir | Logistik | Var trucken kör | Att layouten håller på att ändras |
+| Sara | Produktionstekniker | Om jiggen får plats | Status, Live checks |
+| Jonas | Montör | Arbetet runt jiggen | Jig focus: räckvidd, verktygsvagn, takt |
+| Amir | Logistik | Var trucken kör | Flow, Notes |
+| Elin | Produktionschef | Uppdraget och beslutet | Versions, Ask |
 
-Företaget är påhittat och ska heta något neutralt. Datat är påhittat, och det ska stå i slutet.
+Hallen är förinställningen *Machining workshop* ("measured from a drawing"). Allt är påhittat, och det ska stå i slutet.
 
 ## Kapitlen, 5:00
 
-| # | Kapitel | Tid | Klocka | Del | Det som visas | Grepp |
-|---|---|---|---|---|---|---|
-| 1 | En maskin på måndag | 0:00–0:30 | Tor 08:40 | Problem | En ny maskin kommer på måndag. Hall 2 är full. Får den plats? | klocka, karta |
-| 2 | Hallen som den är | 0:30–1:05 | 08:45 | Problem och lösning | Normalt: tungt verktyg, en person, väntan. Nu: ritningen blir 3D med 26 objekt. | sida-vid-sida, skärmen-tar-över |
-| 3 | Den tunga maskinen | 1:05–1:40 | 08:52 | Lösning | Maskinens CAD-fil är 271 MB. I biblioteket är den 3,3. Sara drar in den. | räknare, sprängskiss |
-| 4 | 1,7 meter | 1:40–2:20 | 09:05 | Lösning | Elin sätter uppdraget. Maskinen står i gången, 1,7 m kvar. Kravet är 1,9. Rött. | rött-till-grönt, genomlysning |
-| 5 | Jonas förslag | 2:20–3:00 | 09:30 | Lösning | Jonas ser layouten för första gången. Han vet hur bänkarna används och gör ett eget förslag. Grönt. | följ-saken, sida-vid-sida |
-| 6 | Trucken | 3:00–3:40 | 10:10 | Lösning | Amir: trucken kommer inte runt. Det blir en regel. Ett förslag blir rött. | rött-till-grönt |
-| 7 | Vem beslutar | 3:40–4:10 | 10:45 | Värde | Verktyget sammanfattar och väntar. Elin väljer. | pausen |
-| 8 | Samma test igen | 4:10–4:40 | 11:20 | Värde | Det valda förslaget mot alla krav, grönt. Loggen: vem föreslog, vilken regel, vem valde. | samma-test-igen, loggen |
-| 9 | Steget före | 4:40–5:00 | | Värde | Layouten går vidare till verktygen som simulerar. Svaret på frågan från början. | karta |
-
-Juryn har sett appen fungera vid 0:45, den tunga filen vid 1:30 och en ny användare vid 2:40.
+| # | Kapitel | Tid | Klocka | Del | Det som visas | SveaFlow | Grepp |
+|---|---|---|---|---|---|---|---|
+| 1 | A jig on Monday | 0:00–0:30 | Tor 08:40 | Problem | Området med fem byggnader, kameran flyger in i verkstaden. Får jiggen plats? | Site, B för att gå in | klocka, karta |
+| 2 | Four people, four steps | 0:30–1:00 | 08:45 | Problem | Fyra personer, var och en med sitt steg. Layouten syns bara för en. | | sida-vid-sida |
+| 3 | The drawing | 1:00–1:30 | 08:50 | Lösning | Ritningen läggs in, skalan sätts av sig själv, hallen står i 3D | PDF-import, automatisk skala | skärmen-tar-över |
+| 4 | The heavy model | 1:30–2:00 | 08:55 | Lösning | En riktig STEP-modell läses in i bakgrunden och förenklas. Märkt CAD. | Import CAD, provenance | räknare, sprängskiss |
+| 5 | 1.9 metres | 2:00–2:35 | 09:05 | Lösning | Sara placerar jiggen. Gången blir för smal, rött. Hon flyttar, grönt. | Live checks, Status-linsen | rött-till-grönt |
+| 6 | Four lenses | 2:35–3:20 | 09:40 | Lösning | Samma hall, fyra linser. Jonas ser räckvidd och takt. Amir ser att truckvägen blir lång och sätter en anteckning. | Lenses, Jig focus, Flow, Notes | genomlysning, följ-saken |
+| 7 | Two versions | 3:20–3:50 | 10:15 | Värde | Två versioner sida vid sida: vad som flyttats, flöde, krockar, yta | Versions, diff | sida-vid-sida |
+| 8 | Who decides | 3:50–4:20 | 10:45 | Värde | Ask föreslår en placering som förhandsvisas. Ingen ändring utan att någon godkänner. Elin väljer version. | Ask, Restore, Morph | pausen |
+| 9 | The step before | 4:20–5:00 | 11:20 | Värde | Historiken visar vem som gjorde vad. Layouten exporteras som STEP och PDF. Det passar. | History, Export | samma-test-igen, loggen, karta |
 
 ## Kapitel för kapitel
 
-### 1. En maskin på måndag (0:30)
+### 1. A jig on Monday (0:30)
 
-Kall öppning. Klockan i hörnet. Hallen som ett schema ovanifrån, full. En ny ruta, maskinen, svävar utanför.
+Kall öppning. Klockan i hörnet. Området ovanifrån med fem byggnader och flödena mellan dem. Kameran flyger in i verkstaden. En ny jigg svävar utanför.
 
 Rösten slutar med Saabs egen fråga: *Will it fit?*
 
-### 2. Hallen som den är (0:35)
+Det här visar också att SveaFlow ser flödet mellan byggnader, som Saab bad om, utan att säga det.
 
-Två halvor. Vänster: så går det till i dag, en person vid ett tungt verktyg och fler som väntar (Saabs egna smärtor, bekräftat). Höger: Sara klickar "From 2D drawing" och hallen står där med 26 objekt.
+### 2. Four people, four steps (0:30)
 
-Det här är filmens första bevis. Det ska vara en riktig skärminspelning.
+Fyra porträtt eller fyra rutor, utan realism. Under var och en: det steg de ansvarar för. Rösten: alla kan sitt. Men layouten ligger i ett tungt verktyg som få använder, så de andra ser den först när den är klar (Saabs egna smärtor, bekräftat).
 
-### 3. Den tunga maskinen (0:35)
+### 3. The drawing (0:30)
 
-Maskinens CAD-fil som ett moln av trianglar, räknaren står på 271 MB. Molnet förenklas, räknaren går ner till 3,3. Sedan skärmen: Sara drar in den som en låda.
+Sara lägger in ritningen. Skalan sätts av sig själv. Hallen står i 3D.
 
-Säg "converted in advance", inte "instantly".
+Det här är filmens första bevis. Det ska vara en riktig skärminspelning. Kontrollera innan inspelning vad ett klick faktiskt ger: underlag med skala, eller färdiga objekt.
 
-### 4. 1,7 meter (0:40)
+### 4. The heavy model (0:30)
 
-Elin sätter uppdraget: en maskin till, huvudgång minst 1,9 m, högst 300 m². Kraven står som en lista bredvid hallen. Sara placerar maskinen. Gången mäts upp: 1,7 m. Kravet blir rött.
+En STEP-modell som ett moln av trianglar. Svetsbänken gick från 143 316 till 45 488 trianglar (README, mätt). Modellen landar i hallen med märket *CAD*: måtten kommer från geometrin.
 
-Rösten säger att siffran kommer från geometrin, inte från AI.
+Säg "converted in the background", inte "instantly".
 
-### 5. Jonas förslag (0:40)
+### 5. 1.9 metres (0:35)
 
-Jonas har arbetat vid de här bänkarna i flera år, men han har inte sett den nya layouten förrän nu, och han har inte öppnat verktyget förut. Han ändrar inget i Saras layout. Han gör en kopia, flyttar två bänkar, och gången blir 2,0 m. Grönt. Förslagen ligger sida vid sida med namn.
+Sara placerar jiggen. Gången blir för smal: kravet i den här verkstaden är 1,9 m. Status-linsen visar rött. Hon flyttar jiggen och det blir grönt.
 
-Inspelningen av Jonas ska vara en riktig person som inte har sett verktyget förut. Det är det enda som gör scenen sann. Poängen är att han ser layouten tidigt, inte att han lär sig något.
+Rösten säger att kontrollen kommer från geometrin, inte från AI.
 
-### 6. Trucken (0:40)
+### 6. Four lenses (0:45)
 
-Det här är vår kant. Amir skriver i hallen: trucken kommer inte runt här. Verktyget föreslår en regel som går att mäta: vändyta minst X meter. Amir godkänner den. Ett av förslagen blir rött.
+Filmens kärna. Samma hall, och kameran står still medan linsen byts med en svepning.
 
-Rösten: det Amir sa glöms inte bort. Det kontrolleras mot varje layout från och med nu.
+- **Jonas** dubbelklickar jiggen: Jig focus visar vem som når, var verktygsvagnen står och om cykeln klarar takten.
+- **Amir** slår på Flow: truckens väg är nu lång. Han sätter en anteckning i hallen: *The truck has to go around.*
+- **Safety** visar avståndet till närmaste utgång.
 
-Om kanten inte hinner byggas: ta bort kapitlet och ge kapitel 4 och 5 tio sekunder var.
+Rösten: Ingen behövde lära sig någon annans jobb. Var och en såg sitt eget steg i samma hall, innan något flyttades.
 
-### 7. Vem beslutar (0:30)
+### 7. Two versions (0:30)
 
-Allt stannar. Verktyget har sammanfattat vad varje förslag ändrar, men det väljer inte. Det väntar. Elin läser och klickar "Choose".
+Jonas sparar en egen version. Han ändrar inget i Saras. Versionerna ligger sida vid sida med vad som flyttats, och hur flöde, krockar och yta förändras.
 
-Det här är filmens viktigaste ögonblick. Ge det tystnad.
+### 8. Who decides (0:30)
 
-### 8. Samma test igen (0:30)
+Elin skriver i Ask: *put the tool cabinet beside the jig*. Förslaget visas som förhandsvisning. Ingenting ändras förrän någon godkänner. Hon väljer Jonas version, och Morph glider hallen dit.
 
-Samma kontroll som i kapitel 4, nu på det valda förslaget. Alla krav gröna. Sedan loggen: vem föreslog, vilken regel som tillkom, vem som valde och när.
+Det här är filmens viktigaste ögonblick. Ge det tystnad före klicket.
 
-### 9. Steget före (0:20)
+### 9. The step before (0:40)
 
-Kartan zoomar ut. Till höger de tunga verktygen som simulerar. Layouten flyttar dit. Rösten: vi simulerar inte, det här är steget före. Sista raden svarar på frågan från början.
+Historiken (H): vem som gjorde vad, steg för steg. Layouten exporteras som STEP och PDF till verktygen man redan har.
 
-Sedan en textskylt: *The story is illustrative. The company, its people and its data are made up.*
+Dagsimuleringen kan nämnas i högst en mening som bonus, och utan ordet "simulation". Exempel: *You can even play the planned day.*
+
+Sista raden svarar på frågan från början: *And yes. It fits.* Sedan en skylt: *The story is illustrative. The company, its people and its data are made up.*
+
+## Det som har tagits bort sedan version 2
+
+| Borta | Varför |
+|---|---|
+| 271 MB blev 3,3 MB | Kommer från den lokala appen. SveaFlow tar STEP upp till 60 MB. |
+| Ritningen blir 26 objekt | Kommer från den lokala appen. Ersatt av ritning med automatisk skala. |
+| Invändningen blir en regel | Finns inte i SveaFlow. Anteckningar finns och används i kapitel 6. |
+| "We don't simulate" | SveaFlow har en dagsimulering. Nu "the step before" plus export. |
 
 ## Öppet
 
 | Fråga | Påverkar |
 |---|---|
-| Hinner kanten byggas? | Kapitel 6 |
-| Vem spelar Jonas? | Kapitel 5 |
-| Engelsk eller svensk röst, egen eller syntetisk? | Hela filmen |
-| Art direction för schemabilderna | Kapitel 1, 2, 3 och 9 |
-| Vad heter det påhittade företaget? | Kapitel 1 och skylten |
+| Vad ger ritningsimporten på ett klick, och är det Saabs exempelritning? | Kapitel 3 |
+| Finns en tung modell att visa, och vilken siffra är mätt för den? | Kapitel 4 |
+| Döljs funktionerna i Shafir-underlaget till videon? | Hela filmen, hur rent det ser ut |
+| Vem spelar Jonas? Ska det vara någon som inte sett verktyget förut? | Kapitel 6 och 7 |
+| Röst: engelska, egen eller syntetisk? | Hela filmen |
+| Art direction för kapitel 1, 2 och 9 | Där appen inte syns |

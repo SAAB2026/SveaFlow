@@ -24,25 +24,23 @@ Grepp från oz0-filmerna och från Fern-formen. Namnen används i fältet `grepp
 
 ## Våra idéer, en i taget
 
-För varje idé: greppet, vad tittaren ser och vad tittaren ska förstå.
+För varje idé: greppet, vad tittaren ser och vad tittaren ska förstå. Status gäller SveaFlow enligt README på `main`.
 
-| Idé | Grepp | Tittaren ser | Tittaren förstår | Status |
+| Idé | Grepp | Tittaren ser | Tittaren förstår | I SveaFlow |
 |---|---|---|---|---|
-| Får det plats? | karta, genomlysning | Hallen ovanifrån, fri yta och använd yta i två toner, en siffra i m² | Frågan går att svara på direkt | Finns |
-| Ritning blir hall | skärmen-tar-över | Den platta ritningen lyfter till 3D, objekten dyker upp ett i taget, räknare till 26 | Man börjar från det man redan har | Finns |
-| Tungt blir lätt | räknare, sprängskiss, storleksjämförelse | Maskinen som ett moln av trianglar, räknaren går från 271 MB till 3,3 MB, maskinen blir en låda man drar | Riktiga modeller fungerar | Finns |
-| Insyn i andras steg | följ-saken, skärmen-tar-över | En person som inte sett verktyget förut, bara händerna och skärmen | Den som kan sitt steg kan bidra direkt, utan utbildning | Saknas: personen |
-| Uppdraget | karta, rött-till-grönt | Kraven som en lista bredvid hallen, ett blir rött när jiggen står i gången | Målet sätts uppifrån, kontrollen är automatisk | Finns |
-| Siffror från geometrin | genomlysning | Gången mäts upp med en linje, 1,7 m mot kravet 1,9 m | Det är mätt, inte gissat | Finns |
-| Förslag sida vid sida | sida-vid-sida | Två hallar bredvid varandra med namn på den som föreslog | Ett förslag är ett alternativ, inte kritik | Finns |
-| Invändningen blir en regel | följ-saken, rött-till-grönt | En kommentar i hallen blir en rad i uppdraget, ett förslag blir rött | Det som sägs på golvet glöms inte | Saknas |
-| Linser | genomlysning | Samma hall, olika färger beroende på roll | Alla ser samma sak ur sin synvinkel | Saknas |
-| Människan väljer | pausen | Verktyget stannar och väntar, en hand klickar "Choose" | AI:n bestämmer aldrig | Finns |
-| Spårbarhet | loggen | En kort lista med namn, regel och val | Beslutet går att följa i efterhand | Delvis |
-| Flöde mellan byggnader | karta | Byggnaderna som öar med linjer mellan | Helheten, inte bara en hall | Saknas |
-| Steget före | karta | De tunga verktygen till höger i kartan, layouten flyttar dit | Vi ersätter inget, vi kommer före | Export saknas |
-
-Idéer med status **Saknas** kan visas som animation, men rösten får inte säga att de finns i appen.
+| Får det plats? | karta, rött-till-grönt | Hallen med Status-linsen, gången mäts mot 1,9 m | Frågan går att svara på direkt | Live checks, Status |
+| Ritning blir hall | skärmen-tar-över | Den platta ritningen får skala och reser sig i 3D | Man börjar från det man redan har | PDF-import, automatisk skala |
+| Tungt blir lätt | räknare, sprängskiss | Trianglar som räknas ner, modellen landar med märket CAD | Riktiga modeller fungerar | Import CAD, provenance |
+| Överblick över andras steg | genomlysning | Samma hall, linsen byts med en svepning | Var och en ser sitt steg utan att lära sig de andras jobb | Lenses |
+| Arbetet vid jiggen | följ-saken | Jig focus: räckvidd, verktygsvagn, takt | Montörens fråga besvaras i samma modell | Jig focus |
+| Flödet | karta, genomlysning | Truckens väg blir lång, rutten ritas om | Flytten påverkar fler än den som flyttar | Flow, routes |
+| Synpunkter stannar kvar | följ-saken | En anteckning fästs i hallen | Det som sägs finns kvar på rätt ställe | Notes |
+| Förslag sida vid sida | sida-vid-sida | Två versioner med vad som flyttats och hur siffrorna ändras | Ett förslag är ett alternativ, inte kritik | Versions |
+| Människan väljer | pausen | Ask visar ett förslag, inget ändras förrän någon godkänner | AI:n bestämmer aldrig | Ask, Restore, Morph |
+| Spårbarhet | loggen | Historikens tidslinje | Beslutet går att följa i efterhand | History |
+| Flöde mellan byggnader | karta | Området med fem byggnader och flödena mellan dem | Helheten, inte bara en hall | Site |
+| Steget före | karta | Export som STEP och PDF | Vi ersätter inget, vi kommer före | Export |
+| Dagen | (högst en mening) | Den planerade dagen spelas upp | Bonus, inte huvudsaken | Day simulation. Säg inte "simulation". |
 
 ## Regler för förklaringen
 

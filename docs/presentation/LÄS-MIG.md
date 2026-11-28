@@ -8,7 +8,7 @@ Den här mappen handlar om berättelsen och om hur idéerna förklaras i bild. A
 
 ## Formen i en mening
 
-Som oz0-filmerna: filmen följer en ny maskin genom fyra personer på en förmiddag, från frågan "får den plats?" till ett beslut som en människa tar. Varje funktion visas när berättelsen behöver den.
+Som oz0-filmerna: filmen följer en ny jigg genom fyra personer på en förmiddag, från frågan "får den plats?" till ett beslut som en människa tar. Alla är kompetenta, men var och en ser sitt eget steg. I SveaFlow ser alla samma hall genom sin egen lins.
 
 ## Filerna
 
@@ -19,11 +19,11 @@ Som oz0-filmerna: filmen följer en ny maskin genom fyra personer på en förmid
 | [03-referenser.md](03-referenser.md) | Vad oz0-filmerna gör, kapitel för kapitel, och vad vi tar från ContentMachine |
 | [04-kontroll.md](04-kontroll.md) | Checklista före inlämning |
 | [05-forklaringsgrepp.md](05-forklaringsgrepp.md) | Verktygslådan: hur varje idé visas i bild, oberoende av stil |
-| [06-stammer-mot-sveaflow.md](06-stammer-mot-sveaflow.md) | Var utkastet krockar med SveaFlow och vad i SveaFlow som passar berättelsen. Läs den före rösten. |
+| [06-stammer-mot-sveaflow.md](06-stammer-mot-sveaflow.md) | Vad som ska kontrolleras i SveaFlow innan inspelning |
 
 ## Arbetsordning
 
-1. Läs `01-berattelse.md` och bestäm om kapitel 6, trucken, är med.
+1. Läs `01-berattelse.md` och gå igenom kontrollerna i `06-stammer-mot-sveaflow.md` i appen.
 2. Välj grepp för varje kapitel ur `05-forklaringsgrepp.md`.
 3. Skriv om rösten i scenplanen. Räkna med cirka 2,5 ord per sekund.
 4. Bestäm art direction och fyll i fälten `ad`.
@@ -31,4 +31,4 @@ Som oz0-filmerna: filmen följer en ny maskin genom fyra personer på en förmid
 
 ## Grundregeln
 
-Varje påstående i rösten har ett belägg i scenplanen, märkt **bekräftat** (Saab har sagt det), **mätt** (vi har mätt det) eller **vårt val** (vår idé). Ett påstående utan märkning stryks.
+Varje påstående i rösten har ett belägg i scenplanen, märkt **bekräftat** (Saab har sagt det), **mätt** (vi har mätt det), **finns** (står i SveaFlows README) eller **vårt val** (vår idé). Ett påstående utan märkning stryks.
