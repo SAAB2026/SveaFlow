@@ -27,6 +27,7 @@ import MiniMap from './ui/MiniMap';
 import UndoToast from './ui/UndoToast';
 import SiteTools from './ui/SiteTools';
 import HelpSheet from './ui/HelpSheet';
+import BuildingCard from './ui/BuildingCard';
 import { useShortcuts } from './ui/useShortcuts';
 import { useAutosave } from './services/useAutosave';
 const ImportPlan = lazy(() => import('./ui/ImportPlan'));
@@ -82,6 +83,7 @@ export default function App() {
       <Safe name="UndoToast"><UndoToast /></Safe>
       <Safe name="SiteTools"><SiteTools /></Safe>
       <Safe name="HelpSheet"><HelpSheet /></Safe>
+      <Safe name="BuildingCard"><BuildingCard /></Safe>
       <Safe name="Jump"><Suspense fallback={null}><Jump /></Suspense></Safe>
       {!started && <StartScreen />}
       {toast && <div className="toast" role="status" key={toast}>{toast}</div>}

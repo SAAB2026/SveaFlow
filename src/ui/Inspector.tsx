@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
-import { Lock, Unlock, Copy, Trash2, RotateCcw, ChevronDown, Minus, Plus, Check, X, TriangleAlert, Wrench } from 'lucide-react';
-import { useStore } from '../core/store';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Lock, Unlock, Copy, Trash2, RotateCcw, ChevronDown, Minus, Plus, Check, X, TriangleAlert, Wrench, Sparkles } from 'lucide-react';
+import { useStore, type Ghost } from '../core/store';
+import { suggestFix } from '../analysis/fix';
 import type { Item, DimSource, Flow } from '../core/types';
 import * as A from '../core/actions';
 import { stationLoad, taktMinutes } from '../analysis/station';
@@ -207,6 +208,36 @@ function Work({ item }: { item: Item }) {
   );
 }
 
+function FixButton({ item }: { item: Item }) {
+  const project = useStore(st => st.project);
+  const fix = useMemo(() => suggestFix(project, item.id), [project, item.id]);
+  const shown = useRef<Ghost | null>(null);
+  const hide = () => {
+    if (shown.current && useStore.getState().ghost === shown.current) useStore.getState().set({ ghost: null });
+    shown.current = null;
+  };
+  const show = () => {
+    if (!fix) return;
+    const g: Ghost = { items: [{ ...item, ...fix.patch }], label: fix.description };
+    shown.current = g;
+    useStore.getState().set({ ghost: g });
+  };
+  // A fresh suggestion (or leaving the card) drops a stale preview.
+  useEffect(() => hide, [fix]);
+  if (!fix) {
+    return <button className={s.fix} disabled title="No small move or turn clears this">No quick fix</button>;
+  }
+  return (
+    <button
+      className={s.fix} title={fix.description}
+      onPointerEnter={show} onPointerLeave={hide} onFocus={show} onBlur={hide}
+      onClick={() => { hide(); useStore.getState().apply({ t: 'updateItems', patches: [{ id: item.id, patch: fix.patch }] }, 'Fix'); }}
+    >
+      <Sparkles size={11} aria-hidden />Fix<span className="sr-only">: {fix.description}</span>
+    </button>
+  );
+}
+
 function Single({ item }: { item: Item }) {
   const apply = useStore(st => st.apply);
   const project = useStore(st => st.project);
@@ -230,6 +261,7 @@ function Single({ item }: { item: Item }) {
         <span className={s.tag} style={{ ['--c' as string]: STATUS_COLOR[st.status] }}>
           <StIcon size={11} strokeWidth={3} aria-hidden />{STATUS_WORD[st.status]}
         </span>
+        {st.status !== 'ok' && <FixButton item={item} />}
         {st.reasons.map(r => (
           <span key={r} className={s.tag} style={{ ['--c' as string]: STATUS_COLOR[REASON_STATUS[r]] }}>{REASON_LABEL[r]}</span>
         ))}
