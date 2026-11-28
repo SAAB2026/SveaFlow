@@ -249,6 +249,29 @@ group('suggestSpots', () => {
     expect(s.length + s2.length).toBeGreaterThan(0);
   }, 30000);
 
+  it('relaxes a crowded request step by step and says what gave', () => {
+    // Beside a busy machine: the search widens until it finds legal room.
+    const m = suggestSpots(P, 'cnc-mill', 3, { near: 'M4' });
+    expect(m.length).toBeGreaterThan(0);
+    const mill = catalogueEntries().find(a => a.id === 'cnc-mill')!.size;
+    for (const s of m) expectLegal(P, mill, s.poses);
+    // A full zone: the nearest zone that suits the kind, named in the reason.
+    const full = 'Zone 1 · Machining';
+    const z = suggestSpots(P, 'cnc-mill', 6, { zone: full });
+    expect(z.length).toBeGreaterThan(0);
+    for (const s of z) {
+      expectLegal(P, mill, s.poses);
+      if (s.poses.some(q => zonesOf(P, q).primary?.name !== full)) expect(s.why).toMatch(/no room in Zone 1 · Machining, nearest room in /);
+    }
+    // No room for all of them anywhere: as many as fit, and the count in the reason.
+    const tiny: Project = { ...P, items: [], zones: [], flows: [], hall: { ...P.hall, width: 6, depth: 3, walls: [], openings: [] } };
+    const few = suggestSpots(tiny, 'bench', 6);
+    expect(few.length).toBeGreaterThan(0);
+    expect(few[0].poses.length).toBeLessThan(6);
+    expect(few[0].why).toMatch(new RegExp(`^${few[0].poses.length} of 6 fit`));
+    expectLegal(tiny, catalogueEntries().find(a => a.id === 'bench')!.size, few[0].poses);
+  });
+
   it('answers within the time budget on every building of every preset', () => {
     const run = benchSpots();
     const sum = summarise(run);

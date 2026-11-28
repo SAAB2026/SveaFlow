@@ -968,8 +968,12 @@ interface Run {
   /** Said first in every reason when the request had to be relaxed. */
   notes: string[];
   step: number; rotations: number[]; gap: number; limit: number;
-  /** Probed grid poses: body, access overlap (-1 illegal) and cost once legal. */
-  memo: Map<string, { pose: Pose; b: Body; pen: number; cost?: number; why?: string[] }>;
+  /** Probed grid poses by rotation and grid cell: body, access overlap (-1 illegal) and cost once legal. */
+  memo: ({ pose: Pose; b: Body; pen: number; cost?: number; why?: string[] } | undefined)[];
+  /** Grid size of the memo. */
+  ni: number; nj: number;
+  /** Sorted legal poses per search box and pass, reused by later passes and fallbacks. */
+  lists: Map<string, Scored[]>;
 }
 
 function newRun(p: Project, asset: AssetArg, opts: SpotOpts, zone: string | undefined, base?: Run): Run | undefined {
@@ -981,11 +985,12 @@ function newRun(p: Project, asset: AssetArg, opts: SpotOpts, zone: string | unde
   if (zone && !inZone) return undefined;
   const target = base ? base.target : findTarget(ctx, opts.near);
   const wanted = base?.wanted ?? inZone?.name ?? (target ? target.zone?.name ?? zoneAt(ctx, { x: (target.bb.x0 + target.bb.x1) / 2, y: (target.bb.y0 + target.bb.y1) / 2 }).primary?.name : undefined);
+  const step = opts.step ?? Math.max(0.25, Math.min(1, Math.sqrt(ctx.W * ctx.D) / 60));
   return {
     p, ctx, rule: arg.rule, clearance: arg.clearance, size, shape: base?.shape ?? shaper(size, arg.clearance), opts, target, inZone, wanted, notes: [],
-    step: opts.step ?? Math.max(0.25, Math.min(1, Math.sqrt(ctx.W * ctx.D) / 60)),
-    rotations: opts.rotation !== undefined ? [norm360(opts.rotation)] : [0, 90, 180, 270],
-    gap: opts.gap ?? 0, limit: Math.max(1, opts.limit ?? 3), memo: new Map(),
+    step, rotations: opts.rotation !== undefined ? [norm360(opts.rotation)] : [0, 90, 180, 270],
+    gap: opts.gap ?? 0, limit: Math.max(1, opts.limit ?? 3),
+    memo: [], ni: Math.floor(ctx.W / step) + 2, nj: Math.floor(ctx.D / step) + 2, lists: new Map(),
   };
 }
 
@@ -1049,7 +1054,7 @@ function layout(r: Run, n: number): Suggestion[] {
 }
 
 function spots(r: Run, n: number, strict: boolean, fallback: boolean): Suggestion[] {
-  const { p, ctx, rule, size, clearance, target, inZone, opts, step, rotations, gap, limit, memo, shape } = r;
+  const { p, ctx, rule, size, clearance, target, inZone, opts, step, rotations, gap, limit, memo, shape, ni, nj } = r;
 
   let pattern: Exclude<Pattern, 'auto'> = opts.pattern && opts.pattern !== 'auto' ? opts.pattern : 'single';
   if (n > 1 && (!opts.pattern || opts.pattern === 'auto' || opts.pattern === 'single')) {
@@ -1067,20 +1072,24 @@ function spots(r: Run, n: number, strict: boolean, fallback: boolean): Suggestio
 
   // Every grid pose in the box, legal under this pass, cheapest first. Probes are memoised for the whole request.
   const singles = (bx: Box, extra: Body[] = []): Scored[] => {
+    const lkey = extra.length ? '' : `${strict}|${bx.x0}|${bx.y0}|${bx.x1}|${bx.y1}`;
+    const known = lkey ? r.lists.get(lkey) : undefined;
+    if (known) return known;
     const out: Scored[] = [];
-    for (const rot of rotations) {
+    for (let ri = 0; ri < rotations.length; ri++) {
+      const rot = rotations[ri];
       const q = rot % 180 === 90;
       const hx = (q ? size.d : size.w) / 2, hy = (q ? size.w : size.d) / 2;
       const i0 = Math.ceil((bx.x0 + hx) / step - 1e-9), j0 = Math.ceil((bx.y0 + hy) / step - 1e-9);
       for (let i = i0; i * step <= bx.x1 - hx + 1e-9; i++) {
         for (let j = j0; j * step <= bx.y1 - hy + 1e-9; j++) {
-          const key = `${rot}|${i}|${j}`;
-          let m = memo.get(key);
+          const key = (ri * ni + i) * nj + j;
+          let m = memo[key];
           if (!m) {
             const pose = { x: +(i * step).toFixed(3), y: +(j * step).toFixed(3), rotation: rot };
             const b = shape(pose);
             m = { pose, b, pen: probe(ctx, b, inZone) };
-            memo.set(key, m);
+            memo[key] = m;
           }
           if (m.pen < 0 || (strict && m.pen > 0.05)) continue;
           if (extra.length && hitsAny(m.b, extra)) continue;
@@ -1089,7 +1098,9 @@ function spots(r: Run, n: number, strict: boolean, fallback: boolean): Suggestio
         }
       }
     }
-    return out.sort((a, c) => a.cost - c.cost);
+    out.sort((a, c) => a.cost - c.cost);
+    if (lkey) r.lists.set(lkey, out);
+    return out;
   };
 
   const results: Suggestion[] = [];
