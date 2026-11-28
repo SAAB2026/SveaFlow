@@ -141,9 +141,7 @@ button, input { font: inherit; color: inherit; }
 @keyframes rise { from { opacity: 0; transform: translate(-50%, 8px); } }
 
 /* Library retract tab: part of the sidebar, middle of its right edge; the panel slides softly */
-@property --sidebar-w { syntax: '<length>'; inherits: true; initial-value: 280px; }
-.app { transition: --sidebar-w 280ms cubic-bezier(.2, .8, .2, 1); }
-.app > aside[aria-label='Sidebar'] { width: 280px; transition: transform 280ms cubic-bezier(.2, .8, .2, 1); }
+.app > aside[aria-label='Sidebar'] { width: 280px; transition: transform 240ms cubic-bezier(.22, 1, .36, 1); }
 .app[data-rail='closed'] { --sidebar-w: 0px; --stage-left: 0px; }
 .app[data-rail='closed'] > aside[aria-label='Sidebar'] { transform: translateX(-100%); box-shadow: none; }
 .rail-tab {
@@ -151,12 +149,12 @@ button, input { font: inherit; color: inherit; }
   display: grid; place-items: center; width: 18px; height: 56px; padding: 0; margin-left: -1px;
   border: 1px solid var(--line); border-left: 0; border-radius: 0 10px 10px 0;
   background: inherit; background-color: var(--sb-bg, var(--sidebar)); color: var(--muted); cursor: pointer;
-  transition: color var(--fast), width var(--fast) var(--ease);
+  transition: color var(--fast);
 }
-.rail-tab:hover { color: var(--ink); width: 22px; }
+.rail-tab:hover { color: var(--ink); }
 .app[data-rail='closed'] .rail-tab { margin-left: 0; width: 22px; box-shadow: var(--shadow); }
 .rail-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-@media (prefers-reduced-motion: reduce) { .app, .app > aside[aria-label='Sidebar'] { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .app > aside[aria-label='Sidebar'] { transition: none; } }
 
 /* Library toggle, small screens only */
 .nav-toggle, .nav-scrim { display: none; }
