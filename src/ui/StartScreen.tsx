@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Play } from 'lucide-react';
 import { LogoGlyph } from './catalogIcons';
 import { useStore } from '../core/store';
 import { asSiteProject } from '../core/site';
@@ -30,9 +31,11 @@ export default function StartScreen() {
   const [blank, setBlank] = useState(false);
   const [w, setW] = useState('30');
   const [d, setD] = useState('20');
+  const root = useRef<HTMLDivElement>(null);
 
   useEffect(() => { if (!started) setGone(false); }, [started]);
 
+  const demo = useMemo(() => { try { return sampleSite(); } catch { return null; } }, []);
   const quick = useMemo(() => PRESETS.flatMap(p => {
     try { return [{ id: p.id, name: p.name, tagline: p.tagline, project: p.build() }]; } catch { return []; }
   }), []);
@@ -50,6 +53,17 @@ export default function StartScreen() {
     e?.preventDefault();
     useStore.getState().load(blankProject(clampDim(parseFloat(w)), clampDim(parseFloat(d))));
     begin();
+  };
+
+  // Keyboard focus starts here and stays inside the page while it is open.
+  useEffect(() => { if (!started) root.current?.focus({ preventScroll: true }); }, [started]);
+  const trapTab = (e: React.KeyboardEvent) => {
+    if (e.key !== 'Tab' || !root.current) return;
+    const list = [...root.current.querySelectorAll<HTMLElement>('button:not([tabindex="-1"]), input')];
+    if (!list.length) return;
+    const first = list[0], last = list[list.length - 1], at = document.activeElement;
+    if (e.shiftKey && (at === first || at === root.current)) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && at === last) { e.preventDefault(); first.focus(); }
   };
 
   useEffect(() => {
@@ -70,45 +84,66 @@ export default function StartScreen() {
   return (
     <div
       className={`${s.root} ${started ? s.out : ''}`}
+      ref={root} tabIndex={-1} onKeyDown={trapTab}
       role="dialog" aria-modal="true" aria-labelledby="ss-title"
       onTransitionEnd={e => { if (started && e.target === e.currentTarget) setGone(true); }}
     >
-      <div className={s.card}>
-        <span className={s.logo}><LogoGlyph size={36} /></span>
-        <h1 id="ss-title" className={s.title}>Plan your factory.</h1>
-        <p className={s.sub}>Place real equipment. See the flow instantly.</p>
+      <header className={s.brand}>
+        <span className={s.logo}><LogoGlyph size={18} /></span>
+        <span className={s.word}>SveaFlow</span>
+      </header>
 
-        <button className={s.primary} onClick={openSample}>Start building</button>
+      <main className={s.hero}>
+        <div className={s.copy}>
+          <h1 id="ss-title" className={s.title}>Plan your factory in&nbsp;3D.</h1>
+          <p className={s.sub}>Lay out the site and machines, then simulate the day.</p>
 
-        <button className={s.link} onClick={watchTour}>Watch a 40-second tour</button>
+          <div className={s.actions}>
+            <button className={s.primary} onClick={openSample} aria-keyshortcuts="Enter">
+              Start building
+            </button>
+            <button className={s.secondary} onClick={watchTour}>
+              <span className={s.play}><Play size={12} fill="currentColor" aria-hidden /></span>
+              Watch tour
+              <span className={s.dur}>40 s</span>
+            </button>
+          </div>
 
-        <div className={s.links}>
-          <button className={s.link} onClick={fromDrawing}>Import drawing</button>
-          <span aria-hidden="true" className={s.dot}>·</span>
-          <button className={s.link} onClick={() => setBlank(b => !b)} aria-expanded={blank}>Blank hall</button>
+          <div className={s.more}>
+            <button className={s.link} onClick={() => setBlank(b => !b)} aria-expanded={blank}>Blank hall</button>
+            <span aria-hidden="true" className={s.dot} />
+            <button className={s.link} onClick={fromDrawing}>Import drawing</button>
+          </div>
+
+          {blank && (
+            <form className={s.blank} onSubmit={createBlank} aria-label="Blank hall size">
+              <label><input type="number" inputMode="decimal" min={4} max={200} step={0.5} value={w} onChange={e => setW(e.target.value)} aria-label="Hall width in metres" autoFocus /></label>
+              <span aria-hidden="true">×</span>
+              <label><input type="number" inputMode="decimal" min={4} max={200} step={0.5} value={d} onChange={e => setD(e.target.value)} aria-label="Hall depth in metres" /></label>
+              <span className={s.unit}>m</span>
+              <button type="submit" className={s.create}>Create</button>
+            </form>
+          )}
         </div>
 
-        {blank && (
-          <form className={s.blank} onSubmit={createBlank} aria-label="Blank hall size">
-            <label>Width<input type="number" inputMode="decimal" min={4} max={200} step={0.5} value={w} onChange={e => setW(e.target.value)} aria-label="Hall width in metres" /></label>
-            <span aria-hidden="true">×</span>
-            <label>Depth<input type="number" inputMode="decimal" min={4} max={200} step={0.5} value={d} onChange={e => setD(e.target.value)} aria-label="Hall depth in metres" /></label>
-            <span className={s.unit}>m</span>
-            <button type="submit" className={s.create}>Create</button>
-          </form>
-        )}
-
-      </div>
-
-      <div className={s.presets} role="list" aria-label="Example sites">
-        {quick.map(q => (
-          <button key={q.id} role="listitem" className={s.preset} onClick={() => loadPreset(q.id)} aria-label={`${q.name}. ${q.tagline}`}>
-            <span className={s.mini}><SitePreview project={q.project} /></span>
-            <span className={s.presetName}>{q.name}</span>
-            <span className={s.tag}>{q.tagline}</span>
+        {demo && (
+          <button className={s.stage} onClick={openSample} tabIndex={-1} aria-hidden="true">
+            <span className={s.art}><SitePreview project={demo} /></span>
           </button>
-        ))}
-      </div>
+        )}
+      </main>
+
+      <footer className={s.examples}>
+        <h2 className={s.label}>Examples</h2>
+        <div className={s.grid} role="list">
+          {quick.map(q => (
+            <button key={q.id} role="listitem" className={s.preset} onClick={() => loadPreset(q.id)} title={q.tagline} aria-label={`${q.name}. ${q.tagline}`}>
+              <span className={s.mini}><SitePreview project={q.project} /></span>
+              <span className={s.presetName}>{q.name}</span>
+            </button>
+          ))}
+        </div>
+      </footer>
     </div>
   );
 }
