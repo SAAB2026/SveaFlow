@@ -68,7 +68,7 @@ export default function WeatherChip() {
             <SkyIcon size={22} aria-hidden />
             <div className={s.headText}>
               <b>{fmt(now.tempC)} °C · {sky.label}</b>
-              <span>{loc.name ?? 'Site'} · now</span>
+              <span>{loc.name ?? 'Site'}</span>
             </div>
             <button type="button" className={s.icon} aria-label="Refresh" title="Refresh"
               onClick={() => void load(loc.lat, loc.lon, { force: true })}>
@@ -77,29 +77,24 @@ export default function WeatherChip() {
             <button type="button" className={s.icon} aria-label="Close" onClick={() => setOpen(false)}><X size={15} /></button>
           </div>
 
-          <div className={s.status} style={{ ['--c' as string]: COLOR[v.status] }}>
-            <span className={s.badge}>{WORD[v.status]}</span>
-            <span className={s.what}>Outdoor work</span>
-          </div>
           {v.reasons.length > 0 && <ul className={s.reasons}>{v.reasons.map(r => <li key={r}>{r}</li>)}</ul>}
           {change && <div className={s.warn} style={{ ['--c' as string]: COLOR[change.status] }}>{WORD[change.status]} from {change.at}</div>}
 
           <div className={s.rows}>
             <div><span>Wind</span><span className={s.wind}>
               {now.windFromDeg !== undefined && <Navigation size={12} aria-hidden style={{ transform: `rotate(${(now.windFromDeg + 180) % 360}deg)` }} />}
-              {fmt(now.windMs)} m/s{now.windFromDeg !== undefined ? ` from ${compass8(now.windFromDeg)}` : ''}
+              {fmt(now.windMs)} m/s{now.windFromDeg !== undefined ? ` ${compass8(now.windFromDeg)}` : ''} · gusts {fmt(now.gustMs)}
             </span></div>
-            <div><span>Gusts</span><span>{fmt(now.gustMs)} m/s</span></div>
             <div><span>{now.snowCm > 0 ? 'Snow' : 'Rain'}</span><span>{now.snowCm > 0 ? `${fmt(now.snowCm, 1)} cm/h` : `${fmt(now.precipMm, 1)} mm/h`}</span></div>
           </div>
 
           <div className={s.strip} role="img" aria-label="Outdoor status for the next hours">
-            {weather.hours.map(h => {
+            {weather.hours.map((h, i) => {
               const st = outdoorVerdict(h).status;
               return (
                 <span key={h.time} className={s.hour} title={`${h.time.slice(11, 16)} · ${WORD[st]} · ${fmt(h.tempC)} °C · gusts ${fmt(h.gustMs)} m/s`}>
                   <i style={{ background: COLOR[st] }} />
-                  <small>{h.time.slice(11, 13)}</small>
+                  <small>{i % 3 === 0 ? h.time.slice(11, 13) : ' '}</small>
                 </span>
               );
             })}

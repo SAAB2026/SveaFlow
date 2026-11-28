@@ -18,7 +18,7 @@ div.chip { position: absolute; right: 112px; bottom: 16px; z-index: 20; cursor: 
 .dot { width: 8px; height: 8px; border-radius: 999px; flex: none; }
 
 .card {
-  position: absolute; right: 0; bottom: calc(var(--h-control) + 10px); width: 280px;
+  position: absolute; right: 0; bottom: calc(var(--h-control) + 44px); /* clears the map credit above the chip */ width: 280px;
   padding: 12px 14px 10px; border: 1px solid var(--line); border-radius: var(--radius-panel);
   background: var(--panel); color: var(--ink); box-shadow: var(--shadow-lg);
   display: grid; gap: 10px; font-size: 13px;
@@ -31,12 +31,6 @@ div.chip { position: absolute; right: 112px; bottom: 16px; z-index: 20; cursor: 
 .icon { flex: none; width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: 999px; background: transparent; color: var(--muted); cursor: pointer; }
 .icon:hover { background: var(--hover); color: var(--ink); }
 
-.status { display: flex; align-items: center; gap: 8px; }
-.badge {
-  padding: 2px 10px; border-radius: 999px; font-weight: 650; font-size: 12px;
-  color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent);
-}
-.what { color: var(--muted); font-size: 12px; }
 .reasons { margin: -2px 0 0; padding: 0 0 0 16px; display: grid; gap: 2px; font-size: 12px; }
 .warn { font-size: 12px; font-weight: 600; color: var(--c); }
 
