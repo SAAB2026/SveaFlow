@@ -1,115 +1,157 @@
 import { test, expect, type Page } from '@playwright/test';
 
 const SHOTS = 'tests/e2e/__shots__';
-const count = async (p: Page) => (await p.evaluate(() => (window as any).__svea.getState().project.items.length)) as number;
-const hallTab = (p: Page) => p.getByRole('tab', { name: /In hall/ });
+const S = (p: Page, fn: string) => p.evaluate(`(${fn})(window.__svea.getState())`);
+const count = async (p: Page) => (await S(p, 's => s.project.items.length')) as number;
+const placing = async (p: Page) => (await S(p, 's => !!s.placing')) as boolean;
+const view = async (p: Page) => (await S(p, 's => s.view')) as string;
+const lensBtn = (p: Page) => p.getByRole('button', { name: /lens$/ });
+const BENIGN = /font|WebGL|GPU stall|swiftshader|GL Driver|ReadPixels/i;
 
-test('demo journey', async ({ page }) => {
+test('product journey', async ({ page }) => {
+  test.setTimeout(240_000);
   const pageErrors: string[] = [];
   const consoleErrors: string[] = [];
   page.on('pageerror', e => pageErrors.push(e.message));
   page.on('console', m => { if (m.type() === 'error') consoleErrors.push(m.text()); });
+  const canvasBox = async () => (await page.locator('canvas').first().boundingBox())!;
 
+  // 1 start
   await page.goto('/');
   await page.evaluate(() => { try { localStorage.clear(); indexedDB.databases?.().then(d => d.forEach(x => x.name && indexedDB.deleteDatabase(x.name))); } catch {} });
   await page.reload();
-  await page.getByRole('button', { name: 'Open sample workshop' }).click();
-  await expect(page.locator('canvas').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Start building' }).click();
+  await expect(page.locator('canvas').first()).toBeVisible({ timeout: 30_000 });
+  await expect.poll(() => view(page), { timeout: 20_000 }).toBe('site');
+  expect(await S(page, 's => s.project.buildings.length')).toBe(5);
+  await expect(page.getByRole('tab', { name: /On site/ })).toBeVisible();
+  await page.waitForTimeout(2000);
+  await page.screenshot({ path: `${SHOTS}/j1-site.png` });
+
+  // 2 enter workshop
+  await page.evaluate(() => { const w = window as any; w.__svea.getState().apply({ t: 'enterBuilding', id: 'b_workshop' }); w.__svea.getState().set({ view: 'orbit' }); });
+  await expect.poll(() => count(page), { timeout: 20_000 }).toBe(37);
+  await expect(page.getByRole('tab', { name: /In building/ })).toContainText('37');
   await page.waitForTimeout(2500);
-  await expect(page.getByRole('button', { name: /Layout score \d+ of 100/ })).toBeVisible();
-  await page.screenshot({ path: `${SHOTS}/j1-start.png` });
+  await page.screenshot({ path: `${SHOTS}/j2-workshop.png` });
 
-  await expect(hallTab(page)).toContainText('37');
-  expect(await count(page)).toBe(37);
-
-  // place from library, in plan view
+  // 3 place workbench
   await page.keyboard.press('1');
   await page.getByRole('tab', { name: 'Library' }).click();
-  await page.locator('[data-asset]').filter({ hasText: 'Workbench' }).first().click();
-  expect(await page.evaluate(() => !!(window as any).__svea.getState().placing)).toBe(true);
-  const box = (await page.locator('canvas').first().boundingBox())!;
+  const row = () => page.locator('[data-asset]').filter({ hasText: 'Workbench' }).first();
+  await row().click();
+  expect(await placing(page)).toBe(true);
+  const box = await canvasBox();
   let placed = false;
-  for (const [fx, fy] of [[0.55, 0.5], [0.6, 0.3], [0.5, 0.7], [0.7, 0.6], [0.45, 0.3], [0.75, 0.4]]) {
+  for (const [fx, fy] of [[0.55, 0.5], [0.6, 0.3], [0.5, 0.7], [0.7, 0.6], [0.45, 0.3], [0.75, 0.4], [0.4, 0.6]]) {
     const x = box.x + box.width * fx, y = box.y + box.height * fy;
     await page.mouse.move(x - 20, y - 20); await page.mouse.move(x, y, { steps: 4 });
-    await page.waitForTimeout(150);
+    await page.waitForTimeout(200);
     await page.mouse.click(x, y);
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(400);
     if ((await count(page)) === 38) { placed = true; break; }
-    if (!(await page.evaluate(() => !!(window as any).__svea.getState().placing))) {
-      await page.locator('[data-asset]').filter({ hasText: 'Workbench' }).first().click();
-    }
+    if (!(await placing(page))) await row().click();
   }
-  await page.screenshot({ path: `${SHOTS}/j2-placed.png` });
+  await page.screenshot({ path: `${SHOTS}/j3-placed.png` });
   expect(placed, 'workbench placed by clicking floor').toBe(true);
-  await expect(hallTab(page)).toContainText('38');
-
   await page.keyboard.press('Escape');
   await page.keyboard.press('Control+z');
-  await expect(hallTab(page)).toContainText('37');
+  await expect.poll(() => count(page)).toBe(37);
   await page.keyboard.press('Control+y');
-  await expect(hallTab(page)).toContainText('38');
+  await expect.poll(() => count(page)).toBe(38);
 
-  for (const v of ['3D', 'Walk', 'Plan']) {
-    await page.getByRole('tab', { name: v, exact: true }).click();
-    await page.waitForTimeout(1200);
-    await expect(page.getByRole('tab', { name: v, exact: true })).toHaveAttribute('aria-selected', 'true');
-    await page.screenshot({ path: `${SHOTS}/j3-view-${v}.png` });
-  }
-  await page.getByRole('tab', { name: '3D', exact: true }).click();
-  await page.keyboard.press('f'); await page.waitForTimeout(600);
-  await page.screenshot({ path: `${SHOTS}/j4-flow.png` });
-  await page.keyboard.press('x'); await page.waitForTimeout(600);
-  await page.screenshot({ path: `${SHOTS}/j4-xray.png` });
-  await page.keyboard.press('x'); await page.keyboard.press('f');
+  // 4 holding
+  await page.getByRole('tab', { name: 'Library' }).click();
+  await row().click();
+  expect(await placing(page)).toBe(true);
+  const b2 = await canvasBox();
+  const cx = b2.x + b2.width * 0.55, cy = b2.y + b2.height * 0.5;
+  await page.mouse.move(cx, cy, { steps: 3 });
+  await page.mouse.wheel(0, 120);
+  await page.waitForTimeout(500);
+  expect(await placing(page), 'still holding after wheel').toBe(true);
+  await page.mouse.click(cx, cy, { button: 'right' });
+  await page.waitForTimeout(500);
+  expect(await placing(page), 'right-click clears hand').toBe(false);
+  expect(await count(page)).toBe(38);
 
-  // versions
+  // 5 jump
+  await page.keyboard.press('Control+p');
+  const jump = page.getByRole('dialog', { name: 'Jump to' });
+  await expect(jump).toBeVisible();
+  await page.getByPlaceholder('Jump to…').fill('M1');
+  await page.waitForTimeout(400);
+  await page.keyboard.press('Enter');
+  await expect(jump).toHaveCount(0);
+  await expect.poll(() => S(page, 's => JSON.stringify([s.selection, s.selected, s.focus]).includes("it_m1")'), { timeout: 10_000 }).toBe(true);
+  await page.screenshot({ path: `${SHOTS}/j5-jump.png` });
+
+  // 6 lens
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  const before = (await lensBtn(page).textContent()) ?? '';
+  await page.keyboard.press('l');
+  await expect.poll(async () => (await lensBtn(page).textContent()) ?? '').not.toBe(before);
+  await page.screenshot({ path: `${SHOTS}/j6-lens.png` });
+
+  // 7 day reel
+  const v0 = await view(page);
+  const day = page.getByRole('button', { name: 'Day', exact: true });
+  await day.click();
+  const reel = page.getByRole('region', { name: 'Working day' });
+  await expect(reel.getByRole('button', { name: /Play|Pause/ })).toBeVisible({ timeout: 15_000 });
+  await page.screenshot({ path: `${SHOTS}/j7-day.png` });
+  await day.click();
+  await expect(reel).toHaveCount(0);
+  expect(await view(page)).toBe(v0);
+
+  // 8 world
+  await page.getByRole('button', { name: 'World map' }).click();
+  await expect.poll(() => view(page)).toBe('world');
+  const enter = page.getByRole('button', { name: /Enter site/ });
+  await expect(enter).toBeVisible({ timeout: 30_000 });
+  await page.screenshot({ path: `${SHOTS}/j8-world.png` });
+  await enter.click();
+  await expect.poll(() => view(page), { timeout: 30_000 }).toBe('site');
+
+  // 9 versions + share
   await page.getByRole('button', { name: 'More' }).click();
   await page.getByRole('menuitem', { name: 'Versions' }).click();
   const drawer = page.getByRole('complementary', { name: 'Versions' });
   await expect(drawer).toBeVisible();
   await drawer.getByRole('button', { name: /Save version/ }).click();
-  await expect(drawer.getByText('No versions yet')).toHaveCount(0);
-  expect(await page.evaluate(() => (window as any).__svea.getState().project.proposals.length)).toBeGreaterThanOrEqual(1);
-  await page.screenshot({ path: `${SHOTS}/j5-versions.png` });
+  await expect.poll(() => S(page, 's => s.project.proposals.length')).toBeGreaterThanOrEqual(1);
+  await page.screenshot({ path: `${SHOTS}/j9-versions.png` });
   await drawer.getByRole('button', { name: 'Close' }).click();
-
-  // share download
   await page.getByRole('button', { name: /Share/ }).click();
   const [dl] = await Promise.all([
-    page.waitForEvent('download', { timeout: 15000 }),
-    page.getByText('Project file').first().click(),
+    page.waitForEvent('download', { timeout: 15_000 }),
+    page.getByRole('menuitem', { name: /Project file/ }).click(),
   ]);
   expect(dl.suggestedFilename()).toMatch(/\.json$/);
   await page.keyboard.press('Escape');
 
-  // assistant
-  const before = await count(page);
-  await page.locator('canvas').first().click({ position: { x: 5, y: 5 }, force: true }).catch(() => {});
-  await page.keyboard.press('/');
-  const input = page.getByLabel('Describe a change');
-  await expect(input).toBeVisible();
-  await input.fill('Fit a sub-assembly jig near storage without reducing the corridor');
-  await input.press('Enter');
-  const card = page.getByRole('article').first();
-  await expect(card).toBeVisible({ timeout: 20000 });
-  await page.screenshot({ path: `${SHOTS}/j6-proposals.png` });
-  await card.getByRole('button', { name: 'Apply' }).click();
-  await page.waitForTimeout(800);
-  expect(await count(page)).toBeGreaterThan(before);
-  await page.screenshot({ path: `${SHOTS}/j7-applied.png` });
-  const afterApply = await count(page);
+  // 10 presets
+  await page.getByRole('button', { name: /^Project menu/ }).click();
+  await page.getByRole('menuitem', { name: /Presets/ }).click();
+  const dlg = page.getByRole('dialog', { name: 'Presets' });
+  await expect(dlg).toBeVisible();
+  await dlg.locator('button[data-card="airfield"]').click();
+  await expect(dlg).toHaveCount(0);
+  await expect.poll(() => S(page, 's => JSON.stringify(s.project.site.elements).toLowerCase().includes("runway")'), { timeout: 20_000 }).toBe(true);
+  expect(await view(page)).toBe('site');
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: `${SHOTS}/j10-airfield.png` });
 
-  // reload persistence
+  // 11 reload
   await page.waitForTimeout(2500);
   await page.reload();
-  await page.waitForTimeout(2500);
-  const startVisible = await page.getByRole('button', { name: 'Open sample workshop' }).isVisible().catch(() => false);
-  const persisted = startVisible ? null : await count(page);
-  console.log(`RELOAD: ${startVisible ? 'start screen appears' : `state persisted items=${persisted} (expected ${afterApply})`}`);
-  await page.screenshot({ path: `${SHOTS}/j8-reload.png` });
-  if (!startVisible) expect(persisted).toBe(afterApply);
+  await page.waitForTimeout(3000);
+  expect(await S(page, 's => s.started')).toBe(true);
+  expect(await S(page, 's => s.project.buildings.length')).toBeGreaterThan(0);
+  expect(await S(page, 's => JSON.stringify(s.project.site.elements).toLowerCase().includes("runway")')).toBe(true);
+  await page.screenshot({ path: `${SHOTS}/j11-reload.png` });
 
-  console.log('CONSOLE ERRORS:', JSON.stringify(consoleErrors));
+  console.log('BENIGN CONSOLE:', JSON.stringify(consoleErrors.filter(e => BENIGN.test(e))));
+  console.log('CONSOLE ERRORS:', JSON.stringify(consoleErrors.filter(e => !BENIGN.test(e))));
   expect(pageErrors).toEqual([]);
 });

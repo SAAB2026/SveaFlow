@@ -104,6 +104,8 @@ export interface Proposal {
   author: 'user' | 'assistant';
   note?: string;
   snapshot: DocCore;
+  /** Whole-site snapshot (all buildings with live docs, site elements and flows) for site-level versions. */
+  siteSnapshot?: { site: Site; buildings: Building[]; activeBuildingId: Id };
 }
 
 export interface DocCore {
