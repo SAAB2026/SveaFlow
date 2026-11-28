@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { MoreHorizontal, History, Waypoints, Moon, Sun, Volume2, VolumeX, Keyboard, Play, Sparkles, Share, CloudSun, PencilRuler, Lightbulb, Clapperboard } from 'lucide-react';
+import { MoreHorizontal, History, Waypoints, Moon, Sun, Volume2, VolumeX, Keyboard, Play, Share, CloudSun, PencilRuler, Lightbulb, Clapperboard } from 'lucide-react';
+import Helmet from '../jarvis/ui/Helmet';
 import { openHallEditor } from './HallEditor';
 import { openInsights } from './Insights';
 import { openStory } from './StoryPanel';
@@ -82,7 +83,7 @@ export default function OverflowMenu({ folded, onPresent, onAsk, onShare }: Prop
         <div className="menu" role="menu" aria-label="More" onKeyDown={onMenuKey}>
           {folded?.ask && (
             <button role="menuitem" className="menu-item" onClick={act(() => onAsk?.())}>
-              <Sparkles size={16} aria-hidden />Ask<span className="end"><kbd className="kbd">/</kbd></span>
+              <Helmet size={16} />Ask<span className="end"><kbd className="kbd">/</kbd></span>
             </button>
           )}
           {folded?.present && (

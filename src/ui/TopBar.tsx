@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Sparkles, TriangleAlert } from 'lucide-react';
+import { ChevronDown, TriangleAlert } from 'lucide-react';
+import Helmet from '../jarvis/ui/Helmet';
 import { useStore } from '../core/store';
 import type { ViewMode } from '../core/types';
 import { siteStatus } from '../analysis/siteRoute';
@@ -134,7 +135,7 @@ export default function TopBar() {
         <div className={showPresent ? 'tr-slot' : 'tr-slot off'}><PresentButton /></div>
         {showAsk && (
           <button className="ask-btn" title="Ask (/)" aria-label="Ask" aria-keyshortcuts="/" onClick={ask}>
-            <Sparkles size={15} aria-hidden />
+            <Helmet size={15} />
             <span className="txt">Ask</span>
           </button>
         )}

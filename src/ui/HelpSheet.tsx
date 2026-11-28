@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   Move3d, ZoomIn, Layers, MousePointerClick, Globe, PackagePlus, RotateCw, XCircle, PaintBucket,
-  Copy, Ruler, Workflow, Eye, Clapperboard, CloudSun, History, StickyNote, Search, Sparkles, } from 'lucide-react';
+  Copy, Ruler, Workflow, Eye, Clapperboard, CloudSun, History, StickyNote, Search, } from 'lucide-react';
+import Helmet from '../jarvis/ui/Helmet';
 import s from './HelpSheet.module.css';
 import CloseButton from './CloseButton';
 
@@ -31,7 +32,7 @@ const COLS: [string, Tile[]][] = [
     [<History size={16} />, 'History', ['H']],
     [<StickyNote size={16} />, 'Notes', ['N']],
     [<Search size={16} />, 'Jump anywhere', ['Ctrl', 'P']],
-    [<Sparkles size={16} />, 'Ask', ['/']],
+    [<Helmet size={16} />, 'Ask', ['/']],
   ]],
 ];
 
