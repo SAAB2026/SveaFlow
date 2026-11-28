@@ -121,9 +121,10 @@ export function buildScript(ctx: ScriptCtx): Chapter[] {
       const sim = useSimStore.getState();
       sim.setScenario({ demandFactor: 3 });
       if (!useSimStore.getState().on) useSimStore.getState().toggle();
-      useSimStore.getState().setSpeed(60);
       useSimStore.getState().play();
     } },
+    // The day reel picks its own speed when the day starts: take the fast one just after.
+    { at: 150, run: () => useSimStore.getState().setSpeed(60) },
     { at: 2600, run: followBusiest },
     { at: 5200, run: followBusiest },
     { at: 7600, run: () => {

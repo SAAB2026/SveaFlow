@@ -10,10 +10,11 @@ import { runAct } from '../../jarvis/core/act';
 
 /** Requests tried in order; the first one the local parser turns into a placement plays. */
 export const ASKS = [
-  'Four workbenches along the north wall',
-  'Four racks along the north wall',
-  'Three workbenches in a row',
-  'Three racks in a row',
+  'Place four workbenches along the north wall',
+  'Place four workbenches along the south wall',
+  'Place four racks along the north wall',
+  'Place three workbenches in a row',
+  'Place two workbenches',
 ];
 
 export interface PilotRun { ask: string; reply: string; label: string | null; items: Item[]; depth: number }
