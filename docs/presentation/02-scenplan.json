@@ -1,0 +1,284 @@
+{
+  "om": {
+    "beskrivning": "Pitchfilmen kapitel för kapitel, i oz0-formen. Formatet bygger på ContentMachines scene_plan, förenklat. Rösten är ett utkast på engelska.",
+    "uppdaterad": "2026-11-28",
+    "version": 3,
+    "mal_langd_sekunder": 300,
+    "ord_per_sekund": 2.5,
+    "falt": {
+      "kapitel": "Kapitlets namn, som i YouTube-kapitel",
+      "klocka": "Tidsstämpeln i hörnet",
+      "del": "problem, losning eller varde",
+      "tittarens_fraga": "Vad tittaren undrar när scenen börjar",
+      "rost": "Det som sägs",
+      "bild": "Vad som syns, utan stil",
+      "grepp": "Namn ur 05-forklaringsgrepp.md",
+      "kalla": "app, animation, film eller blandat",
+      "belagg": "Varje påstående: text och status (bekräftat, mätt, vårt val)",
+      "ad": "Art direction, fylls i senare",
+      "lage": "finns, saknas eller osäkert"
+    },
+    "status": "Första utkastet. Scenariot är inte bestämt."
+  },
+  "scener": [
+    {
+      "id": "k1",
+      "kapitel": "A machine on Monday",
+      "start": "0:00",
+      "sekunder": 30,
+      "klocka": "Thu 08:40",
+      "tittarens_fraga": "",
+      "rost": "Thursday, twenty to nine. A new machine arrives on Monday. Hall two is already full. Twenty-two by thirteen metres, five zones, one main aisle. Will it fit?",
+      "bild": "Hallen ovanifrån som schema, full. En ny ruta svävar utanför. Klockan i hörnet.",
+      "grepp": [
+        "klocka",
+        "karta"
+      ],
+      "kalla": "animation",
+      "belagg": [
+        {
+          "text": "22 × 13 m, fem zoner, huvudgång",
+          "status": "bekräftat",
+          "kalla": "Example of workshop layout.pdf"
+        },
+        {
+          "text": "Will it fit, Saabs egen fråga",
+          "status": "bekräftat",
+          "kalla": "Kickoff"
+        }
+      ],
+      "ad": "öppen",
+      "lage": "osäkert",
+      "del": "problem"
+    },
+    {
+      "id": "k2",
+      "kapitel": "The hall as it is",
+      "start": "0:30",
+      "sekunder": 35,
+      "klocka": "08:45",
+      "tittarens_fraga": "Varför ser de andra inte layouten i tid?",
+      "rost": "Usually, the layout lives in a heavy tool that only a few people use. Everyone else sees it when it is done. Sara starts from the drawing she already has. One click, and the hall stands there. Twenty-six objects.",
+      "bild": "Vänster: en person vid ett tungt verktyg, fler som väntar. Höger glider över i appen: From 2D drawing, ritningen blir 3D.",
+      "grepp": [
+        "sida-vid-sida",
+        "skärmen-tar-över"
+      ],
+      "kalla": "blandat",
+      "belagg": [
+        {
+          "text": "Kräver mycket utbildning, tunga verktyg",
+          "status": "bekräftat",
+          "kalla": "Kickoff"
+        },
+        {
+          "text": "26 av 26 objekt ur Saabs exempelritning",
+          "status": "mätt",
+          "kalla": "4-ritningsdata"
+        }
+      ],
+      "ad": "öppen",
+      "lage": "finns",
+      "del": "problem"
+    },
+    {
+      "id": "k3",
+      "kapitel": "The heavy machine",
+      "start": "1:05",
+      "sekunder": 35,
+      "klocka": "08:52",
+      "tittarens_fraga": "Klarar den riktiga modeller?",
+      "rost": "The new machine's CAD file is 271 megabytes. Converted in advance, it is 3.3. Eighty-two times smaller. Sara drags it in like a box.",
+      "bild": "Maskinen som ett moln av trianglar, räknaren på 271 MB. Molnet förenklas, räknaren går till 3,3. Sedan appen: maskinen dras in.",
+      "grepp": [
+        "räknare",
+        "sprängskiss",
+        "skärmen-tar-över"
+      ],
+      "kalla": "blandat",
+      "belagg": [
+        {
+          "text": "271 MB till 3,3 MB, 82 gånger",
+          "status": "mätt",
+          "kalla": "3-modeller/manifest.json"
+        },
+        {
+          "text": "Konverteras i förväg",
+          "status": "mätt",
+          "kalla": "videomanus.md"
+        }
+      ],
+      "ad": "öppen",
+      "lage": "finns",
+      "del": "losning"
+    },
+    {
+      "id": "k4",
+      "kapitel": "1.7 metres",
+      "start": "1:40",
+      "sekunder": 40,
+      "klocka": "09:05",
+      "tittarens_fraga": "Hur vet man att det fungerar?",
+      "rost": "Elin, the production manager, sets the mission. One more machine. A main aisle of at least 1.9 metres. Sara places the machine. The aisle is now 1.7. Red. That number comes from the geometry, not from AI.",
+      "bild": "Uppdraget som lista bredvid hallen. Gången mäts upp med en linje. Kravet blir rött.",
+      "grepp": [
+        "rött-till-grönt",
+        "genomlysning"
+      ],
+      "kalla": "app",
+      "belagg": [
+        {
+          "text": "Huvudgång 1,9 m",
+          "status": "bekräftat",
+          "kalla": "Example of workshop layout.pdf"
+        },
+        {
+          "text": "Uppdrag och kontroll",
+          "status": "vårt val",
+          "kalla": "byggstenar.md"
+        },
+        {
+          "text": "1,7 m",
+          "status": "vårt val",
+          "kalla": "Påhittat exempel, ska stämma med inspelningen"
+        }
+      ],
+      "ad": "öppen",
+      "lage": "finns",
+      "del": "losning"
+    },
+    {
+      "id": "k5",
+      "kapitel": "Jonas' proposal",
+      "start": "2:20",
+      "sekunder": 40,
+      "klocka": "09:30",
+      "tittarens_fraga": "När får de som arbetar i hallen se ändringen?",
+      "rost": "Jonas has worked at these benches for years. This is the first time he sees the new layout. He doesn't change Sara's. He makes a copy, moves two benches. Two metres. Green.",
+      "bild": "Händerna och skärmen. Kopia, två bänkar flyttas. Förslagen sida vid sida med namn.",
+      "grepp": [
+        "följ-saken",
+        "sida-vid-sida"
+      ],
+      "kalla": "app",
+      "belagg": [
+        {
+          "text": "Jonas har inte sett verktyget förut",
+          "status": "vårt val",
+          "kalla": "Måste vara sant vid inspelning"
+        },
+        {
+          "text": "Förslag som kopior",
+          "status": "vårt val",
+          "kalla": "byggstenar.md"
+        }
+      ],
+      "ad": "öppen",
+      "lage": "saknas",
+      "del": "losning"
+    },
+    {
+      "id": "k6",
+      "kapitel": "The truck",
+      "start": "3:00",
+      "sekunder": 40,
+      "klocka": "10:10",
+      "tittarens_fraga": "Vad händer med det folk säger?",
+      "rost": "Amir, in logistics, writes: the truck can't turn here. The tool suggests a rule he can measure. He approves it. One proposal turns red. What Amir said is not forgotten. It is checked against every layout from now on.",
+      "bild": "En kommentar i hallen blir en rad i uppdraget. Ett av förslagen blir rött.",
+      "grepp": [
+        "följ-saken",
+        "rött-till-grönt"
+      ],
+      "kalla": "app",
+      "belagg": [
+        {
+          "text": "Invändningen blir en regel",
+          "status": "vårt val",
+          "kalla": "videomanus.md, kant A"
+        }
+      ],
+      "ad": "öppen",
+      "lage": "saknas",
+      "del": "losning"
+    },
+    {
+      "id": "k7",
+      "kapitel": "Who decides",
+      "start": "3:40",
+      "sekunder": 30,
+      "klocka": "10:45",
+      "tittarens_fraga": "Vem bestämmer?",
+      "rost": "The tool sums up what each proposal changes. It does not choose. It waits. Elin reads, and chooses.",
+      "bild": "Allt stannar. Sammanfattningen. En hand klickar Choose. Tystnad före klicket.",
+      "grepp": [
+        "pausen"
+      ],
+      "kalla": "app",
+      "belagg": [
+        {
+          "text": "En människa väljer",
+          "status": "vårt val",
+          "kalla": "byggstenar.md"
+        }
+      ],
+      "ad": "öppen",
+      "lage": "finns",
+      "del": "varde"
+    },
+    {
+      "id": "k8",
+      "kapitel": "The same test again",
+      "start": "4:10",
+      "sekunder": 30,
+      "klocka": "11:20",
+      "tittarens_fraga": "Håller det?",
+      "rost": "The same check as before, on the chosen layout. Every requirement green. Every step was seen before the choice. Who proposed, which rule was added, who chose. It is all on one record.",
+      "bild": "Kontrollen från k4 igen, nu grön. Loggen rullar fram.",
+      "grepp": [
+        "samma-test-igen",
+        "loggen"
+      ],
+      "kalla": "blandat",
+      "belagg": [
+        {
+          "text": "Logg över förslag och val",
+          "status": "vårt val",
+          "kalla": "Delvis byggt"
+        }
+      ],
+      "ad": "öppen",
+      "lage": "osäkert",
+      "del": "varde"
+    },
+    {
+      "id": "k9",
+      "kapitel": "The step before",
+      "start": "4:40",
+      "sekunder": 20,
+      "klocka": "",
+      "tittarens_fraga": "Var passar det in?",
+      "rost": "We don't simulate. The layout goes on to the tools that do. This is the step before. And yes. It fits.",
+      "bild": "Kartan zoomar ut, de tunga verktygen till höger. Layouten flyttar dit. Skylt: The story is illustrative. The company, its people and its data are made up.",
+      "grepp": [
+        "karta"
+      ],
+      "kalla": "animation",
+      "belagg": [
+        {
+          "text": "Simulering är bonus",
+          "status": "bekräftat",
+          "kalla": "Kickoff"
+        },
+        {
+          "text": "Export",
+          "status": "vårt val",
+          "kalla": "Saknas i appen. Visa som riktning, inte som funktion."
+        }
+      ],
+      "ad": "öppen",
+      "lage": "osäkert",
+      "del": "varde"
+    }
+  ]
+}
