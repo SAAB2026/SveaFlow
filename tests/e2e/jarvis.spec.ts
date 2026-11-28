@@ -30,6 +30,9 @@ const PHRASES: Phrase[] = [
   { text: '3x demand', why: 'demand factor 3', expect: (_, a) => a.demand === 3 },
   { text: 'turn on flow', why: 'flows shown', expect: (_, a) => a.showFlow },
   { text: 'place a workbench near M4', why: 'one more item', expect: (b, a) => a.items === b.items + 1 },
+  // Several of one item land in one call and come back out with one undo.
+  { text: 'place four workbenches along the north wall', why: 'four more items', expect: (b, a) => a.items === b.items + 4 },
+  { text: 'undo', why: 'all four gone in one step', expect: (b, a) => a.items === b.items - 4 },
   // A5 (quality control) has free floor to its right; tighter spots are refused by the layout checks.
   { text: 'move A5 1 m right', why: 'A5 x +1 m', expect: (b, a) => b.a5x !== null && a.a5x !== null && Math.abs(a.a5x - b.a5x - 1) < 0.35 },
   { text: 'rotate M4 90', why: 'M4 rotated', expect: (b, a) => a.m4rot !== null && a.m4rot !== b.m4rot },
