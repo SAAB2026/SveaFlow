@@ -1,0 +1,30 @@
+import { words } from './text';
+
+// The spoken confirmation after the brain's tools ran, when the model sent no words of its own:
+// at most five words, built from what each tool did ("Bench placed. Corridor kept.", "Two moved.").
+
+export interface ToolOutcome { ok: boolean; line: string; edit?: boolean }
+
+const COUNT = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
+const wc = (s: string) => s.split(/\s+/).filter(Boolean).length;
+
+export function confirmTools(results: ToolOutcome[], hasCorridor = false): string {
+  if (!results.length) return 'Say again.';
+  const failed = results.find(r => !r.ok);
+  if (failed) return words(failed.line, 5);
+  const lines = [...new Set(results.map(r => r.line.trim()).filter(Boolean))];
+  let out: string;
+  if (lines.length <= 1) out = lines[0] ?? 'Done.';
+  else if (wc(lines.join(' ')) <= 5) out = lines.join(' ');
+  else {
+    // Group by the closing verb: "M4 moved. A2 moved. Bench placed." -> "Two moved. One placed."
+    const verbs = new Map<string, number>();
+    for (const l of lines) {
+      const v = l.replace(/[.!]+$/, '').split(/\s+/).pop()!.toLowerCase();
+      verbs.set(v, (verbs.get(v) ?? 0) + 1);
+    }
+    out = [...verbs].slice(0, 2).map(([v, n]) => `${COUNT[n] ?? n} ${v}.`).join(' ');
+  }
+  if (hasCorridor && results.some(r => r.edit) && wc(out) <= 3) out = `${out.replace(/[.!]*$/, '.')} Corridor kept.`;
+  return wc(out) <= 5 ? out : words(out, 5);
+}

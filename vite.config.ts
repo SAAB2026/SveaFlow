@@ -1,9 +1,11 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
+import { jarvisApi } from './server/jarvis/vite-plugin.ts'
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react()],
+  // jarvisApi serves /api/jarvis/* (pilot assistant) with keys kept server-side.
+  plugins: [react(), jarvisApi()],
   build: {
     rolldownOptions: {
       output: {

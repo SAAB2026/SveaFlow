@@ -1,0 +1,266 @@
+import { useStore } from '../../core/store';
+import { say, useJarvis, type BrainEvent, type JarvisState } from '../contract';
+import { closest, type AppCommand } from '../../ai/commands';
+import { useLens } from '../../render/look/lensStore';
+import { restore, snapshot } from '../../nav/history';
+import { classify, commandKey, speculative, type Act } from './classify';
+import { runAct, runApp, type Outcome } from './act';
+import { liveRefs } from './context';
+import { plain, stripWake } from './text';
+import { BrainHttpError, streamBrain } from './brain';
+import { summary } from './summary';
+import { execute, type ExecResult } from './execute';
+import { confirmTools } from './confirm';
+
+// The utterance handler: live transcripts may pre-run safe navigation; finished ones go reflex first
+// (the app's own parsers), then to the brain, otherwise ask the user to say it again.
+
+type Stage = keyof JarvisState['latency'];
+
+export const STABLE_MS = 250;
+const HOLD_MS = 900; // a nod or point stays up at least this long before the pilot rests
+
+const J = () => useJarvis.getState();
+const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+const wait = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
+
+function lat(patch: Partial<Record<Stage, number>>) {
+  const out: Partial<Record<Stage, number>> = {};
+  for (const [k, v] of Object.entries(patch)) if (typeof v === 'number') out[k as Stage] = Math.round(v);
+  J().set({ latency: { ...J().latency, ...out } });
+}
+
+let seq = 0;
+let ctl: AbortController | null = null;
+
+// ---------------------------------------------------------------- speculation on live transcripts
+
+interface Spec { key: string; line: string; undo: (() => void)[] }
+let pending: { text: string; timer: ReturnType<typeof setTimeout> } | null = null;
+let spec: Spec | null = null;
+
+function undoFor(cmd: AppCommand): () => void {
+  if (cmd.kind === 'lens') { const prev = useLens.getState().lens; return () => useLens.getState().setLens(prev); }
+  const stop = snapshot();
+  return () => restore(stop);
+}
+
+function ctx() {
+  const s = useStore.getState();
+  return { view: s.view, theme: s.theme };
+}
+
+function fire(text: string) {
+  pending = null;
+  const cmd = speculative(text, useStore.getState().project, ctx());
+  if (!cmd) return;
+  const key = commandKey(cmd);
+  if (spec?.key === key) return;
+  const undo = undoFor(cmd);
+  const out = runApp(cmd);
+  if (!out.ok) return;
+  spec = { key, line: out.line, undo: [...(spec?.undo ?? []), undo] };
+}
+
+function revert(sp: Spec) {
+  for (const u of [...sp.undo].reverse()) { try { u(); } catch { /* the place is gone */ } }
+}
+
+function onInterim(raw: string) {
+  const text = stripWake(raw);
+  const j = J();
+  const busy = j.phase === 'thinking' || j.phase === 'acting';
+  j.set(busy ? { partial: raw } : { partial: raw, phase: 'listening', gesture: 'listen' });
+  if (pending?.text === text) return; // unchanged: let the stability timer run
+  if (pending) clearTimeout(pending.timer);
+  pending = null;
+  if (!speculative(text, useStore.getState().project, ctx())) return;
+  pending = { text, timer: setTimeout(() => fire(text), STABLE_MS) };
+}
+
+// ---------------------------------------------------------------- speaking
+
+async function finish(id: number, line: string, reply?: string) {
+  if (id !== seq) return;
+  const t = now();
+  J().set({ phase: 'speaking' });
+  const done = say(line).catch(() => {});
+  if (reply && reply !== line) J().set({ reply });
+  await done;
+  const rest = HOLD_MS - (now() - t);
+  if (rest > 0) await wait(rest);
+  if (id === seq) J().set({ phase: 'idle', gesture: 'idle' });
+}
+
+// ---------------------------------------------------------------- routes
+
+async function reflex(id: number, acts: Act[], sp: Spec | null, t0: number) {
+  J().set({ route: 'reflex', phase: 'acting' });
+  const tAct = now();
+  const lines: string[] = [];
+  let detail: string | undefined;
+  const nav = acts.some(a => a.kind === 'app' && (a.cmd.kind === 'view' || a.cmd.kind === 'goto' || a.cmd.kind === 'lens'));
+  let reused = false;
+  for (let k = 0; k < acts.length; k++) {
+    if (id !== seq) return;
+    const a = acts[k];
+    let o: Outcome;
+    if (sp && acts.length === 1 && a.kind === 'app' && commandKey(a.cmd) === sp.key) { o = { ok: true, line: sp.line }; reused = true; }
+    else o = await runAct(a);
+    if (id !== seq) return;
+    J().step({ id: `r${id}-${k}`, text: o.line.replace(/\.$/, ''), status: o.ok ? 'done' : 'failed' });
+    lines.push(o.line);
+    if (!o.ok) { detail = o.detail; break; }
+  }
+  if (sp && !reused && !nav) revert(sp);
+  lat({ act: now() - tAct, total: now() - t0 });
+  const line = lines.join(' ');
+  await finish(id, line, detail ? `${line} ${detail}` : undefined);
+}
+
+async function none(id: number, text: string, suggestions: string[], t0: number) {
+  if (id !== seq) return;
+  J().set({ route: 'none', gesture: 'shake' });
+  lat({ total: now() - t0 });
+  await finish(id, 'Say again.', suggestions.length ? `Say again. Try: ${suggestions.join(' · ')}` : undefined);
+}
+
+function suggestionsFor(text: string): string[] {
+  const s = useStore.getState();
+  return closest(text, s.project, { view: s.view, theme: s.theme }, 2).map(x => x.label);
+}
+
+async function brain(id: number, text: string, t0: number) {
+  J().set({ route: 'brain', phase: 'thinking', gesture: 'think' });
+  const c = new AbortController();
+  ctl = c;
+  const tB = now();
+  let first = false, n = 0, tools = 0, failed = 0, actMs = 0;
+  let error: string | null = null;
+  let queue: Promise<void> = Promise.resolve();
+  const spoken: string[] = [];
+  const speech: Promise<void>[] = [];
+  const results: ExecResult[] = [];
+  let open: string | null = null;
+
+  const close = () => {
+    if (!open) return;
+    const s = J().steps.find(x => x.id === open);
+    if (s && s.status === 'doing') J().step({ ...s, status: 'done' });
+    open = null;
+  };
+
+  const onEvent = (ev: BrainEvent) => {
+    if (id !== seq) return;
+    if (!first) { first = true; lat({ brain_first: now() - tB }); }
+    switch (ev.type) {
+      case 'step':
+        close();
+        open = `b${id}-${n++}`;
+        J().step({ id: open, text: ev.text, status: 'doing' });
+        break;
+      case 'tool': {
+        const why = typeof ev.input?.why === 'string' && ev.input.why.trim() ? ev.input.why.trim() : ev.name;
+        // The server sends the reason as a step just before its tool: reuse that line instead of repeating it.
+        const prev = open ? J().steps.find(x => x.id === open) : undefined;
+        const sid = prev && prev.text === why ? prev.id : `t${id}-${ev.id}`;
+        if (sid === open) open = null; else { close(); J().step({ id: sid, text: why, status: 'doing' }); }
+        queue = queue.then(async () => {
+          if (id !== seq) return;
+          J().set({ phase: 'acting' });
+          const t = now();
+          const r = await execute(ev);
+          actMs += now() - t;
+          tools++;
+          results.push(r);
+          if (!r.ok) failed++;
+          if (id === seq) J().step({ id: sid, text: why, status: r.ok ? 'done' : 'failed' });
+        });
+        break;
+      }
+      case 'say':
+        queue = queue.then(() => {
+          if (id !== seq || !ev.text.trim()) return;
+          close();
+          spoken.push(ev.text.trim());
+          J().set({ phase: 'speaking' });
+          speech.push(say(ev.text.trim()).catch(() => {}));
+          J().set({ reply: spoken.join(' ') });
+        });
+        break;
+      case 'error':
+        error = ev.message;
+        break;
+      case 'done':
+        break;
+    }
+  };
+
+  try {
+    await streamBrain(text, summary(), onEvent, c.signal);
+  } catch (e) {
+    if (c.signal.aborted || id !== seq) return;
+    error = e instanceof Error ? e.message : String(e);
+    if (e instanceof BrainHttpError && [402, 403, 429, 503].includes(e.status)) J().set({ smart: false });
+  }
+  await queue;
+  if (ctl === c) ctl = null;
+  if (id !== seq) return;
+  close();
+  lat({ brain_total: now() - tB, act: actMs, total: now() - t0 });
+  if (error) J().set({ error });
+  if (error && !tools && !spoken.length) { await none(id, text, suggestionsFor(text), t0); return; }
+
+  const t = now();
+  if (!spoken.length) {
+    // Tool turns usually end without words from the model: confirm from what the tools did.
+    const hasCorridor = useStore.getState().project.zones.some(z => z.kind === 'corridor');
+    const line = confirmTools(results, hasCorridor);
+    const why = results.find(r => !r.ok)?.text;
+    J().set({ phase: 'speaking' });
+    speech.push(say(line).catch(() => {}));
+    if (why && why !== line) J().set({ reply: `${line} ${why}` });
+    if (!failed && tools) J().set({ gesture: 'nod' });
+  }
+  await Promise.all(speech);
+  const rest = HOLD_MS - (now() - t);
+  if (rest > 0) await wait(rest);
+  if (id === seq) J().set({ phase: 'idle', gesture: 'idle' });
+}
+
+async function onFinal(raw: string) {
+  if (pending) { clearTimeout(pending.timer); pending = null; }
+  const text = stripWake(raw);
+  const id = ++seq;
+  ctl?.abort();
+  ctl = null;
+  const t0 = now();
+  const stt = J().latency.stt;
+  J().set({
+    heard: raw.trim(), partial: '', steps: [], error: null, route: null, phase: 'thinking', gesture: 'think',
+    latency: stt !== undefined ? { stt } : {},
+  });
+  const sp = spec;
+  spec = null;
+  if (!plain(text)) {
+    if (sp) revert(sp);
+    J().set({ phase: 'idle', gesture: 'listen' });
+    return;
+  }
+  const s = useStore.getState();
+  const decision = classify(text, s.project, { view: s.view, theme: s.theme, smart: J().smart, refs: liveRefs() });
+  lat({ route: now() - t0 });
+  if (decision.route === 'reflex') return reflex(id, decision.acts, sp, t0);
+  if (sp) revert(sp);
+  if (decision.route === 'brain') return brain(id, text, t0);
+  return none(id, text, decision.suggestions, t0);
+}
+
+/** Registered with the contract: voice calls it with live (final=false) and finished (final=true) text. */
+export function handle(text: string, final: boolean): void {
+  if (!J().enabled) return;
+  if (!final) { onInterim(text); return; }
+  onFinal(text).catch(e => {
+    J().set({ error: e instanceof Error ? e.message : String(e), phase: 'idle', gesture: 'shake' });
+  });
+}

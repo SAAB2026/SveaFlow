@@ -1,0 +1,158 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
+import { brainProvider, runBrain } from './brain.js';
+import { readConfig, type Env, type JarvisConfig } from './config.js';
+import { Guards } from './guards.js';
+import { empty, json, sse } from './http.js';
+import { TTS_MAX_CHARS, speak, sttToken } from './voice.js';
+
+// Framework-agnostic handlers for /api/jarvis/*: Web standard Request in, Response out.
+// The Vite dev middleware and the serverless functions both call `handle`.
+//
+// GET  /api/jarvis/status     -> { smart, tts, stt, brain, locked }
+// POST /api/jarvis/brain      -> text/event-stream of BrainEvent (503 off or unconfigured, 429 limits)
+// POST /api/jarvis/tts        -> audio/mpeg stream (204 off, 429 limits)
+// GET  /api/jarvis/stt-token  -> { token } (204 off, 429 limits)
+
+export interface ClientInfo {
+  /** Caller address, used for per-caller limits. */
+  ip?: string;
+  /** True only for loopback callers on the dev server; they skip the unlock check. */
+  local?: boolean;
+}
+
+export interface JarvisOptions {
+  env: () => Env;
+  fetch?: typeof fetch;
+  now?: () => number;
+  log?: (line: string) => void;
+  /** How long Claude may take to start before the request moves to Nebius. */
+  firstTokenMs?: number;
+}
+
+export interface Jarvis {
+  handle: (req: Request, info?: ClientInfo) => Promise<Response>;
+  guards: Guards;
+}
+
+const MAX_BODY = 64_000;
+const MAX_TEXT = 500;
+const MAX_STATE = 12_000;
+
+export function createJarvis(opts: JarvisOptions): Jarvis {
+  const now = opts.now ?? Date.now;
+  const log = opts.log ?? ((line: string) => console.info(`[jarvis] ${line}`));
+  const guards = new Guards(now);
+  const health = { claudeDownUntil: 0 };
+  const f: typeof fetch = opts.fetch ?? ((input, init) => fetch(input, init));
+
+  async function handle(req: Request, info: ClientInfo = {}): Promise<Response> {
+    const cfg = readConfig(opts.env());
+    const ip = info.ip || 'unknown';
+    const local = info.local === true;
+    const route = routeOf(req.url);
+    try {
+      switch (route) {
+        case 'status': {
+          if (req.method !== 'GET') return json(405, { error: 'Method not allowed.' });
+          const open = !cfg.off && unlocked(cfg, local, req.headers.get('x-jarvis-unlock'));
+          const provider = open ? brainProvider(cfg, health, now()) : null;
+          return json(200, {
+            smart: !!provider && guards.underSpendCap(cfg.dailyCapUsd) && guards.canCall('brain', ip),
+            tts: open && !!cfg.elevenKey && guards.hasChars(cfg.ttsDailyChars) && guards.canCall('tts', ip),
+            stt: open && !!cfg.elevenKey && guards.canCall('stt', ip),
+            brain: provider,
+            locked: !!cfg.unlock && !unlocked(cfg, local, req.headers.get('x-jarvis-unlock')),
+          });
+        }
+        case 'brain': {
+          if (req.method !== 'POST') return json(405, { error: 'Method not allowed.' });
+          if (!sameOrigin(req)) return json(403, { error: 'Forbidden.' });
+          const body = await readJson(req);
+          if (!body) return json(400, { error: 'Bad request.' });
+          if (cfg.off) return json(503, { error: 'Assistant is off.' });
+          const key = req.headers.get('x-jarvis-unlock') ?? (typeof body.unlock === 'string' ? body.unlock : null);
+          if (!unlocked(cfg, local, key)) return json(401, { error: 'Locked.' });
+          if (!brainProvider(cfg, health, now())) return json(503, { error: 'Brain not configured.' });
+          const text = typeof body.text === 'string' ? body.text.trim().slice(0, MAX_TEXT) : '';
+          if (!text) return json(400, { error: 'Missing text.' });
+          const state = typeof body.state === 'string' ? body.state.slice(0, MAX_STATE) : '';
+          if (!guards.underSpendCap(cfg.dailyCapUsd)) return json(429, { error: 'Daily budget reached.' });
+          if (!guards.take('brain', ip)) return json(429, { error: 'Too many requests.' });
+          return sse((emit, signal) => runBrain(text, state, emit, signal, { cfg, guards, fetch: opts.fetch, now, log, health, firstTokenMs: opts.firstTokenMs }));
+        }
+        case 'tts': {
+          if (req.method !== 'POST') return json(405, { error: 'Method not allowed.' });
+          if (cfg.off || !cfg.elevenKey) return empty(204);
+          if (!sameOrigin(req)) return json(403, { error: 'Forbidden.' });
+          if (!unlocked(cfg, local, req.headers.get('x-jarvis-unlock'))) return json(401, { error: 'Locked.' });
+          const body = await readJson(req);
+          const text = typeof body?.text === 'string' ? body.text.trim().slice(0, TTS_MAX_CHARS) : '';
+          if (!text) return json(400, { error: 'Missing text.' });
+          if (!guards.take('tts', ip)) return json(429, { error: 'Too many requests.' });
+          if (!guards.takeChars(text.length, cfg.ttsDailyChars)) return json(429, { error: 'Daily speech budget reached.' });
+          const res = await speak(cfg, text, f, log);
+          if (res.status !== 200) guards.returnChars(text.length);
+          return res;
+        }
+        case 'stt-token': {
+          if (req.method !== 'GET' && req.method !== 'POST') return json(405, { error: 'Method not allowed.' });
+          if (cfg.off || !cfg.elevenKey) return empty(204);
+          if (!sameOrigin(req)) return json(403, { error: 'Forbidden.' });
+          if (!unlocked(cfg, local, req.headers.get('x-jarvis-unlock'))) return json(401, { error: 'Locked.' });
+          if (!guards.take('stt', ip)) return json(429, { error: 'Too many requests.' });
+          return await sttToken(cfg, f, log);
+        }
+        default:
+          return json(404, { error: 'Not found.' });
+      }
+    } catch (err) {
+      log(`${route || 'unknown'} failed: ${(err as Error)?.name ?? 'error'}`);
+      return json(500, { error: 'Server error.' });
+    }
+  }
+
+  return { handle, guards };
+}
+
+function routeOf(url: string): string {
+  const path = new URL(url, 'http://localhost').pathname.replace(/\/+$/, '');
+  return path.startsWith('/api/jarvis/') ? path.slice('/api/jarvis/'.length) : '';
+}
+
+async function readJson(req: Request): Promise<Record<string, unknown> | null> {
+  try {
+    const raw = await req.text();
+    if (!raw || raw.length > MAX_BODY) return null;
+    const v: unknown = JSON.parse(raw);
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+function unlocked(cfg: JarvisConfig, local: boolean, provided: string | null): boolean {
+  if (!cfg.unlock || local) return true;
+  if (!provided) return false;
+  const a = createHash('sha256').update(provided).digest();
+  const b = createHash('sha256').update(cfg.unlock).digest();
+  return timingSafeEqual(a, b);
+}
+
+/** Browser calls from another site are refused; requests without an Origin header (same-origin GETs, tools) pass. */
+function sameOrigin(req: Request): boolean {
+  const origin = req.headers.get('origin');
+  if (!origin) return true;
+  let host: string;
+  try {
+    host = new URL(origin).host;
+  } catch {
+    return false;
+  }
+  const hosts = [new URL(req.url, 'http://localhost').host, req.headers.get('host'), req.headers.get('x-forwarded-host')];
+  return hosts.some(h => !!h && h.split(',')[0].trim() === host);
+}
+
+/** Caller address as reported by the hosting proxy. */
+export function clientIpFromHeaders(headers: Headers): string {
+  return headers.get('x-real-ip')?.trim() || headers.get('x-forwarded-for')?.split(',')[0].trim() || 'unknown';
+}

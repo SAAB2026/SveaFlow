@@ -1,0 +1,365 @@
+import type { Id, Item, Project, Zone } from '../../core/types';
+import { applyOp, useStore, type Op } from '../../core/store';
+import { rect, footprint } from '../../core/geometry';
+import { resolvedBuildings } from '../../core/site';
+import { useJarvis, type PilotGesture, type PlanPoint } from '../contract';
+import type { AppCommand } from '../../ai/commands';
+import type { Intent } from '../../ai/parse';
+import { propose, type PlanProposal, type PlanResult } from '../../ai/planner';
+import { runAppCommand } from '../../ai/runCommand';
+import { useEnvStore } from '../../env/envStore';
+import { findConflicts, type Conflict } from '../../analysis/checks';
+import { allStatuses } from '../../analysis/status';
+import { layoutScore } from '../../analysis/score';
+import { bottleneck } from '../../analysis/station';
+import { outdoorVerdict, useWeather } from '../../env/weather';
+import type { Act, AskTopic } from './classify';
+import type { Ref } from './deixis';
+import { remember } from './context';
+import { spokenName, words } from './text';
+
+// Runs reflex acts and brain tools against the live stores. Every edit goes through store.apply with a
+// "Pilot: ..." label, after the pilot's hand has started moving towards the spot.
+
+export interface Outcome {
+  ok: boolean;
+  /** Spoken line, at most five words. */
+  line: string;
+  /** Longer text for the panel when something failed. */
+  detail?: string;
+}
+
+/** Delay between the gesture starting and the edit landing, so the hand leads. */
+export const LEAD_MS = 150;
+
+export const wait = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
+
+const jarvis = () => useJarvis.getState();
+const tagOf = (it: Pick<Item, 'label' | 'name'>) => it.label || it.name;
+const centroid = (pts: { x: number; y: number }[]): PlanPoint => ({
+  x: pts.reduce((s, p) => s + p.x, 0) / pts.length, y: pts.reduce((s, p) => s + p.y, 0) / pts.length,
+});
+const cap1 = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** Set the pilot's gesture and target, wait for the hand to start, run the edit, then nod or shake. */
+export async function gestured(gesture: PilotGesture, target: PlanPoint | null, run: () => Outcome): Promise<Outcome> {
+  jarvis().set({ gesture, target });
+  await wait(LEAD_MS);
+  let out: Outcome;
+  try { out = run(); } catch (e) { out = { ok: false, line: 'That failed.', detail: e instanceof Error ? e.message : String(e) }; }
+  jarvis().set({ gesture: out.ok ? 'nod' : 'shake' });
+  return out;
+}
+
+export function settle(out: Outcome): Outcome {
+  jarvis().set({ gesture: out.ok ? 'nod' : 'shake' });
+  return out;
+}
+
+// ---------------------------------------------------------------- app commands
+
+function appLine(cmd: AppCommand, chip: string, fail?: boolean): string {
+  if (fail) {
+    if (cmd.kind === 'lens') return cmd.lens === 'flow' ? 'No flow for traffic.' : 'No exit for safety.';
+    if (cmd.kind === 'undo') return 'Nothing to undo.';
+    if (cmd.kind === 'redo') return 'Nothing to redo.';
+    if (cmd.kind === 'version') return 'Save a version first.';
+    return words(chip);
+  }
+  switch (cmd.kind) {
+    case 'goto':
+      if (cmd.place.kind === 'site') return 'Site.';
+      if (cmd.place.kind === 'world') return 'Globe.';
+      if (cmd.place.kind === 'item') return `${cmd.place.tag || spokenName(cmd.place.label)}.`;
+      return words(spokenName(cmd.place.label), 4);
+    case 'view': return cmd.view === 'plan' ? 'Plan view.' : cmd.view === 'walk' ? 'Walking.' : cmd.view === 'front' ? 'Front view.' : '3D view.';
+    case 'lens': return cmd.lens === 'normal' ? 'Normal view.' : cmd.lens === 'flow' ? 'Traffic lens.' : cmd.lens === 'blueprint' ? 'Blueprint.' : `${cap1(cmd.lens)} lens.`;
+    case 'sim':
+      if (cmd.run === 'stop') return 'Day stopped.';
+      return cmd.demand && cmd.demand > 1 ? `Day running, ${cmd.demand === 3 ? 'triple' : 'double'} demand.` : cmd.extraShift ? 'Day running, two shifts.' : 'Day running.';
+    case 'env': return cmd.overlay === null ? 'Overlay off.' : words(chip.replace(/·/g, ','), 5);
+    case 'presets': return cmd.id ? 'Preset loaded.' : 'Presets.';
+    case 'flows': return cmd.on ? 'Flows on.' : 'Flows off.';
+    case 'route': return 'New route.';
+    case 'export': return chip === 'Link copied' ? 'Link copied.' : words(`${chip} exported`, 4);
+    case 'version': return cmd.act === 'save' ? words(chip, 4) : cmd.act === 'compare' ? 'Comparing.' : 'Versions.';
+    case 'theme': return cmd.theme === 'dark' ? 'Dark mode.' : 'Light mode.';
+    case 'xray': return useStore.getState().xray ? 'X-ray on.' : 'X-ray off.';
+    case 'undo': return 'Undone.';
+    case 'redo': return 'Redone.';
+    case 'present': return 'Presenting.';
+    case 'importDrawing': return 'Import open.';
+    case 'newBuilding': return 'New building.';
+  }
+}
+
+/** Where a navigation command lands, in the target building's plan metres. */
+function gotoTarget(cmd: Extract<AppCommand, { kind: 'goto' }>, p: Project): { at: PlanPoint | null; ref?: Ref } {
+  const pl = cmd.place;
+  if (pl.kind !== 'item' && pl.kind !== 'room') return { at: null };
+  const bid = pl.buildingId ?? p.activeBuildingId;
+  const doc = bid === p.activeBuildingId ? p : resolvedBuildings(p).find(b => b.id === bid)?.doc;
+  if (!doc) return { at: null };
+  if (pl.kind === 'item') {
+    const it = doc.items.find(i => i.id === pl.id);
+    return it ? { at: { ...it.position }, ref: { kind: 'item', id: it.id, label: tagOf(it), at: { ...it.position } } } : { at: null };
+  }
+  const z = doc.zones.find(x => x.id === pl.id);
+  return z ? { at: centroid(z.polygon), ref: { kind: 'zone', id: z.id, label: z.name, at: centroid(z.polygon) } } : { at: null };
+}
+
+export function runApp(cmd: AppCommand): Outcome {
+  const p = useStore.getState().project;
+  if (cmd.kind === 'goto') {
+    const { at, ref } = gotoTarget(cmd, p);
+    if (at) jarvis().set({ gesture: 'point', target: at });
+    const ran = runAppCommand(cmd);
+    if (ref) remember(ref);
+    return { ok: !ran.fail, line: appLine(cmd, ran.chip, ran.fail) };
+  }
+  const ran = runAppCommand(cmd);
+  return settle({ ok: !ran.fail, line: appLine(cmd, ran.chip, ran.fail), detail: ran.fail ? ran.chip : undefined });
+}
+
+// ---------------------------------------------------------------- layout edits
+
+const POINT_ZONE = '__pilot_point';
+
+/** Plan a layout intent; a floor point stands in as a tiny target zone so the planner keeps every clearance. */
+export function plan(intent: Intent, project: Project, point?: PlanPoint): PlanResult {
+  const opts = { climate: useEnvStore.getState().climate, selection: useStore.getState().selection };
+  if (point && (intent.kind === 'place' || intent.kind === 'move') && !intent.target) {
+    const zone: Zone = { id: POINT_ZONE, name: 'the spot', kind: 'work', polygon: rect(point.x - 0.1, point.y - 0.1, point.x + 0.1, point.y + 0.1), color: '#000000' };
+    const tmp = { ...project, zones: [...project.zones, zone] };
+    const target = { kind: 'zone' as const, id: POINT_ZONE, name: zone.name };
+    return propose(intent.kind === 'place' ? { ...intent, target, within: false } : { ...intent, target }, tmp, opts);
+  }
+  return propose(intent, project, opts);
+}
+
+const firstFeasible = (res: PlanResult) => res.proposals.find(p => p.feasible && p.ops.length > 0);
+
+function proposalPoint(pr: PlanProposal, p: Project): PlanPoint | null {
+  const g = pr.ghostItems[0];
+  if (g) return { ...g.position };
+  for (const op of pr.ops) {
+    if (op.t === 'updateItems' && op.patches[0]?.patch.position) return { ...op.patches[0].patch.position };
+    if (op.t === 'removeItems') { const it = p.items.find(i => i.id === op.ids[0]); if (it) return { ...it.position }; }
+  }
+  const f = p.items.find(i => i.id === pr.focusIds[0]);
+  return f ? { ...f.position } : null;
+}
+
+/** Apply a proposal the way the Ask bar does: ops in one history entry, then select what changed. */
+export function applyProposal(pr: PlanProposal, label: string): void {
+  const st = useStore.getState();
+  st.apply(pr.ops, label);
+  if (pr.scale === 'site') st.select(pr.buildingId ? [`b:${pr.buildingId}`] : []);
+  else {
+    const added = pr.ops.flatMap((o: Op) => (o.t === 'addItems' ? o.items.map(i => i.id) : []));
+    st.select(added.length ? added : pr.focusIds.filter(id => useStore.getState().project.items.some(i => i.id === id)));
+  }
+  if (useStore.getState().ghost) st.set({ ghost: null });
+  if (pr.openPanel === 'flow') st.set({ panel: 'flow', showFlow: true });
+}
+
+const shortAsset = (name: string) => cap1(spokenName(name).split(/\s+/).slice(0, 2).join(' ').toLowerCase().replace(/\bcnc\b/, 'CNC'));
+
+function tagsOf(ids: Id[], p: Project): string {
+  const t = ids.map(id => p.items.find(i => i.id === id)).filter((x): x is Item => !!x).map(tagOf);
+  return t.length > 2 ? `${t.length} items` : t.join(' and ');
+}
+
+function layoutLabel(intent: Intent, p: Project): string {
+  switch (intent.kind) {
+    case 'place': return `Pilot: place ${spokenName(intent.assetName).toLowerCase()}`;
+    case 'move': return `Pilot: move ${tagsOf([intent.itemId], p)}`;
+    case 'rotate': return `Pilot: rotate ${tagsOf([intent.itemId], p)}`;
+    case 'delete': return `Pilot: remove ${tagsOf(intent.itemIds, p)}`;
+    case 'duplicate': return `Pilot: copy ${tagsOf(intent.itemIds, p)}`;
+    case 'align': return 'Pilot: align';
+    case 'tidy': return 'Pilot: tidy';
+    case 'optimiseFlow': return 'Pilot: shorten flow';
+    case 'sitePlace': return `Pilot: place ${intent.noun}`;
+    case 'siteMove': return 'Pilot: move building';
+    case 'siteRotate': return 'Pilot: turn building';
+    case 'siteShorten': return 'Pilot: shorten route';
+    default: return 'Pilot: edit';
+  }
+}
+
+function doneLine(intent: Intent, p: Project): string {
+  switch (intent.kind) {
+    case 'place': return `${shortAsset(intent.assetName)} placed.`;
+    case 'move': return `${tagsOf([intent.itemId], p)} moved.`;
+    case 'rotate': return `${tagsOf([intent.itemId], p)} turned.`;
+    case 'delete': return `${tagsOf(intent.itemIds, p)} removed.`;
+    case 'duplicate': return `${tagsOf(intent.itemIds, p)} copied.`;
+    case 'align': return 'Aligned.';
+    case 'tidy': return 'Tidied.';
+    case 'optimiseFlow': return 'Flow shortened.';
+    case 'sitePlace': return `${cap1(intent.noun)} placed.`;
+    case 'siteMove': return 'Building moved.';
+    case 'siteRotate': return 'Building turned.';
+    case 'siteShorten': return 'Route shortened.';
+    default: return 'Done.';
+  }
+}
+
+function failLine(intent: Intent, reason: string): string {
+  if (/locked/i.test(reason)) return 'Item is locked.';
+  if (/already/i.test(reason)) return words(reason, 4);
+  switch (intent.kind) {
+    case 'place': case 'sitePlace': return 'No room there.';
+    case 'move': case 'siteMove': return 'No free spot.';
+    case 'rotate': case 'siteRotate': return 'Cannot turn there.';
+    default: return 'Not possible.';
+  }
+}
+
+function corridorReport(res: PlanResult, p: Project): Outcome {
+  const reports = res.proposals.filter(pr => !pr.ops.length);
+  if (!reports.length) return { ok: false, line: 'No corridor here.' };
+  const blockers = [...new Set(reports.flatMap(r => r.focusIds))];
+  if (blockers.length) return { ok: true, line: words(`${tagsOf(blockers, p)} ${blockers.length === 1 ? 'blocks' : 'block'} the corridor`, 5), detail: reports.map(r => r.facts.join('. ')).join(' ') };
+  const narrow = reports.some(r => !r.feasible || r.score === 0);
+  return { ok: true, line: narrow ? 'Corridor too narrow.' : 'Corridor clear.', detail: reports.map(r => `${r.title}: ${r.facts.join('. ')}`).join(' ') };
+}
+
+function gestureFor(intent: Intent): PilotGesture {
+  return intent.kind === 'place' || intent.kind === 'duplicate' || intent.kind === 'move' || intent.kind === 'sitePlace' || intent.kind === 'siteMove' ? 'place' : 'point';
+}
+
+/** Plan, gesture, apply. Reports corridor checks and other read-only answers without editing. */
+export async function runLayout(intent: Exclude<Intent, { kind: 'unknown' }>, point?: PlanPoint, prefer?: (pr: PlanProposal) => boolean): Promise<Outcome> {
+  const base = useStore.getState().project;
+  const res = plan(intent, base, point);
+  if (intent.kind === 'checkCorridor') {
+    const out = corridorReport(res, base);
+    const first = base.items.find(i => i.id === res.proposals[0]?.focusIds[0]);
+    if (first) jarvis().set({ gesture: 'point', target: { ...first.position } });
+    return settle(out);
+  }
+  const feasible = res.proposals.filter(pr => pr.feasible && pr.ops.length > 0);
+  const pr = (prefer && feasible.find(prefer)) ?? feasible[0];
+  if (!pr) {
+    const report = res.proposals[0];
+    if (report && !report.ops.length) return settle({ ok: true, line: words(report.title, 5), detail: report.facts.join('. ') });
+    const reason = res.infeasible?.reason ?? res.proposals[0]?.checks.find(c => c.status === 'fail')?.text ?? 'No valid option.';
+    const suggestion = res.infeasible?.suggestions[0];
+    return settle({ ok: false, line: failLine(intent, reason), detail: suggestion ? `${reason} Try: ${suggestion}.` : reason });
+  }
+  const label = layoutLabel(intent, base);
+  const line = doneLine(intent, base);
+  const at = proposalPoint(pr, base);
+  return gestured(gestureFor(intent), at, () => {
+    let chosen = pr;
+    if (useStore.getState().project !== base) {
+      // The layout changed while the hand moved: plan again against the current state.
+      const again = firstFeasible(plan(intent, useStore.getState().project, point));
+      if (!again) return { ok: false, line: failLine(intent, ''), detail: 'The layout changed.' };
+      chosen = again;
+    }
+    applyProposal(chosen, label);
+    const added = chosen.ops.flatMap(o => (o.t === 'addItems' ? o.items : []))[0];
+    const p = useStore.getState().project;
+    if (added) remember({ kind: 'item', id: added.id, label: tagOf(added), at: { ...added.position } });
+    else {
+      const id = intent.kind === 'move' || intent.kind === 'rotate' ? intent.itemId : undefined;
+      const it = id ? p.items.find(i => i.id === id) : undefined;
+      if (it) remember({ kind: 'item', id: it.id, label: tagOf(it), at: { ...it.position } });
+    }
+    return { ok: true, line };
+  });
+}
+
+// ---------------------------------------------------------------- relative moves
+
+const conflictKey = (c: Conflict) => `${c.kind}:${[...c.ids].sort().join(',')}`;
+
+/** Shift an item by dx/dy metres when it lands clear: no new overlap, wall, keep-out or corridor conflict. */
+export async function runNudge(itemId: Id, dx: number, dy: number): Promise<Outcome> {
+  const p = useStore.getState().project;
+  const it = p.items.find(i => i.id === itemId);
+  if (!it) return settle({ ok: false, line: 'Item not found.' });
+  if (it.locked) return settle({ ok: false, line: 'Item is locked.' });
+  const r3 = (v: number) => Math.round(v * 1000) / 1000;
+  const position = { x: r3(it.position.x + dx), y: r3(it.position.y + dy) };
+  const ops: Op[] = [{ t: 'updateItems', patches: [{ id: it.id, patch: { position } }] }];
+  const after = ops.reduce(applyOp, p);
+  const before = new Set(findConflicts(p).filter(c => c.ids.includes(it.id) && c.severity === 'error').map(conflictKey));
+  const added = findConflicts(after).filter(c => c.ids.includes(it.id) && c.severity === 'error' && !before.has(conflictKey(c)));
+  const label = tagOf(it);
+  if (added.length) {
+    jarvis().set({ target: { ...position } });
+    return settle({ ok: false, line: 'Blocked there.', detail: added[0].message });
+  }
+  return gestured('place', position, () => {
+    useStore.getState().apply(ops, `Pilot: move ${label}`);
+    useStore.getState().select([it.id]);
+    remember({ kind: 'item', id: it.id, label, at: position });
+    return { ok: true, line: `${label} moved.` };
+  });
+}
+
+// ---------------------------------------------------------------- local answers
+
+const firstClause = (s: string) => s.split(':')[0].trim();
+
+export async function answer(topic: AskTopic): Promise<Outcome> {
+  const p = useStore.getState().project;
+  switch (topic) {
+    case 'score': {
+      const s = layoutScore(p);
+      const worst = [...s.parts].sort((a, b) => a.points / a.max - b.points / b.max)[0];
+      const weak = worst && worst.points < worst.max - 0.05 ? ` Weakest: ${worst.label.toLowerCase()}.` : '';
+      return settle({ ok: true, line: `Score ${s.score}.${weak}`, detail: s.parts.map(x => `${x.label} ${x.points}/${x.max} (${x.value})`).join(', ') });
+    }
+    case 'bottleneck': {
+      const bn = bottleneck(p);
+      if (!bn) return settle({ ok: true, line: 'No flows, no bottleneck.' });
+      const it = p.items.find(i => i.id === bn.itemId);
+      if (it) jarvis().set({ gesture: 'point', target: { ...it.position } });
+      if (it) remember({ kind: 'item', id: it.id, label: tagOf(it), at: { ...it.position } });
+      return { ok: true, line: `Bottleneck ${it ? tagOf(it) : 'unknown'}, ${Math.round(bn.utilisation * 100)} percent.` };
+    }
+    case 'weather': {
+      let w = useWeather.getState().weather;
+      const loc = p.site.location;
+      if (!w && loc) { await useWeather.getState().load(loc.lat, loc.lon); w = useWeather.getState().weather; }
+      if (!w) return settle({ ok: false, line: 'No weather data.' });
+      const v = outdoorVerdict(w.now);
+      const why = v.reasons[0] ? ` ${firstClause(v.reasons[0])}.` : '';
+      return settle({ ok: true, line: v.status === 'ready' ? 'Outdoor ready.' : `Outdoor ${v.status}.${why}`, detail: v.reasons.join('. ') });
+    }
+    case 'status': {
+      const st = allStatuses(p);
+      let blocked = 0, tight = 0;
+      let first: Item | undefined;
+      for (const it of p.items) {
+        const s = st.get(it.id)?.status;
+        if (s === 'blocked') { blocked++; first ??= it; } else if (s === 'tight') tight++;
+      }
+      if (!blocked && !tight) return settle({ ok: true, line: 'All items ready.' });
+      if (first) jarvis().set({ gesture: 'point', target: { ...first.position } });
+      return settle({ ok: true, line: `${blocked} blocked, ${tight} tight.` });
+    }
+  }
+}
+
+// ---------------------------------------------------------------- dispatcher
+
+export async function runAct(a: Act): Promise<Outcome> {
+  switch (a.kind) {
+    case 'app': return runApp(a.cmd);
+    case 'layout': return runLayout(a.intent, a.point);
+    case 'nudge': return runNudge(a.itemId, a.dx, a.dy);
+    case 'ask': return answer(a.topic);
+  }
+}
+
+/** Footprint centre of an item by id in the active building, for gestures. */
+export function itemPoint(id: Id): PlanPoint | null {
+  const it = useStore.getState().project.items.find(i => i.id === id);
+  return it ? centroid(footprint(it)) : null;
+}

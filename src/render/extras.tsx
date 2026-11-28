@@ -9,6 +9,7 @@ import HallEditLayer from './hall/HallEditLayer';
 import LifeLayer from './life/LifeLayer';
 import JigLayer from './jig/JigLayer';
 import SiteDraw from './site/SiteDraw';
+import { PilotCompanion } from '../jarvis/pilot';
 
 // Mount points for independent world systems. Scene.tsx renders <WorldExtras/> inside the Canvas once;
 // each layer decides for itself which view it draws in.
@@ -25,6 +26,7 @@ export default function WorldExtras() {
       {view === 'site' && <Safe name="Airfield"><AirfieldLayer /></Safe>}
       {view === 'site' && <Safe name="SiteDraw"><SiteDraw /></Safe>}
       {view === 'site' && <Safe name="Environment"><EnvLayer /></Safe>}
+      <Safe name="Pilot"><PilotCompanion /></Safe>
     </>
   );
 }

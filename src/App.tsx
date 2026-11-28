@@ -39,6 +39,7 @@ const PlacePanel = lazy(() => import('./ui/PlacePanel'));
 const Jump = lazy(() => import('./ui/Jump'));
 const EnvPanel = lazy(() => import('./ui/EnvPanel'));
 const Assistant = lazy(() => import('./ui/Assistant'));
+const JarvisPanel = lazy(() => import('./jarvis/ui/JarvisPanel'));
 
 export default function App() {
   const theme = useStore(s => s.theme);
@@ -82,6 +83,7 @@ export default function App() {
       <Safe name="Insights"><Insights /></Safe>
       <Safe name="ViewCube"><ViewCube /></Safe>
       <Safe name="MiniMap"><MiniMap /></Safe>
+      <Safe name="Jarvis"><Suspense fallback={null}><JarvisPanel /></Suspense></Safe>
       <Safe name="UndoToast"><UndoToast /></Safe>
       <Safe name="SiteTools"><SiteTools /></Safe>
       <Safe name="HelpSheet"><HelpSheet /></Safe>
