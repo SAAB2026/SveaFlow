@@ -24,6 +24,9 @@ useJarvis.subscribe((j, prev) => {
 
 const closeCaptions = () => useCaption.setState({ closed: true, shown: false });
 
+// When the Ask card goes away, its reply leaves with it rather than popping up again beside the cam.
+useAskCard.subscribe((a, prev) => { if (prev.on && !a.on) closeCaptions(); });
+
 const isTyping = (t: EventTarget | null) => {
   const el = t as HTMLElement | null;
   return !!el?.tagName && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));

@@ -127,8 +127,6 @@ function Palette() {
   const planBase = useRef<Project | null>(null);
   const doneTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [asked, setAsked] = useState<Asked | null>(null);
-  const phase = useJarvis(j => j.phase);
-  const thinking = !!asked && (phase === 'thinking' || phase === 'acting');
 
   const stale = !!result && result.base !== project && sitePrev.current?.shown !== project;
   const proposals = (result?.res.proposals ?? []).slice(0, 3);
@@ -413,7 +411,7 @@ function Palette() {
       )}
 
       <form className={s.bar} onSubmit={submit}>
-        {busy || thinking ? <LoaderCircle size={18} className={s.spin} aria-hidden /> : <span className={s.spark}><Helmet size={18} /></span>}
+        {busy ? <LoaderCircle size={18} className={s.spin} aria-hidden /> : <span className={s.spark}><Helmet size={18} /></span>}
         <input
           ref={input}
           className={s.input}
@@ -505,7 +503,7 @@ function PilotCard({ asked, onPick, onUndone, onClose }: { asked: Asked; onPick:
     <section className={s.pilot} aria-label="Pilot" aria-busy={busy}>
       <header className={s.pilotHead}>
         <span className={s.pilotMark} data-busy={busy || undefined}><Helmet size={15} /></span>
-        <span className={s.pilotName}>{busy ? 'Thinking' : 'Pilot'}</span>
+        <span className={s.pilotName}>Pilot</span>
         <span className={s.pilotAsk} title={said || asked.text}>{said || asked.text}</span>
         <CloseButton onClick={onClose} />
       </header>
