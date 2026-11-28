@@ -18,6 +18,7 @@ import WorldExtras from './extras';
 import { XR } from '@react-three/xr';
 import { xrStore } from './xr/xrStore';
 import VRRig from './xr/VRRig';
+import AdaptiveQuality, { dprRange, useQuality } from './scene/AdaptiveQuality';
 
 // The compound renderer and its interaction load on demand, so the building views never wait for them.
 const siteModules = import.meta.glob<{ default: ComponentType }>('./site/Site{Scene,Interaction}.tsx');
@@ -156,11 +157,12 @@ export default function Scene() {
   const dark = useStore(s => s.theme === 'dark');
   const world = useWorld(s => s.world);
   const look = LOOK[world][dark ? 'dark' : 'light'];
+  const step = useQuality(s => s.step);
   return (
     <>
       <Canvas
         frameloop="demand"
-        dpr={[1, 1.5]}
+        dpr={dprRange(step)}
         gl={{ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true, toneMapping: THREE.ACESFilmicToneMapping, outputColorSpace: THREE.SRGBColorSpace }}
         onCreated={({ scene, invalidate }) => { sceneRef.scene = scene; sceneRef.invalidate = invalidate; }}
       >
@@ -170,6 +172,7 @@ export default function Scene() {
           {world === 'site' ? <SiteLayers /> : <BuildingLayers />}
           <WorldExtras />
           <StoreInvalidator />
+          <AdaptiveQuality />
           <VRRig />
         </XR>
       </Canvas>
