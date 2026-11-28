@@ -1,16 +1,18 @@
 import { useEffect, useMemo, useState } from 'react';
 import { create } from 'zustand';
 import {
-  Footprints, Info, Leaf, MoveHorizontal, Route, Snowflake, Sun, SunMedium, TriangleAlert, X, Zap, type LucideIcon,
+  Footprints, Info, Leaf, MoveHorizontal, Route, Snowflake, Sun, SunMedium, TriangleAlert, Zap, type LucideIcon,
 } from 'lucide-react';
 import { useStore } from '../core/store';
 import { siteInsights, type InsightIcon } from '../analysis/insights';
+import { closeStory, useStory } from './StoryPanel';
 import s from './Insights.module.css';
+import CloseButton, { useEscClose } from './CloseButton';
 
-const useInsights = create<{ open: boolean }>(() => ({ open: false }));
+export const useInsights = create<{ open: boolean }>(() => ({ open: false }));
 
 /** Open the insights drawer. */
-export function openInsights() { useInsights.setState({ open: true }); }
+export function openInsights() { useStore.getState().set({ panel: 'none' }); closeStory(); useInsights.setState({ open: true }); }
 
 const ICONS: Record<InsightIcon, LucideIcon> = {
   route: Route, walk: Footprints, co2: Leaf, cross: TriangleAlert, sun: Sun, snow: Snowflake,
@@ -27,19 +29,18 @@ export default function Insights() {
   const [shown, setShown] = useState<string | null>(null);
   const cards = useMemo(() => (open ? siteInsights(project) : []), [open, project]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') useInsights.setState({ open: false }); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open]);
+  const panel = useStore(st => st.panel);
+  const story = useStory(st => st.open);
+  useEscClose(open, () => useInsights.setState({ open: false }));
+  // One right-hand panel at a time.
+  useEffect(() => { if (panel !== 'none' || story) useInsights.setState({ open: false }); }, [panel, story]);
 
   if (!open) return null;
   return (
     <aside className={s.drawer} aria-label="Insights">
       <header className={s.head}>
         <h2 className={s.title}>Insights</h2>
-        <button className={s.close} onClick={() => useInsights.setState({ open: false })} aria-label="Close"><X size={16} /></button>
+        <CloseButton onClick={() => useInsights.setState({ open: false })} />
       </header>
       <ul className={s.list}>
         {cards.map(c => {

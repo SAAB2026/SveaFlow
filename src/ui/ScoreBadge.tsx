@@ -4,6 +4,7 @@ import { useStore } from '../core/store';
 import { layoutScore, scoreReason, type LayoutScore } from '../analysis/score';
 import { bottleneck } from '../analysis/station';
 import s from './ScoreBadge.module.css';
+import CloseButton from './CloseButton';
 
 const R = 13;
 const CIRC = 2 * Math.PI * R;
@@ -133,6 +134,10 @@ export default function ScoreBadge() {
 
       {open && (
         <div className={s.card} role="dialog" aria-label="Layout score breakdown">
+          <div className={s.cardHead}>
+            <b>Layout score</b>
+            <CloseButton onClick={() => { setOpen(false); button.current?.focus(); }} />
+          </div>
           <ul className={s.parts}>
             {score.parts.map(p => {
               const row = ROW[p.key];

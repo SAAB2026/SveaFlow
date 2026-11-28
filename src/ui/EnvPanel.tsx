@@ -1,8 +1,7 @@
 import { useEffect, useState, type ComponentType } from 'react';
 import {
   CloudSun, LoaderCircle, MapPin, Pause, Play, Snowflake, SolarPanel, Sun, Sunrise, Sunset,
-  Thermometer, WifiOff, Wind, X,
-} from 'lucide-react';
+  Thermometer, WifiOff, Wind, } from 'lucide-react';
 import type { ClimateSummary } from '../core/types';
 import { useStore } from '../core/store';
 import { useEnvStore, type EnvOverlay } from '../env/envStore';
@@ -12,6 +11,7 @@ import { OPEN_METEO_CREDIT, OSM_CREDIT, prevailingWind } from '../env/climate';
 import { compass8 } from '../env/geo';
 import { fmtClock, localMidnight, localMonth, useMapState, withMonth } from '../render/env/frame';
 import s from './EnvPanel.module.css';
+import CloseButton, { useEscClose } from './CloseButton';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const DAY_MS = 864e5;
@@ -122,6 +122,7 @@ export default function EnvPanel() {
 
   usePlayer(open, loc?.timeZone, loc?.lon ?? 0);
 
+  useEscClose(open, () => set({ panel: 'none' }));
   // Stop the day animation when the drawer closes.
   useEffect(() => { if (!open && useEnvStore.getState().playing) useEnvStore.getState().setPlaying(false); }, [open]);
 
@@ -142,7 +143,7 @@ export default function EnvPanel() {
     <div className={s.head}>
       <div className={s.place}><MapPin size={16} aria-hidden /><span>{loc?.name ?? 'Site'}</span></div>
       {loc && <button type="button" className={s.link} onClick={() => set({ view: 'world' })}>Change</button>}
-      <button type="button" className={s.iconBtn} onClick={close} aria-label="Close"><X size={16} /></button>
+      <CloseButton onClick={close} />
     </div>
   );
 

@@ -84,3 +84,5 @@
   .card { animation: none; }
   .pop { animation: none; transform: translateY(-50%); }
 }
+
+.cardHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -4px -6px 8px 0; font-size: 13px; }

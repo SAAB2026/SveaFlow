@@ -6,6 +6,7 @@ import { itemStatus, STATUS_COLOR, type Status } from '../analysis/status';
 import { useSimStore, stationStateAt } from '../sim/simStore';
 import { isFocusable, jigInfo, toolCartItem, toolCartSpot, useJig, type Duration, type TaktFit } from '../render/jig/jigModel';
 import s from './JigFocus.module.css';
+import CloseButton from './CloseButton';
 
 const STATUS_WORD: Record<Status, string> = { ok: 'Ready', tight: 'Tight', blocked: 'Blocked' };
 const DURATION: Record<Duration, string> = { short: 'Short', medium: 'Medium', long: 'Long' };
@@ -79,7 +80,7 @@ function Panel({ item }: { item: Item }) {
       <div className={s.head}>
         <span className={s.label}>{item.label}</span>
         <span className={s.name} title={item.name}>{item.name}</span>
-        <button className={s.close} onClick={() => useJig.getState().exit()} aria-label="Exit focus" title="Exit focus (Esc)"><X size={14} /></button>
+        <CloseButton onClick={() => useJig.getState().exit()} />
       </div>
       <div className={s.chips}>
         <Chip color={STATUS_COLOR[status]}>{STATUS_WORD[status]}</Chip>

@@ -4,6 +4,7 @@ import { useStore } from '../core/store';
 import { activeBuilding } from '../core/site';
 import { closeHallEditor, setHallTool, useHallEdit, type HallTool } from '../render/hall/store';
 import css from './HallEditor.module.css';
+import CloseButton from './CloseButton';
 
 export { openHallEditor, closeHallEditor, useHallEdit } from '../render/hall/store';
 
@@ -50,6 +51,7 @@ export default function HallEditor() {
     <section className={css.card} aria-label="Edit building">
       <div className={css.head}>
         <span className={css.name} title={name}>{name}</span>
+        <CloseButton onClick={closeHallEditor} />
       </div>
       <div className={css.tools} role="toolbar" aria-label="Building tools">
         {TOOLS.map(t => (

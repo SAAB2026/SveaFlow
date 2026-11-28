@@ -1,7 +1,7 @@
 .host {
   position: absolute; left: var(--stage-mid); transform: translateX(-50%); z-index: 22;
   display: flex; align-items: center; gap: 4px; padding: 6px;
-  max-width: min(860px, calc(100vw - var(--stage-left) - 32px));
+  max-width: min(860px, calc(100vw - var(--stage-left) - 384px)); /* clears the mini map on the left */
   background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow);
   animation: histIn 140ms ease-out;
 }
@@ -23,3 +23,5 @@ button.chip:hover, button.chip:focus-visible { background: var(--accent-soft); }
   box-shadow: var(--shadow); pointer-events: none; z-index: 2;
 }
 .chip:hover .thumb, .chip:focus-visible .thumb { display: block; }
+
+.x { margin-left: 2px; }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
-import { ArrowLeft, Check, FileText, LoaderCircle, Ruler, SquareDashed, Upload, X } from 'lucide-react';
+import { ArrowLeft, Check, FileText, LoaderCircle, Ruler, SquareDashed, Upload } from 'lucide-react';
 import { useStore, uid, type Op } from '../core/store';
 import { asSiteProject } from '../core/site';
 import type { Hall, Item, Project, Underlay, Vec2, Zone } from '../core/types';
@@ -8,6 +8,7 @@ import { CATALOG } from '../catalog/catalog';
 import type { Box } from '../import/detect';
 import { loadDrawing, loadSample, type Drawing } from '../import/pdf';
 import s from './ImportPlan.module.css';
+import CloseButton from './CloseButton';
 
 type Tool = 'none' | 'measure' | 'hall';
 type Equip = 'detected' | 'keep' | 'empty';
@@ -196,7 +197,7 @@ export default function ImportPlan() {
               </li>
             ))}
           </ol>
-          <button className={s.close} onClick={close} aria-label="Close"><X size={18} /></button>
+          <CloseButton onClick={close} />
         </header>
 
         {step === 0 && (

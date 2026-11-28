@@ -1,8 +1,9 @@
 import { create } from 'zustand';
-import { Check, X } from 'lucide-react';
+import { Check } from 'lucide-react';
 import { useStore } from '../core/store';
 import type { Comment } from '../core/types';
 import s from './NotesList.module.css';
+import CloseButton, { useEscClose } from './CloseButton';
 
 /** Notes belong to a building through their id prefix; a trailing "~" marks a resolved note. */
 export const noteId = (buildingId: string, u: string) => `${buildingId}:${u}`;
@@ -35,6 +36,7 @@ export default function NotesList() {
   const all = useStore(st => st.project.comments);
   const apply = useStore(st => st.apply);
   const set = useStore(st => st.set);
+  useEscClose(open, () => setOpen(false));
   if (!open) return null;
   const openCount = notes.filter(c => !isResolved(c)).length;
   const list = notes.map((c, i) => ({ c, n: i + 1 })).filter(({ c }) => showResolved || !isResolved(c));
@@ -47,7 +49,7 @@ export default function NotesList() {
       <div className={s.head}>
         <b>Notes</b>
         <label className={s.opt}><input type="checkbox" checked={showResolved} onChange={e => setShowResolved(e.target.checked)} /> Resolved</label>
-        <button className={s.x} aria-label="Close notes" onClick={() => setOpen(false)}><X size={14} /></button>
+        <CloseButton onClick={() => setOpen(false)} />
       </div>
       {list.length === 0 ? (
         <p className={s.empty}>{openCount === 0 ? 'No open notes. Press N, then click the layout.' : 'No notes.'}</p>

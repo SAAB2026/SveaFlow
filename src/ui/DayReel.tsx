@@ -5,6 +5,7 @@ import { DAY, dayMarks, pressureRuns, useSimStore } from '../render/sim/bridge';
 import { cameraTouch } from '../render/scene/pose';
 import type { Scenario } from '../sim/engine';
 import css from './DayReel.module.css';
+import CloseButton from './CloseButton';
 
 // The working day as a reel: shift band, breaks, deliveries and shift changes on a track spanning the working
 // day, the worst station pressure underneath, and a playhead that scrubs the hall and the site instantly.
@@ -188,6 +189,7 @@ function Reel() {
           <button key={s.v} className={css.chip} aria-pressed={speed === s.v} onClick={() => sim.setSpeed(s.v)}>{s.label}</button>
         ))}
       </div>
+      <CloseButton className={css.x} onClick={() => sim.toggle()} />
 
       <div className={css.foot}>
         <button className={css.scen} aria-pressed={scenario.extraShift} onClick={() => sim.setScenario({ extraShift: !scenario.extraShift })}>+ Shift</button>

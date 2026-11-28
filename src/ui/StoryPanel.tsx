@@ -2,11 +2,12 @@ import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type Keyb
 import { createPortal } from 'react-dom';
 import { create } from 'zustand';
 import { nanoid } from 'nanoid';
-import { Film, Play, Plus, Trash2, X } from 'lucide-react';
+import { Film, Play, Plus, Trash2 } from 'lucide-react';
 import { useStore } from '../core/store';
 import { LENSES } from '../render/look/lensStore';
 import { captureMoment, playStory, showMoment, useTourState, type StoryMoment, type StoryStop } from '../render/Tour';
 import styles from './StoryPanel.module.css';
+import CloseButton, { useEscClose } from './CloseButton';
 
 // A story is an ordered list of saved moments for a design review. Stories stay on this device, one per project.
 
@@ -55,7 +56,7 @@ export function openStory() {
   useStore.getState().set({ panel: 'none' });
   useStory.setState({ open: true });
 }
-const closeStory = () => useStory.setState({ open: false });
+export const closeStory = () => useStory.setState({ open: false });
 
 /** A small picture of the stage as it is drawn now (the canvas keeps its drawing buffer). */
 function snapshot(): string {
@@ -105,6 +106,7 @@ export default function StoryPanel() {
   const focusThumb = useRef<string | null>(null);
   const list = useRef<HTMLOListElement>(null);
 
+  useEscClose(open && !presenting, closeStory);
   // One right-hand panel at a time.
   useEffect(() => { if (panel !== 'none') closeStory(); }, [panel]);
 
@@ -184,7 +186,7 @@ export default function StoryPanel() {
     <aside className={styles.drawer} aria-label="Story" onKeyDown={panelKeys} inert={presenting}>
       <header className={styles.head}>
         <h2>Story</h2>
-        <button className={styles.icon} onClick={closeStory} aria-label="Close story"><X size={15} aria-hidden /></button>
+        <CloseButton onClick={closeStory} />
       </header>
 
       {stops.length === 0 ? (

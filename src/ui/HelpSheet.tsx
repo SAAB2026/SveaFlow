@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   Move3d, ZoomIn, Layers, MousePointerClick, Globe, PackagePlus, RotateCw, XCircle, PaintBucket,
-  Copy, Ruler, Workflow, Eye, Clapperboard, CloudSun, History, StickyNote, Search, Sparkles, X,
-} from 'lucide-react';
+  Copy, Ruler, Workflow, Eye, Clapperboard, CloudSun, History, StickyNote, Search, Sparkles, } from 'lucide-react';
 import s from './HelpSheet.module.css';
+import CloseButton from './CloseButton';
 
 type Tile = [ReactNode, string, string[]?];
 const COLS: [string, Tile[]][] = [
@@ -65,9 +65,10 @@ export default function HelpSheet() {
       <div className={s.card} role="dialog" aria-modal="true" aria-label="Help">
         <div className={s.head}>
           <h2 className={s.title}>How it works</h2>
-          <button ref={closeRef} className={s.close} onClick={() => setOpen(false)} aria-label="Close help">
-            <kbd className="kbd">Esc</kbd><X size={14} aria-hidden />
-          </button>
+          <span className={s.close}>
+            <kbd className="kbd" aria-hidden>Esc</kbd>
+            <CloseButton btnRef={closeRef} onClick={() => setOpen(false)} />
+          </span>
         </div>
         <div className={s.cols}>
           {COLS.map(([title, tiles]) => (

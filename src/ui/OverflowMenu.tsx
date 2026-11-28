@@ -5,6 +5,7 @@ import { openHallEditor } from './HallEditor';
 import { openInsights } from './Insights';
 import { openStory } from './StoryPanel';
 import { useStore } from '../core/store';
+import CloseButton from './CloseButton';
 
 const KEYS: [string, string[]][] = [
   ['Select', ['V']],
@@ -132,6 +133,10 @@ export default function OverflowMenu({ folded, onPresent, onAsk, onShare }: Prop
 
       {open === 'keys' && (
         <div className="menu keys" role="dialog" aria-label="Keyboard shortcuts" tabIndex={-1}>
+          <div className="keys-head">
+            <b>Shortcuts</b>
+            <CloseButton onClick={() => { setOpen('none'); btn.current?.focus(); }} />
+          </div>
           <dl>
             {KEYS.map(([label, keys]) => (
               <div key={label} style={{ display: 'contents' }}>

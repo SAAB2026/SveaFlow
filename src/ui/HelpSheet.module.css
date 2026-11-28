@@ -9,8 +9,7 @@
 }
 .head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
 .title { margin: 0; font-size: 15px; font-weight: 600; }
-.close { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 11px; cursor: pointer; padding: 4px; border-radius: 8px; }
-.close:hover { background: var(--hover); }
+.close { display: inline-flex; align-items: center; gap: 6px; }
 .cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
 .col h3 { margin: 0 0 10px; font-size: 11px; font-weight: 600; color: var(--muted); letter-spacing: .02em; }
 .tiles { display: grid; gap: 6px; }

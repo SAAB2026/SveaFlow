@@ -1,13 +1,14 @@
 .pill {
   position: fixed; z-index: 25; pointer-events: none;
   display: inline-flex; align-items: center; gap: 7px;
-  padding: 7px 12px 7px 10px; border-radius: 999px;
-  background: var(--panel, #fff); color: var(--text, #0f172a);
-  border: 1px solid rgba(15, 23, 42, 0.08); box-shadow: 0 6px 24px rgba(15, 23, 42, 0.12);
+  padding: 3px 3px 3px 10px; border-radius: 999px;
+  background: var(--panel, #fff); color: var(--ink, #0f172a);
+  border: 1px solid var(--line, rgba(15, 23, 42, 0.08)); box-shadow: 0 6px 24px rgba(15, 23, 42, 0.12);
   font: 600 12px Inter, system-ui, sans-serif; white-space: nowrap;
   animation: in 180ms ease-out both;
 }
-.pill svg { color: #0b5fff; flex: none; }
+.pill > svg { color: var(--accent, #0b5fff); flex: none; }
+.pill .x { pointer-events: auto; }
 .pill kbd {
   font: 600 10px Inter, system-ui, sans-serif; padding: 1px 5px; border-radius: 5px;
   border: 1px solid rgba(15, 23, 42, 0.2); border-bottom-width: 2px; color: inherit;

@@ -8,6 +8,7 @@ import { useSimStore } from '../render/sim/bridge';
 import MiniPlan from './MiniPlan';
 import * as sfx from './sfx';
 import css from './HistoryStrip.module.css';
+import CloseButton from './CloseButton';
 
 /** Open state of the undo timeline, shared with the undo/redo buttons. */
 export const useHistoryUi = create<{ open: boolean; setOpen: (o: boolean) => void }>(set => ({ open: false, setOpen: open => set({ open }) }));
@@ -89,8 +90,10 @@ export default function HistoryStrip() {
 
   if (!open || hidden) return null;
 
-  const nf = Math.min(future.length, 10);
-  const np = Math.min(past.length, MAX - nf);
+  // As many chips as fit beside the mini map (about 90 px each, plus the Now chip and close button).
+  const room = Math.max(4, Math.min(MAX, Math.floor((window.innerWidth - 280 - 384 - 150) / 90)));
+  const nf = Math.min(future.length, Math.min(10, Math.floor(room / 3)));
+  const np = Math.min(past.length, room - nf);
   const chips: Chip[] = [];
   for (let i = past.length - np; i < past.length; i++) {
     const full = pastLabels[i] ?? 'Edit';
@@ -121,6 +124,7 @@ export default function HistoryStrip() {
         );
       })}
       {cut === chips.length && <NowChip p={project} site={site} />}
+      <CloseButton className={css.x} onClick={() => setOpen(false)} />
     </div>
   );
 }

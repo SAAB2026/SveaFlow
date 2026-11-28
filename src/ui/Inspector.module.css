@@ -89,3 +89,5 @@
 .primary { background: var(--accent); color: #fff; }
 .ghost { background: var(--hover); color: var(--ink); }
 .del:focus-visible, .mins button:focus-visible, .addOp:focus-visible, .primary:focus-visible, .ghost:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.multi { align-items: flex-start; margin-bottom: 8px; }
+.multi > .labels { flex: 1; min-width: 0; margin-bottom: 0; }

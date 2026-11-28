@@ -5,7 +5,9 @@ import * as THREE from 'three';
 import { useStore, uid } from '../core/store';
 import { footprint, polygonArea, dist, fmtM } from '../core/geometry';
 import type { Vec2 } from '../core/types';
+import { Check, Trash2 } from 'lucide-react';
 import { useNotesUi, inBuilding, isResolved, toggleResolved, noteId, ago } from '../ui/NotesList';
+import CloseButton, { useEscClose } from '../ui/CloseButton';
 
 const ACCENT = '#0b5fff';
 const SNAP_R = 0.25;
@@ -24,9 +26,9 @@ function perimeter(pts: Vec2[]) {
 const bubble: React.CSSProperties = {
   display: 'flex', gap: 8, alignItems: 'flex-start', background: 'var(--panel, rgba(255,255,255,.92))',
   backdropFilter: 'blur(10px)', borderRadius: 14, padding: '8px 12px', fontSize: 13,
-  boxShadow: '0 4px 16px rgba(0,0,0,.18)', color: '#0f172a', whiteSpace: 'nowrap',
+  boxShadow: '0 4px 16px rgba(0,0,0,.18)', color: 'var(--ink, #0f172a)', whiteSpace: 'nowrap',
 };
-const xBtn: React.CSSProperties = { border: 0, background: 'transparent', cursor: 'pointer', fontSize: 16, lineHeight: 1, color: '#e11d48', padding: 0 };
+const xBtn: React.CSSProperties = { border: 0, background: 'transparent', cursor: 'pointer', color: '#e11d48', padding: 0, width: 28, height: 28, display: 'grid', placeItems: 'center', borderRadius: 999, flex: 'none' };
 
 function Label({ at, main, sub }: { at: Vec2; main: string; sub?: string }) {
   return (
@@ -98,6 +100,7 @@ function CommentPins() {
   const invalidate = useThree(s => s.invalidate);
   useEffect(() => { invalidate(); }, [open, hov, comments, showResolved, invalidate]);
   const mine = comments.filter(c => inBuilding(c, bid));
+  useEscClose(!!open || !!hov, () => { setOpen(null); setHov(null); });
   return (
     <>
       {mine.map((c, i) => {
@@ -133,9 +136,11 @@ function CommentPins() {
                     <span style={{ fontSize: 11, color: '#64748b' }}>{ago(c.createdAt)}</span>
                   </span>
                   <button aria-label={done ? 'Reopen note' : 'Resolve note'} style={{ ...xBtn, color: '#16a34a' }}
-                    onClick={() => apply({ t: 'setComments', comments: comments.map(x => (x.id === c.id ? toggleResolved(x) : x)) })}>✓</button>
-                  <button aria-label="Delete note" style={xBtn}
-                    onClick={() => apply({ t: 'setComments', comments: comments.filter(x => x.id !== c.id) })}>×</button>
+                    title={done ? 'Reopen' : 'Resolve'}
+                    onClick={() => apply({ t: 'setComments', comments: comments.map(x => (x.id === c.id ? toggleResolved(x) : x)) })}><Check size={15} strokeWidth={2.4} aria-hidden /></button>
+                  <button aria-label="Delete note" title="Delete" style={xBtn}
+                    onClick={() => apply({ t: 'setComments', comments: comments.filter(x => x.id !== c.id) })}><Trash2 size={14} aria-hidden /></button>
+                  <CloseButton onClick={() => { setOpen(null); setHov(null); }} />
                 </div>
               </Html>
             )}
@@ -279,14 +284,14 @@ export default function MeasureLayer() {
       )}
       {active && tool === 'comment' && draft && (
         <Html position={[draft.p.x, 0.5, draft.p.y]} center zIndexRange={[40, 30]}>
-          <div style={bubble} onPointerDown={e => e.stopPropagation()}>
+          <div style={{ ...bubble, alignItems: 'center', padding: '4px 4px 4px 12px' }} onPointerDown={e => e.stopPropagation()}>
             <input
               autoFocus value={draft.text} placeholder="Add a note"
               onChange={e => setDraft({ ...draft, text: e.target.value })}
               onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') saveComment(); else if (e.key === 'Escape') setDraft(null); }}
               style={{ border: 0, outline: 'none', background: 'transparent', font: 'inherit', width: 180 }}
             />
-            <button aria-label="Cancel" style={xBtn} onClick={() => setDraft(null)}>×</button>
+            <CloseButton onClick={() => setDraft(null)} />
           </div>
         </Html>
       )}

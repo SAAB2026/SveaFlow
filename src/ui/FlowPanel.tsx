@@ -1,8 +1,9 @@
-import { Pause, Play, X } from 'lucide-react';
+import { Pause, Play } from 'lucide-react';
 import { useStore } from '../core/store';
 import SiteRoutes from './flow/SiteRoutes';
 import Processes from './flow/Processes';
 import s from './FlowPanel.module.css';
+import CloseButton, { useEscClose } from './CloseButton';
 
 /** Flows for the current level: vehicle and people routes on the site, process flows inside a building. */
 export default function FlowPanel() {
@@ -11,6 +12,7 @@ export default function FlowPanel() {
   const animate = useStore(st => st.animateFlow);
   const set = useStore(st => st.set);
   const buildingId = useStore(st => st.project.activeBuildingId);
+  useEscClose(panel === 'flow', () => set({ panel: 'none' }));
   if (panel !== 'flow') return null;
   const site = view === 'site' || view === 'world';
 
@@ -24,7 +26,7 @@ export default function FlowPanel() {
             aria-label={animate ? 'Pause' : 'Play'} title={animate ? 'Pause' : 'Play'}>
             {animate ? <Pause size={12} /> : <Play size={12} />}
           </button>
-          <button type="button" className={s.iconBtn} onClick={() => set({ panel: 'none' })} aria-label="Close"><X size={16} /></button>
+          <CloseButton onClick={() => set({ panel: 'none' })} />
         </span>
       </div>
       <div className={s.body}>

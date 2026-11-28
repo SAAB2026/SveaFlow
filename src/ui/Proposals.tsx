@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { LucideIcon } from 'lucide-react';
-import { X, Save, Trash2, ArrowUp, ArrowDown, Minus, LandPlot, Factory, Play } from 'lucide-react';
+import { Save, Trash2, ArrowUp, ArrowDown, Minus, LandPlot, Factory, Play } from 'lucide-react';
 import { useStore, uid, applyOp } from '../core/store';
 import type { Op } from '../core/store';
 import type { BuildingDoc, DocCore, Id, Project, Proposal } from '../core/types';
@@ -12,6 +12,7 @@ import { routeSiteMemo, siteStatus, type SiteLevel } from '../analysis/siteRoute
 import MiniPlan from './MiniPlan';
 import { useHandoff, clearHandoff } from './handoff';
 import s from './Proposals.module.css';
+import CloseButton, { useEscClose } from './CloseButton';
 
 /** A saved version. Building versions remember which building they belong to. */
 type Version = Proposal & { buildingId?: Id };
@@ -234,6 +235,7 @@ export default function Proposals() {
   }, [wantLatest, open, list]);
 
   const clearCompare = () => { setCmp(null); set({ ghost: null }); };
+  useEscClose(open, () => set({ panel: 'none' }));
   useEffect(() => { if (!open && cmp) clearCompare(); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (cmp && !project.proposals.some(p => p.id === cmp)) clearCompare(); }, [project.proposals, cmp]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { const m = morphRef.current; if (m) { cancelAnimationFrame(m.raf); m.finish(); } }, []);
@@ -313,7 +315,7 @@ export default function Proposals() {
     <aside className={s.drawer} aria-label="Versions">
       <div className={s.head}>
         <span>Versions</span>
-        <button className={s.iconBtn} onClick={() => set({ panel: 'none' })} aria-label="Close"><X size={16} /></button>
+        <CloseButton onClick={() => set({ panel: 'none' })} />
       </div>
       <button className={s.save} onClick={save} disabled={morphing}>
         <Save size={15} aria-hidden /> Save version

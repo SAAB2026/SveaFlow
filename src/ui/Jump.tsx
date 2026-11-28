@@ -14,6 +14,7 @@ import { KIND_ICON } from './TemplateGallery';
 import MiniPlan from './MiniPlan';
 import * as sfx from './sfx';
 import s from './Jump.module.css';
+import CloseButton from './CloseButton';
 
 // Jump: one keyboard-first palette to go anywhere (Ctrl/Cmd+P). Hovering a row previews it; Esc puts the camera back.
 
@@ -161,6 +162,7 @@ function Palette() {
               spellCheck={false}
               autoComplete="off"
             />
+            <CloseButton onClick={cancel} />
           </div>
           {empty && recent.length > 0 && <div className={s.section}>Recent</div>}
           <div ref={list} id={listId} className={s.list} role="listbox" aria-label="Places">

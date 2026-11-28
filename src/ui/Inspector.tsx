@@ -7,7 +7,10 @@ import * as A from '../core/actions';
 import { stationLoad, taktMinutes } from '../analysis/station';
 import { itemStatus, REASON_LABEL, REASON_STATUS, STATUS_COLOR, type Status } from '../analysis/status';
 import { useRadial } from './RadialMenu';
+import { useStory } from './StoryPanel';
+import { useInsights } from './Insights';
 import s from './Inspector.module.css';
+import CloseButton from './CloseButton';
 
 const STATUS_WORD: Record<Status, string> = { ok: 'Ready', tight: 'Tight', blocked: 'Blocked' };
 const STATUS_ICON = { ok: Check, tight: TriangleAlert, blocked: X } as const;
@@ -256,6 +259,7 @@ function Single({ item }: { item: Item }) {
         <span className={s.chip}>{item.label}</span>
         <Name value={item.name} onCommit={v => patch({ name: v })} />
         <span className={s.src} title={item.provenance.note ?? item.provenance.file}>{SOURCE[item.provenance.source]}</span>
+        <CloseButton onClick={() => useStore.getState().select([])} />
       </div>
       <div className={s.chips}>
         <span className={s.tag} style={{ ['--c' as string]: STATUS_COLOR[st.status] }}>
@@ -319,9 +323,12 @@ const MAX_CHIPS = 8;
 function Multi({ items }: { items: Item[] }) {
   return (
     <>
-      <div className={s.head + ' ' + s.labels}>
-        {items.slice(0, MAX_CHIPS).map(i => <span key={i.id} className={s.chip}>{i.label}</span>)}
-        {items.length > MAX_CHIPS && <span className={s.src}><span aria-hidden>…</span><span className="sr-only">and {items.length - MAX_CHIPS} more</span></span>}
+      <div className={s.head + ' ' + s.multi}>
+        <div className={s.head + ' ' + s.labels}>
+          {items.slice(0, MAX_CHIPS).map(i => <span key={i.id} className={s.chip}>{i.label}</span>)}
+          {items.length > MAX_CHIPS && <span className={s.src}><span aria-hidden>…</span><span className="sr-only">and {items.length - MAX_CHIPS} more</span></span>}
+        </div>
+        <CloseButton onClick={() => useStore.getState().select([])} />
       </div>
       <Actions items={items} />
     </>
@@ -333,7 +340,9 @@ export default function Inspector() {
   const panel = useStore(st => st.panel);
   const allItems = useStore(st => st.project.items);
   const outside = useStore(st => st.view === 'site' || st.view === 'world');
-  if (!selection.length || panel !== 'none' || outside) return null;
+  const story = useStory(st => st.open);
+  const insights = useInsights(st => st.open);
+  if (!selection.length || panel !== 'none' || story || insights || outside) return null;
   const items = allItems.filter(i => selection.includes(i.id));
   if (!items.length) return null;
   return (

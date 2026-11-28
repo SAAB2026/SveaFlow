@@ -3,6 +3,7 @@ import { Undo2 } from 'lucide-react';
 import { useStore } from '../core/store';
 import { undo as undoSound } from './sfx';
 import styles from './UndoToast.module.css';
+import CloseButton from './CloseButton';
 
 const SHOW_MS = 5000;
 const BIG = /^(delete|remove building|versions|site|add|paste)$|restore|morph|paint|apply/i;
@@ -42,6 +43,7 @@ export default function UndoToast() {
       <button className={styles.btn} onClick={() => { undoSound(); useStore.getState().undo(); setNote(null); window.clearTimeout(timer.current); }}>
         <Undo2 size={13} aria-hidden /> Undo
       </button>
+      <CloseButton className={styles.x} onClick={() => { setNote(null); window.clearTimeout(timer.current); }} />
     </div>
   );
 }

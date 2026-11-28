@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { create } from 'zustand';
-import { Building, Factory, Layers, PaintBucket, Plane, Warehouse, Wrench, X, Zap, type LucideIcon } from 'lucide-react';
+import { Building, Factory, Layers, PaintBucket, Plane, Warehouse, Wrench, Zap, type LucideIcon } from 'lucide-react';
 import { useStore, uid, type Op } from '../core/store';
 import { asSiteProject, buildingFootprint, resolvedBuildings } from '../core/site';
 import { footprint } from '../core/geometry';
@@ -8,6 +8,7 @@ import { getAsset } from '../catalog/catalog';
 import { TEMPLATES, buildingFromTemplate } from '../data/templates';
 import type { Building as BuildingT, BuildingDoc, BuildingKind, Project, Site, SiteElement, Vec2 } from '../core/types';
 import s from './TemplateGallery.module.css';
+import CloseButton from './CloseButton';
 
 // Template gallery: start a new site from a building template, or add a building to the current site.
 
@@ -269,7 +270,7 @@ export default function TemplateGallery() {
             <h2 id="tg-title" className={s.title}>{title}</h2>
             {sub && <p className={s.sub}>{sub}</p>}
           </div>
-          <button className={s.close} onClick={close} aria-label="Close"><X size={18} aria-hidden /></button>
+          <CloseButton onClick={close} />
         </header>
         <div className={s.grid} data-grid onKeyDown={onGridKey}>
           {cards.map(({ t, doc, color }, i) => {

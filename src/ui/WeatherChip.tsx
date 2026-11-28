@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type ComponentType } from 'react';
-import { Cloud, CloudFog, CloudLightning, CloudRain, CloudSnow, CloudSun, LoaderCircle, Navigation, RefreshCw, Sun, X } from 'lucide-react';
+import { Cloud, CloudFog, CloudLightning, CloudRain, CloudSnow, CloudSun, LoaderCircle, Navigation, RefreshCw, Sun } from 'lucide-react';
 import { useStore } from '../core/store';
 import { compass8 } from '../env/geo';
 import { OPEN_METEO_CREDIT } from '../env/climate';
 import { nextChange, outdoorVerdict, skyOf, useWeather, type OutdoorStatus } from '../env/weather';
 import s from './WeatherChip.module.css';
+import CloseButton from './CloseButton';
 
 // Live weather on the site: one status chip (Ready, Tight, Blocked for outdoor work), and the numbers behind it
 // on demand. Refreshes every 15 minutes while the site is on screen.
@@ -75,7 +76,7 @@ export default function WeatherChip() {
               onClick={() => void load(loc.lat, loc.lon, { force: true })}>
               <RefreshCw size={14} className={status === 'loading' ? s.spin : undefined} />
             </button>
-            <button type="button" className={s.icon} aria-label="Close" onClick={() => setOpen(false)}><X size={15} /></button>
+            <CloseButton onClick={() => setOpen(false)} />
           </div>
 
           {v.reasons.length > 0 && <ul className={s.reasons}>{v.reasons.map(r => <li key={r}>{r}</li>)}</ul>}

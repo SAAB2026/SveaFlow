@@ -7,6 +7,7 @@ import { useSimStore } from '../sim/simStore';
 import { useNav } from '../nav/navStore';
 import { useRadial } from './RadialMenu';
 import s from './Coach.module.css';
+import CloseButton from './CloseButton';
 
 // One-time micro-hints. Each is shown once ever, one at a time, and goes away on the next action or after 6 s.
 
@@ -96,6 +97,7 @@ export default function Coach() {
   return (
     <div className={s.pill} style={{ left: cur.x, top: cur.y }} role="status" aria-live="polite">
       {cur.h.icon}<span>{cur.h.text}</span>
+      <CloseButton className={s.x} onClick={() => { live.current = null; setCur(null); }} />
     </div>
   );
 }
