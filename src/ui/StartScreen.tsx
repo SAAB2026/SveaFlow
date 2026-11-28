@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Play } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { CornerDownLeft, Play } from 'lucide-react';
 import { LogoGlyph } from './catalogIcons';
 import { useStore } from '../core/store';
 import { asSiteProject } from '../core/site';
 import { sampleSite } from '../data/sampleSite';
 import { PRESETS } from '../data/presets';
 import { startTour } from '../render/Tour';
-import { SitePreview, loadPreset } from './PresetGallery';
+import { loadPreset } from './PresetGallery';
 import type { Project } from '../core/types';
 import s from './StartScreen.module.css';
 
@@ -25,6 +25,8 @@ function blankProject(w: number, d: number): Project {
   });
 }
 
+const base = import.meta.env.BASE_URL;
+
 export default function StartScreen() {
   const started = useStore(st => st.started);
   const [gone, setGone] = useState(false);
@@ -34,11 +36,6 @@ export default function StartScreen() {
   const root = useRef<HTMLDivElement>(null);
 
   useEffect(() => { if (!started) setGone(false); }, [started]);
-
-  const demo = useMemo(() => { try { return sampleSite(); } catch { return null; } }, []);
-  const quick = useMemo(() => PRESETS.flatMap(p => {
-    try { return [{ id: p.id, name: p.name, tagline: p.tagline, project: p.build() }]; } catch { return []; }
-  }), []);
 
   const begin = (extra: Partial<{ modal: 'import'; view: 'orbit' | 'site' }> = {}) => {
     const st = useStore.getState();
@@ -89,27 +86,25 @@ export default function StartScreen() {
       onTransitionEnd={e => { if (started && e.target === e.currentTarget) setGone(true); }}
     >
       <header className={s.brand}>
-        <span className={s.logo}><LogoGlyph size={18} /></span>
+        <span className={s.logo}><LogoGlyph size={16} /></span>
         <span className={s.word}>SveaFlow</span>
       </header>
 
       <main className={s.hero}>
         <div className={s.copy}>
           <h1 id="ss-title" className={s.title}>Plan your factory in&nbsp;3D.</h1>
-          <p className={s.sub}>Lay out the site and machines, then simulate the day.</p>
+          <p className={s.sub}>Lay out the site, halls and machines, then simulate the day.</p>
 
-          <div className={s.actions}>
-            <button className={s.primary} onClick={openSample} aria-keyshortcuts="Enter">
-              Start building
-            </button>
-            <button className={s.secondary} onClick={watchTour}>
-              <span className={s.play}><Play size={12} fill="currentColor" aria-hidden /></span>
-              Watch tour
-              <span className={s.dur}>40 s</span>
-            </button>
-          </div>
+          <button className={s.primary} onClick={openSample} aria-keyshortcuts="Enter">
+            Start building
+            <kbd className={s.kbd} aria-hidden="true"><CornerDownLeft size={13} strokeWidth={2.25} /></kbd>
+          </button>
 
           <div className={s.more}>
+            <button className={s.link} onClick={watchTour}>
+              <Play size={11} fill="currentColor" aria-hidden className={s.play} />Watch tour
+            </button>
+            <span aria-hidden="true" className={s.dot} />
             <button className={s.link} onClick={() => setBlank(b => !b)} aria-expanded={blank}>Blank hall</button>
             <span aria-hidden="true" className={s.dot} />
             <button className={s.link} onClick={fromDrawing}>Import drawing</button>
@@ -126,23 +121,22 @@ export default function StartScreen() {
           )}
         </div>
 
-        {demo && (
-          <button className={s.stage} onClick={openSample} tabIndex={-1} aria-hidden="true">
-            <span className={s.art}><SitePreview project={demo} /></span>
-          </button>
-        )}
+        {/* The real product: the site "Start building" opens, rendered by the app itself. */}
+        <button className={s.stage} onClick={openSample} tabIndex={-1} aria-hidden="true">
+          <img className={s.shotLight} src={`${base}intro/site-light.webp`} width={1856} height={1280} alt="" decoding="async" draggable={false} />
+          <img className={s.shotDark} src={`${base}intro/site-dark.webp`} width={1856} height={1280} alt="" decoding="async" draggable={false} />
+        </button>
       </main>
 
       <footer className={s.examples}>
         <h2 className={s.label}>Examples</h2>
-        <div className={s.grid} role="list">
-          {quick.map(q => (
-            <button key={q.id} role="listitem" className={s.preset} onClick={() => loadPreset(q.id)} title={q.tagline} aria-label={`${q.name}. ${q.tagline}`}>
-              <span className={s.mini}><SitePreview project={q.project} /></span>
-              <span className={s.presetName}>{q.name}</span>
-            </button>
+        <ul className={s.list}>
+          {PRESETS.map(p => (
+            <li key={p.id}>
+              <button className={s.preset} onClick={() => loadPreset(p.id)} title={p.tagline}>{p.name}</button>
+            </li>
           ))}
-        </div>
+        </ul>
       </footer>
     </div>
   );
