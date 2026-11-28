@@ -13,6 +13,7 @@ import FlowPanel from './ui/FlowPanel';
 import WalkHud from './ui/WalkHud';
 import Breadcrumb from './ui/Breadcrumb';
 import DayReel from './ui/DayReel';
+import WeatherChip from './ui/WeatherChip';
 import LensSwitch from './ui/LensSwitch';
 import AltitudeRail from './nav/AltitudeRail';
 import Safe from './ui/Safe';
@@ -70,6 +71,7 @@ export default function App() {
       <Safe name="PlacePanel"><Suspense fallback={null}><PlacePanel /></Suspense></Safe>
       <Safe name="AltitudeRail"><AltitudeRail /></Safe>
       <Safe name="DayReel"><DayReel /></Safe>
+      <Safe name="WeatherChip"><WeatherChip /></Safe>
       <Safe name="LensSwitch"><LensSwitch /></Safe>
       <Safe name="EnvPanel"><Suspense fallback={null}><EnvPanel /></Suspense></Safe>
       <Safe name="HallEditor"><HallEditor /></Safe>

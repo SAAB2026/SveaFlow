@@ -1,0 +1,63 @@
+/* Live weather chip, bottom-right of the stage beside the Day toggle (site view only) */
+.wrap { position: absolute; right: 112px; bottom: 16px; z-index: 20; }
+
+.chip {
+  display: inline-flex; align-items: center; gap: 7px;
+  height: var(--h-control); padding: 0 14px 0 11px;
+  border: 1px solid var(--line); border-radius: 999px;
+  background: var(--panel); color: var(--ink);
+  font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer;
+  box-shadow: var(--shadow);
+  transition: transform var(--fast) var(--ease), background var(--fast);
+}
+div.chip { position: absolute; right: 112px; bottom: 16px; z-index: 20; cursor: default; color: var(--muted); }
+.chip:hover { background: var(--hover); }
+.chip:active { transform: scale(.96); }
+.chip[aria-expanded='true'] { background: var(--accent-soft); border-color: transparent; }
+.chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dot { width: 8px; height: 8px; border-radius: 999px; flex: none; }
+
+.card {
+  position: absolute; right: 0; bottom: calc(var(--h-control) + 10px); width: 280px;
+  padding: 12px 14px 10px; border: 1px solid var(--line); border-radius: var(--radius-panel);
+  background: var(--panel); color: var(--ink); box-shadow: var(--shadow-lg);
+  display: grid; gap: 10px; font-size: 13px;
+  animation: cardIn var(--med, 220ms) var(--ease, ease-out);
+}
+.head { display: flex; align-items: center; gap: 10px; }
+.headText { flex: 1; min-width: 0; display: grid; }
+.headText b { font-size: 14px; font-weight: 650; }
+.headText span { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.icon { flex: none; width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: 999px; background: transparent; color: var(--muted); cursor: pointer; }
+.icon:hover { background: var(--hover); color: var(--ink); }
+
+.status { display: flex; align-items: center; gap: 8px; }
+.badge {
+  padding: 2px 10px; border-radius: 999px; font-weight: 650; font-size: 12px;
+  color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent);
+}
+.what { color: var(--muted); font-size: 12px; }
+.reasons { margin: -2px 0 0; padding: 0 0 0 16px; display: grid; gap: 2px; font-size: 12px; }
+.warn { font-size: 12px; font-weight: 600; color: var(--c); }
+
+.rows { display: grid; gap: 4px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 12px; }
+.rows > div { display: flex; justify-content: space-between; gap: 10px; }
+.rows > div > span:first-child { color: var(--muted); }
+.wind { display: inline-flex; align-items: center; gap: 5px; }
+
+.strip { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 3px; }
+.hour { display: grid; justify-items: center; gap: 3px; }
+.hour i { width: 100%; height: 6px; border-radius: 3px; }
+.hour small { font-size: 11px; color: var(--muted); }
+
+.credit { font-size: 11px; color: var(--muted); text-decoration: none; }
+.credit:hover { text-decoration: underline; }
+
+.spin { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes cardIn { from { opacity: 0; transform: translateY(6px); } }
+
+@media (max-width: 760px) {
+  .wrap, div.chip { right: 96px; bottom: 72px; }
+}
+@media (prefers-reduced-motion: reduce) { .card, .spin { animation: none; } }
