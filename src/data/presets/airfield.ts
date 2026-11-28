@@ -174,7 +174,7 @@ export function buildAirfield() {
 export const airfield: Preset = {
   id: 'airfield',
   name: 'Airfield & flight test',
-  tagline: 'Runway, hangars, engine-run pen',
+  tagline: 'Runway, hangars, engine‑run pen',
   story: 'Finished aircraft are towed out, run up and flown.',
   next: 'mro',
   location: { lat: 58.24, lon: 15.86, name: 'East Götaland' },

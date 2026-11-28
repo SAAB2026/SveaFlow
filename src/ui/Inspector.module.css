@@ -11,7 +11,7 @@
 .name { flex: 1; min-width: 0; font: inherit; font-weight: 600; color: var(--ink); background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 2px 4px; text-overflow: ellipsis; }
 .name:hover { border-color: var(--line); }
 .name:focus { outline: none; border-color: var(--accent); }
-.src { font-size: 10px; color: var(--muted); flex: none; cursor: default; }
+.src { font-size: 11px; color: var(--muted); flex: none; cursor: default; }
 .labels { flex-wrap: wrap; margin-bottom: 8px; }
 .meta { margin: 4px 0 8px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .acts { display: flex; gap: 4px; margin-bottom: 6px; }
@@ -65,8 +65,8 @@
 .work { margin-top: 2px; }
 .work .more { width: 100%; }
 .work .more > svg:last-child { margin-left: auto; }
-.count { font-size: 10px; color: var(--muted); background: var(--hover); border-radius: 999px; padding: 0 6px; }
-.fit { padding: 0 7px; font-size: 10px; }
+.count { font-size: 11px; color: var(--muted); background: var(--hover); border-radius: 999px; padding: 0 6px; }
+.fit { padding: 0 7px; font-size: 11px; }
 .wlist { margin-top: 6px; display: flex; flex-direction: column; gap: 6px; }
 .wrow { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }

@@ -108,7 +108,7 @@ button, input { font: inherit; color: inherit; }
 .dock button.hist { width: 36px; }
 .dock button.hist:disabled { opacity: .3; cursor: default; background: transparent; }
 .dock .sep { width: 1px; height: 24px; margin: 0 4px; background: var(--line); flex: none; }
-.dock .lbl { font-size: 10px; line-height: 12px; font-weight: 500; color: var(--muted); }
+.dock .lbl { font-size: 11px; line-height: 13px; font-weight: 500; color: var(--muted); }
 .dock button.on .lbl { color: inherit; }
 .dock .tip { position: absolute; bottom: calc(100% + 10px); left: 50%; transform: translate(-50%, 4px); display: flex; align-items: center; gap: 6px; padding: 5px 6px 5px 10px; border-radius: 8px; background: var(--ink); color: var(--bg); font-size: 12px; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity var(--fast), transform var(--fast) var(--ease); }
 .dock .tip.key-only { padding: 4px; }

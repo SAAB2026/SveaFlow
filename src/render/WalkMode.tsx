@@ -7,7 +7,7 @@ import { buildingFootprint, fromSite, resolvedBuildings, toSite } from '../core/
 import type { Building, Hall, Item, Project, Vec2, ViewMode } from '../core/types';
 import { setVeil, useWorld, veil } from './scene/world';
 
-const EYE = 1.65, R = 0.25, WALK = 1.4, RUN = 3.4, STRIDE = 1.6, BOB = 0.032;
+const EYE = 1.65, R = 0.25, WALK = 1.4, RUN = 3.4, STRIDE = 1.6, BOB = 0;
 const EDGE = 0.15;            // m past a wall line before the walker counts as inside or outside
 const SITE_FAR = 1500, FOG_NEAR = 70, FOG_FAR = 620;
 

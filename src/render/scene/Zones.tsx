@@ -2,8 +2,8 @@ import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { Text } from '@react-three/drei';
 import { useStore } from '../../core/store';
-import { bounds } from '../../core/geometry';
-import type { Zone } from '../../core/types';
+import { bounds, footprint } from '../../core/geometry';
+import type { Item, Zone } from '../../core/types';
 import { patchLookFlat } from '../look/patchLook';
 
 const lensFlat = (m: THREE.Material | null) => { if (m) patchLookFlat(m); };
@@ -69,19 +69,35 @@ export const ZONE_FONT = 0.3;
 const NAME_X = 0.22, NAME_Y = 0.2;
 const named = (zone: Zone) => zone.kind !== 'safety' && zone.kind !== 'keepout';
 
-/** Floor area a zone name covers, so plan labels can keep clear of it. Null when the name is not drawn. */
-export function zoneNameRect(zone: Zone): { x0: number; y0: number; x1: number; y1: number } | null {
+type NameRect = { x0: number; y0: number; x1: number; y1: number };
+const clash = (r: NameRect, items: readonly Item[]) => items.some(i => {
+  const f = bounds(footprint(i, 0.15)); // margin for the status ring drawn around each item
+  return r.x0 < f.x1 && f.x0 < r.x1 && r.y0 < f.y1 && f.y0 < r.y1;
+});
+
+/** Floor area a zone name covers, so plan labels can keep clear of it. Null when the name is not drawn.
+ *  The name sits in the zone's top-left corner, or the bottom-left corner when equipment covers the top. */
+export function zoneNameRect(zone: Zone, items: readonly Item[] = []): NameRect | null {
   if (!named(zone) || zone.polygon.length < 3) return null;
   const b = bounds(zone.polygon);
   const w = b.x1 - b.x0, h = b.y1 - b.y0;
   if (w < 1.2 || h < ZONE_FONT * 2.6) return null;
-  const tw = Math.min(w - NAME_X * 2, zone.name.length * ZONE_FONT * 0.56);
-  return { x0: b.x0 + NAME_X, y0: b.y0 + NAME_Y, x1: b.x0 + NAME_X + tw, y1: b.y0 + NAME_Y + ZONE_FONT * 1.25 };
+  const tw = Math.min(w - NAME_X * 2, zone.name.length * ZONE_FONT * 0.56), th = ZONE_FONT * 1.25;
+  const top = { x0: b.x0 + NAME_X, y0: b.y0 + NAME_Y, x1: b.x0 + NAME_X + tw, y1: b.y0 + NAME_Y + th };
+  if (!clash(top, items)) return top;
+  const bottom = { ...top, y0: b.y1 - NAME_Y - th, y1: b.y1 - NAME_Y };
+  if (!clash(bottom, items)) return bottom;
+  // Both corners covered: the first free gap down the zone's left side, otherwise the top corner.
+  for (let y = top.y0 + 0.05; y < bottom.y0; y += 0.05) {
+    const r = { ...top, y0: y, y1: y + th };
+    if (!clash(r, items)) return r;
+  }
+  return top;
 }
 
 /** Zone name painted on the floor at the zone's top-left corner (plan view only). */
-function ZoneName({ zone, dark }: { zone: Zone; dark: boolean }) {
-  const r = zoneNameRect(zone);
+function ZoneName({ zone, items, dark }: { zone: Zone; items: readonly Item[]; dark: boolean }) {
+  const r = zoneNameRect(zone, items);
   if (!r) return null;
   const b = bounds(zone.polygon);
   return (
@@ -97,10 +113,11 @@ export default function Zones() {
   const zones = useStore(s => s.project.zones);
   const plan = useStore(s => s.view === 'plan');
   const dark = useStore(s => s.theme === 'dark');
+  const items = useStore(s => s.project.items);
   return (
     <group>
       {zones.map((z, i) => <ZoneDecal key={z.id} zone={z} layer={i} dark={dark} />)}
-      {plan && zones.map(z => <ZoneName key={z.id} zone={z} dark={dark} />)}
+      {plan && zones.map(z => <ZoneName key={z.id} zone={z} items={items} dark={dark} />)}
     </group>
   );
 }

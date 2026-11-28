@@ -58,7 +58,7 @@
 .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .tilesSmall { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; }
 .tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 14px 4px; border-radius: 12px; border: 1px solid var(--line); background: transparent; color: var(--ink); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; transition: border-color 150ms, background 150ms, transform 150ms; }
-.tilesSmall .tile { padding: 6px 2px; gap: 2px; font-size: 10px; font-weight: 500; }
+.tilesSmall .tile { padding: 6px 2px; gap: 2px; font-size: 11px; font-weight: 500; }
 .tile:hover { border-color: var(--accent); }
 .tile:active { transform: scale(.97); }
 .tile[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft, #e8f0ff); color: var(--accent); }

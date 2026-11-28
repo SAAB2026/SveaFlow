@@ -187,7 +187,7 @@ const overlap = (a: Rect, b: Rect) =>
 /** mpp = plan metres per screen pixel. Larger items claim their spot first; small ones try N, S, E, W. */
 function layoutLabels(items: Item[], zones: Zone[], hall: Hall, mpp: number): PlanLabel[] {
   const boxes = items.map(item => ({ item, b: bounds(footprint(item)) }));
-  const soft = zones.map(zoneNameRect).filter((r): r is Rect => !!r);
+  const soft = zones.map(z => zoneNameRect(z, items)).filter((r): r is Rect => !!r);
   const H = LBL.h * mpp, gap = LBL.gap * mpp, inset = LBL.inset * mpp;
   const placed: Rect[] = [], out: PlanLabel[] = [];
   const area = (i: Item) => i.size.w * i.size.d;
@@ -285,7 +285,7 @@ const pillStyle = (dark: boolean): CSSProperties => ({
   transform: 'translate(-50%, calc(-100% - 6px))', pointerEvents: 'none', userSelect: 'none',
 });
 const chipStyle = (on: boolean, dark: boolean): CSSProperties => ({
-  padding: '1px 6px', borderRadius: 999, fontWeight: 650, fontSize: 10.5, letterSpacing: '.01em',
+  padding: '1px 6px', borderRadius: 999, fontWeight: 650, fontSize: 11.5, letterSpacing: '.01em',
   background: on ? ACCENT : dark ? 'rgba(255,255,255,.1)' : '#eef1f5', color: on ? '#fff' : 'inherit',
 });
 
