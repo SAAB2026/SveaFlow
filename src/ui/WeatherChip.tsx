@@ -15,7 +15,8 @@ const SKY: Record<ReturnType<typeof skyOf>['kind'], Icon> = {
 };
 const WORD: Record<OutdoorStatus, string> = { ready: 'Ready', tight: 'Tight', blocked: 'Blocked' };
 const COLOR: Record<OutdoorStatus, string> = { ready: '#16a34a', tight: '#f59e0b', blocked: '#e11d48' };
-const fmt = (v: number, d = 0) => v.toLocaleString('en-US', { maximumFractionDigits: d, minimumFractionDigits: d });
+// Rounds first so a reading just below zero shows as 0, never -0.
+const fmt = (v: number, d = 0) => (Number(v.toFixed(d)) || 0).toLocaleString('en-US', { maximumFractionDigits: d, minimumFractionDigits: d });
 
 export default function WeatherChip() {
   const view = useStore(st => st.view);
