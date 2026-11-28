@@ -1,6 +1,6 @@
 import type { AssetDef, Comment, Flow, Item, Project, Vec2, Zone, ZoneKind } from '../../core/types';
 import { useStore, type Op } from '../../core/store';
-import { bounds, rect } from '../../core/geometry';
+import { bounds, pointInPoly, rect } from '../../core/geometry';
 import { useJarvis, type PlanPoint } from '../contract';
 import { jumpPlaces, type AppCommand, type ExportKind } from '../../ai/commands';
 import { knownAssets, norm, resolveAsset, resolveTarget } from '../../ai/parse';
@@ -98,9 +98,9 @@ async function runCommand(phrase: string): Promise<ExecResult> {
     const o = await runAct(a);
     lines.push(o.line);
     texts.push(o.ok ? o.line : o.detail ?? o.line);
-    if (!o.ok) { ok = false; break; }
+    if (!o.ok) ok = false;
   }
-  const edit = ok && d.acts.some(a => a.kind === 'nudge' || (a.kind === 'layout' && a.intent.kind !== 'checkCorridor'));
+  const edit = d.acts.some(a => a.kind === 'nudge' || (a.kind === 'layout' && a.intent.kind !== 'checkCorridor'));
   const history = d.acts.some(a => a.kind === 'history' || (a.kind === 'app' && (a.cmd.kind === 'undo' || a.cmd.kind === 'redo')));
   return { ok, line: lines.join(' '), text: texts.join(' '), edit, history };
 }
@@ -129,17 +129,68 @@ async function runPlace(input: Record<string, unknown>): Promise<ExecResult> {
   if (anchor === null) return fail('Target not found.', `Nothing called "${near}" in this layout.`);
   if (!anchor && at && num(at.x) !== undefined && num(at.y) !== undefined) anchor = { kind: 'point', at: { x: num(at.x)!, y: num(at.y)! } };
 
-  const res = arrangeItems(p, { asset, count, arrange, anchor: anchor ?? undefined, side, rotation: rot, spacing: num(input.spacing), within: arrange === 'fill' });
-  if (!res.items.length) return fail('No room there.', res.short ?? 'No free floor for it.');
+  const spec = { asset, count, arrange, anchor: anchor ?? undefined, side, rotation: rot, spacing: num(input.spacing), within: arrange === 'fill' };
+  let res = arrangeItems(p, spec);
+  // A dense hall: the nearest legal alternative instead of a refusal, and the reply says where they went.
+  let moved = '';
+  if (!res.items.length) {
+    const alt = placeElsewhere(p, spec);
+    if (!alt) return fail('No room there.', res.short ?? 'No free floor for it.');
+    res = alt.res;
+    moved = alt.where;
+  }
   const nm = shortName(asset.name);
   const n = res.items.length;
   await dropItems(res.items, `Pilot: place ${n > 1 ? `${n} ` : ''}${n > 1 ? plural(nm) : nm}`);
   J().set({ gesture: 'nod' });
+  const what = n === 1 ? cap1(nm) : `${countWord(n)} ${plural(nm)}`;
+  if (moved) {
+    const where = moved === 'near' ? `${what} placed nearby` : `${what} placed in ${moved}`;
+    const line = `No room there. ${where}${n < count ? `, ${n} of ${count}` : ''}.`;
+    const tags = n > 1 ? `${res.items[0].label}-${res.items[n - 1].label}` : res.items[0].label;
+    return { ok: true, line, text: `${line} ${tags}, ${res.how}.`, edit: true };
+  }
   const line = n === 1 ? `${cap1(nm)} placed.` : `${countWord(n)} ${plural(nm)} placed.`;
   const tags = res.items.length > 1 ? `${res.items[0].label}-${res.items[res.items.length - 1].label}` : res.items[0].label;
   const sc = res.score !== undefined && res.scoreBefore !== undefined ? ` Score ${res.scoreBefore} to ${res.score}.` : '';
   if (n < count && num(input.count) !== undefined) return { ok: true, line: `${n} of ${count} fit. Placed.`, text: `${line} ${tags}, ${res.how}. ${res.short ?? ''}${sc}`.trim(), edit: true };
   return { ok: true, line, text: `${line} ${tags}, ${res.how}.${sc}`, edit: true };
+}
+
+type Spec = Parameters<typeof arrangeItems>[1];
+
+/**
+ * Where the asked spot has no room: the same anchor with a free arrangement, then the work and storage
+ * zones nearest the anchor, then anywhere in the hall. Fewer items are fine; `where` names the place.
+ */
+function placeElsewhere(p: Project, spec: Spec): { res: ReturnType<typeof arrangeItems>; where: string } | null {
+  const loose = { ...spec, arrange: undefined, side: undefined, within: false };
+  if (spec.anchor && spec.arrange !== undefined && spec.arrange !== 'auto') {
+    const r = arrangeItems(p, loose);
+    if (r.items.length) return { res: r, where: 'near' };
+  }
+  const from = spec.anchor?.kind === 'item' ? spec.anchor.item.position
+    : spec.anchor?.kind === 'point' ? spec.anchor.at
+    : spec.anchor?.kind === 'zone' ? centreOf(spec.anchor.zone.polygon) : { x: p.hall.width / 2, y: p.hall.depth / 2 };
+  const own = spec.anchor?.kind === 'zone' ? spec.anchor.zone.id : undefined;
+  const zones = p.zones
+    .filter(z => (z.kind === 'work' || z.kind === 'storage' || z.kind === 'room') && z.id !== own)
+    .map(z => ({ z, d: Math.hypot(centreOf(z.polygon).x - from.x, centreOf(z.polygon).y - from.y) }))
+    .sort((a, b) => a.d - b.d)
+    .slice(0, 4);
+  for (const { z } of zones) {
+    const r = arrangeItems(p, { ...loose, anchor: { kind: 'zone', zone: z }, arrange: 'fill', within: true });
+    if (r.items.length) return { res: r, where: spokenName(z.name) };
+  }
+  const r = arrangeItems(p, { ...loose, anchor: undefined, arrange: 'fill' });
+  if (!r.items.length) return null;
+  const z = p.zones.find(zz => zz.kind !== 'corridor' && pointInPoly(r.items[0].position, zz.polygon));
+  return { res: r, where: z ? spokenName(z.name) : 'the free floor' };
+}
+
+function centreOf(poly: Vec2[]): Vec2 {
+  const b = bounds(poly);
+  return { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 };
 }
 
 // ---------------------------------------------------------------- moving and editing
@@ -232,7 +283,7 @@ async function runEdit(input: Record<string, unknown>): Promise<ExecResult> {
       const lines: string[] = [];
       for (const it of items) {
         const o = await runLayout({ kind: 'rotate', itemId: it.id, angle });
-        if (!o.ok) return result(o);
+        if (!o.ok) return result({ ...o, line: /locked/i.test(o.line) ? `${tagOf(it)} is locked.` : `${tagOf(it)} cannot turn: blocked.` });
         lines.push(o.line);
       }
       return done({ ok: true, line: items.length > 1 ? `${tags} turned.` : lines[0], text: lines.join(' '), edit: true });

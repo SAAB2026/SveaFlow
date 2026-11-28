@@ -182,7 +182,7 @@ describe('router', () => {
     handle('get rid of the old machines', true);
     await until(() => J().phase === 'idle' && J().route === 'brain');
     expect(useStore.getState().project.items.length).toBe(before - 6);
-    expect(spoken).toEqual(['Name each item to remove.']);
+    expect(spoken).toEqual(['Six items removed. Name each item to remove.']);
   });
 
   it('brain: "clear the hall" empties it in one step that one undo restores', async () => {

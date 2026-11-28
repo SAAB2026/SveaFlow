@@ -122,7 +122,8 @@ async function reflex(id: number, acts: Act[], sp: Spec | null, t0: number, text
     if (id !== seq) return;
     J().step({ id: `r${id}-${k}`, text: o.line.replace(/\.$/, ''), status: o.ok ? 'done' : 'failed' });
     lines.push(o.line);
-    if (!o.ok) { detail = o.detail; break; }
+    // Every part runs: a blocked part is reported, it does not cancel the rest.
+    if (!o.ok && o.detail) detail = detail ? `${detail} ${o.detail}` : o.detail;
   }
   if (sp && !reused && !nav) revert(sp);
   if (!moves && acts.length > 1) foldHistory(from, turnLabel(text));

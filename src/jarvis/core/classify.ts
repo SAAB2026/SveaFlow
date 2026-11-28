@@ -174,7 +174,12 @@ export function parseHistory(p: string): { steps: number; redo: boolean } | null
   return steps ? { steps: Math.min(50, steps), redo: m[1] === 'redo' } : null;
 }
 
+const UNDO_ONE = /^(undo|redo|revert|take back)\s+(?:that|it|this|the last (?:one|change|step|thing|edit))$/;
+
 function classifyOne(text: string, project: Project, ctx: ClassifyContext, refs: DeixisRefs): One {
+  const raw = plain(text);
+  const u = UNDO_ONE.exec(raw);
+  if (u) return { ok: true, act: { kind: 'history', steps: 1, redo: u[1] === 'redo', text: raw } };
   const d = resolveDeixis(rephrase(text), refs);
   const p = plain(d.text);
   if (!p) return { ok: false, why: 'empty' };
@@ -236,7 +241,7 @@ function removeByName(p: string, project: Project) {
 }
 
 /** A part of a compound request that is itself an order, not a name ("the dock", "A3"). */
-const ACTION_START = /^(make|let|set|change|play|run|stop|start|show|hide|open|close|go|turn|move|shift|rotate|put|place|add|fit|remove|delete|align|tidy|copy|duplicate|export|save|zoom|switch|find|check|increase|decrease|speed|slow|reduce|shorten|improve|keep)\b/;
+const ACTION_START = /^(make|let|set|change|play|run|stop|start|show|hide|open|close|go|turn|move|shift|rotate|put|place|add|fit|remove|delete|align|tidy|copy|duplicate|export|save|zoom|switch|find|check|increase|decrease|speed|slow|reduce|shorten|improve|keep|lock|unlock|group|ungroup|swap|replace|rename|pin|note|create|mark|clear|undo|redo|extend|resize|fill|line)\b/;
 
 const isBareGoto = (a: Act) => a.kind === 'app' && a.cmd.kind === 'goto' && !NAV_VERB.test(a.text);
 
@@ -285,9 +290,10 @@ export function classify(text: string, project: Project, ctx: ClassifyContext = 
     if (acts.length === parts.length) return { route: 'reflex', acts };
   }
   const one = classifyOne(t, project, ctx, refs);
-  // App commands match loosely ("play ... day"), so a whole-text match there would drop the other half.
-  // Layout parsers read lists themselves ("align A2 and A3"), so those keep the whole text.
-  if (partial && ctx.smart && one.ok && one.act.kind === 'app') return { route: 'brain', why: 'unknown' };
+  // One part is an order the parsers cannot do ("rotate A2 and lock M1"): a whole-text match would drop it.
+  // Layout parsers read lists of names themselves ("align A2 and A3"), so those keep the whole text.
+  const list = one.ok && one.act.kind === 'layout' && 'itemIds' in one.act.intent && one.act.intent.itemIds.length >= 2;
+  if (partial && ctx.smart && !list) return { route: 'brain', why: 'unknown' };
   return one.ok ? { route: 'reflex', acts: [one.act] } : miss(one.why);
 }
 

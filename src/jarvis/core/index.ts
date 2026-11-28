@@ -1,4 +1,4 @@
-import { registerHandler, useJarvis } from '../contract';
+import { registerHandler, unlockHeaders, useJarvis } from '../contract';
 import { handle } from './router';
 import { trackPointer } from './pointer';
 
@@ -20,7 +20,7 @@ export function startCore(): void {
   trackPointer();
   // The server knows whether the brain has keys and budget; ask once at start.
   if (typeof fetch === 'function') {
-    fetch('/api/jarvis/status')
+    fetch('/api/jarvis/status', { headers: unlockHeaders() })
       .then(r => (r.ok ? r.json() : null))
       .then((s: { smart?: unknown } | null) => { if (s && typeof s.smart === 'boolean') useJarvis.getState().set({ smart: s.smart }); })
       .catch(() => { /* offline: reflex only */ });

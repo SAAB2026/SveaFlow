@@ -42,7 +42,7 @@ describe('layout summary', () => {
     expect(s).toContain('Hall 22x13x6 m');
     expect(s).toContain('Selected: A2.');
     expect(s).toMatch(/Score \d+\/100\./);
-    expect(s).toMatch(/Bottleneck M1 \d+%/);
+    expect(s).toMatch(/Bottleneck M1 [^\n]*\d+%: /);
     expect(s).toMatch(/M4 Band saw\|machine\/machining\|8\.2,3\.1/);
     expect(s).toMatch(/H1 Storage rack\|storage\|20\.3,1\|.*tight\(access\)/);
     expect(s).toContain('[Main corridor] corridor');
@@ -93,7 +93,8 @@ describe('tool confirmations', () => {
     expect(confirmTools([{ ok: true, line: 'Bench placed.', edit: true }], true)).toBe('Bench placed. Corridor kept.');
     expect(confirmTools([{ ok: true, line: 'M4 moved.', edit: true }, { ok: true, line: 'A2 moved.', edit: true }, { ok: true, line: 'A3 moved.', edit: true }], true)).toBe('Three moved. Corridor kept.');
     expect(confirmTools([{ ok: true, line: 'Plan view.' }, { ok: true, line: 'Traffic lens.' }])).toBe('Plan view. Traffic lens.');
-    expect(confirmTools([{ ok: true, line: 'Plan view.' }, { ok: false, line: 'No room there.' }])).toBe('No room there.');
+    expect(confirmTools([{ ok: true, line: 'Plan view.' }, { ok: false, line: 'No room there.' }])).toBe('Plan view. No room there.');
+    expect(confirmTools([{ ok: false, line: 'No room there.' }])).toBe('No room there.');
     expect(confirmTools([])).toBe('Say again.');
     for (const r of [[{ ok: true, line: 'Sub-assembly jig placed.', edit: true }, { ok: true, line: 'Workbench placed.', edit: true }, { ok: true, line: 'M4 turned.', edit: true }]]) {
       expect(confirmTools(r, true).split(' ').length).toBeLessThanOrEqual(5);

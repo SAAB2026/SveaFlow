@@ -9,7 +9,7 @@ import { arrangeItems, type Anchor, type Arrange, type Side } from './arrange';
 import { propose, type PlanProposal, type PlanResult } from '../../ai/planner';
 import { runAppCommand } from '../../ai/runCommand';
 import { useEnvStore } from '../../env/envStore';
-import { findConflicts, type Conflict } from '../../analysis/checks';
+import { corridorWidth, findConflicts, type Conflict } from '../../analysis/checks';
 import { allStatuses, REASON_LABEL, type Reason } from '../../analysis/status';
 import { layoutScore } from '../../analysis/score';
 import { bottleneck } from '../../analysis/station';
@@ -218,13 +218,33 @@ function failLine(intent: Intent, reason: string): string {
   }
 }
 
-function corridorReport(res: PlanResult, p: Project): Outcome {
+const m1 = (v: number) => `${(Math.round(v * 10) / 10).toFixed(1).replace(/\.0$/, '')} m`;
+
+/** The narrowest corridor measured against its required width: "Main corridor 1.6 m, needs 1.9 m." */
+function corridorWidthLine(p: Project, zoneId?: Id): { line: string; short: boolean } | null {
+  let worst: { z: Zone; min: number; req: number } | null = null;
+  for (const z of p.zones) {
+    if (z.kind !== 'corridor' || (zoneId && z.id !== zoneId)) continue;
+    const w = corridorWidth(p, z);
+    const slack = w.min - w.required;
+    if (!worst || slack < worst.min - worst.req) worst = { z, min: w.min, req: w.required };
+  }
+  if (!worst) return null;
+  const name = spokenName(worst.z.name);
+  const short = worst.min < worst.req - 1e-6;
+  const need = worst.req > 0 ? `, ${short ? 'needs' : 'minimum'} ${m1(worst.req)}` : '';
+  return { line: `${name} ${m1(worst.min)} clear${need}.`, short };
+}
+
+function corridorReport(res: PlanResult, p: Project, zoneId?: Id): Outcome {
   const reports = res.proposals.filter(pr => !pr.ops.length);
-  if (!reports.length) return { ok: false, line: 'No corridor here.' };
+  const width = corridorWidthLine(p, zoneId) ?? corridorWidthLine(p);
+  if (!reports.length) return width ? { ok: true, line: width.line } : { ok: false, line: 'No corridor here.' };
   const blockers = [...new Set(reports.flatMap(r => r.focusIds))];
-  if (blockers.length) return { ok: true, line: words(`${tagsOf(blockers, p)} ${blockers.length === 1 ? 'blocks' : 'block'} the corridor`, 5), detail: reports.map(r => r.facts.join('. ')).join(' ') };
-  const narrow = reports.some(r => !r.feasible || r.score === 0);
-  return { ok: true, line: narrow ? 'Corridor too narrow.' : 'Corridor clear.', detail: reports.map(r => `${r.title}: ${r.facts.join('. ')}`).join(' ') };
+  const facts = reports.map(r => `${r.title}: ${r.facts.join('. ')}`).join(' ');
+  if (blockers.length) return { ok: true, line: `${words(`${tagsOf(blockers, p)} ${blockers.length === 1 ? 'blocks' : 'block'} the corridor`, 5).replace(/[.!]*$/, '.')}${width ? ` ${width.line}` : ''}`, detail: facts };
+  const narrow = reports.some(r => !r.feasible || r.score === 0) || !!width?.short;
+  return { ok: true, line: width ? `${width.line}${narrow ? ' Too narrow.' : ' Wide enough.'}` : narrow ? 'Corridor too narrow.' : 'Corridor clear.', detail: facts };
 }
 
 function gestureFor(intent: Intent): PilotGesture {
@@ -236,7 +256,7 @@ export async function runLayout(intent: Exclude<Intent, { kind: 'unknown' }>, po
   const base = useStore.getState().project;
   const res = plan(intent, base, point);
   if (intent.kind === 'checkCorridor') {
-    const out = corridorReport(res, base);
+    const out = corridorReport(res, base, intent.zoneId);
     const first = base.items.find(i => i.id === res.proposals[0]?.focusIds[0]);
     if (first) jarvis().set({ gesture: 'point', target: { ...first.position } });
     return settle(out);
@@ -369,7 +389,7 @@ const lowerFirst = (s: string) => (/^[A-Z]{2}/.test(s) ? s : s.charAt(0).toLower
 
 /** Place a set of new items as one undo step, the pilot's hand dropping each in turn. */
 export async function dropItems(items: Item[], label: string): Promise<void> {
-  const per = Math.max(30, Math.min(110, 700 / items.length));
+  const per = Math.max(25, Math.min(80, 480 / items.length));
   try {
     for (let k = 0; k < items.length; k++) {
       jarvis().set({ gesture: 'place', target: { ...items[k].position } });

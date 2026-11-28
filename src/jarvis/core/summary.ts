@@ -4,13 +4,14 @@ import { activeBuilding, resolvedBuildings } from '../../core/site';
 import { findConflicts } from '../../analysis/checks';
 import { allStatuses, type Status } from '../../analysis/status';
 import { layoutScore } from '../../analysis/score';
-import { bottleneck, taktMinutes } from '../../analysis/station';
+import { bottleneck, stationLoad, taktMinutes, SHIFT_MIN } from '../../analysis/station';
 import { siteInsights } from '../../analysis/insights';
 import { useSimStore } from '../../sim/simStore';
 import { useWeather, outdoorVerdict, nextChange, type Weather } from '../../env/weather';
 import { useLens } from '../../render/look/lensStore';
 import { describe, catalogueEntries, isMoverAsset, rulesDigest } from '../ontology';
 import { recentTurns } from './context';
+import { spokenName } from './text';
 
 // The layout as compact text for the brain: deterministic, ordered, and at most MAX characters.
 
@@ -33,6 +34,17 @@ const r1 = (v: number) => (Math.round(v * 10) / 10).toFixed(1).replace(/\.0$/, '
 const hhmm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(Math.floor(m % 60)).padStart(2, '0')}`;
 const cap = (s: string, n: number) => (s.length <= n ? s : `${s.slice(0, Math.max(0, n - 1)).trimEnd()}…`);
 
+/** The bottleneck with its cause: the heaviest step, its cycle against takt, and the load against the shift. */
+function bottleneckLine(p: Project, id: string, util: number, takt: number): string {
+  const it = p.items.find(i => i.id === id);
+  const who = it ? [it.label, spokenName(it.name).toLowerCase()].filter(Boolean).join(' ') : id;
+  const load = stationLoad(p, id);
+  const op = load ? [...load.ops].sort((a, c) => c.minutesPerDay - a.minutesPerDay)[0] : undefined;
+  if (!load || !op) return `Bottleneck ${who} ${Math.round(util * 100)}%.`;
+  const over = takt && op.minutes > takt ? ', over takt' : '';
+  return `Bottleneck ${who} ${Math.round(util * 100)}%: ${op.op || 'its step'} ${r1(op.minutes)} min x ${op.batchesPerDay}/day (${op.flowName})${over}; ${Math.round(load.minutesPerDay)} of ${load.operators * SHIFT_MIN} min.`;
+}
+
 export function buildSummary(p: Project, input: SummaryInput): string {
   const conflicts = findConflicts(p);
   const statuses = allStatuses(p, conflicts);
@@ -54,7 +66,7 @@ export function buildSummary(p: Project, input: SummaryInput): string {
   for (const st of statuses.values()) counts[st.status]++;
   const takt = taktMinutes(p);
   lines.push([
-    bn ? `Bottleneck ${label(bn.itemId)} ${Math.round(bn.utilisation * 100)}%.` : 'Bottleneck none.',
+    bn ? bottleneckLine(p, bn.itemId, bn.utilisation, takt) : 'Bottleneck none.',
     takt ? `Takt ${Math.round(takt)} min.` : '',
     `Status ${counts.ok} Ready, ${counts.tight} Tight, ${counts.blocked} Blocked.`,
   ].filter(Boolean).join(' '));

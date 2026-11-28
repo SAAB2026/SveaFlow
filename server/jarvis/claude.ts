@@ -194,5 +194,6 @@ async function consume(events: AsyncIterable<StreamEvent>, run: ClaudeRun, reque
   }
   const rest = split.flush();
   if (rest) say(rest);
+  run.log(`claude usage in=${usage.input} cacheWrite=${usage.cacheWrite} cacheRead=${usage.cacheRead} out=${usage.output} speed=${speed} usd=${run.meter.usd.toFixed(4)}`);
   return { model, stopReason };
 }
