@@ -371,12 +371,28 @@ export function plantFeet(p: Pose): Pose {
   return p;
 }
 
-/** Walking cycle added to a pose. amount 0..1.25, phase in radians (one cycle = two steps). */
+/** Thigh swing at full gait (amount 1), radians either side of straight down. */
+export const GAIT_THIGH = 0.38;
+/** Hip joint height above the floor: the radius the planted leg swings through. */
+export const LEG_R = DIM.hipY + DIM.hipJointY;
+/** Gait amount at a speed (m/s): grows with the pace up to a long running stride. */
+export const gaitAmount = (speed: number) => Math.min(1.3, speed / 1.4);
+
+/**
+ * How fast the gait cycle turns (radians per second) for the body to move at `speed` with gait `amount`, so the
+ * planted foot stays put: over one stance it sweeps back exactly as far as the body travels (2 L sin(swing)).
+ */
+export function strideRate(speed: number, amount: number): number {
+  const swing = Math.max(0.05, GAIT_THIGH * amount);
+  return Math.min(18, (Math.PI * speed) / (2 * LEG_R * Math.sin(swing)));
+}
+
+/** Walking cycle added to a pose. amount 0..1.3, phase in radians (one cycle = two steps). */
 export function gait(amount: number, phase: number, p: Pose, freeL = 1, freeR = 1): Pose {
   if (amount <= 1e-4) return p;
   const g = amount, sn = Math.sin(phase);
   const leg = (ph: number) => {
-    const thigh = 0.38 * g * Math.sin(ph);
+    const thigh = GAIT_THIGH * g * Math.sin(ph);
     const lift = Math.max(0, Math.cos(ph + 0.4));
     const knee = g * (0.06 + 0.8 * lift);
     return { thigh, knee, ankle: -0.4 * g * lift * 0.8 };
@@ -568,10 +584,13 @@ export function stepFollow(f: Follow, c: CamPose, face: number | null, dt: numbe
   damp(wrapAngle(f.heading - wantHeading), f.turn, 0, 7, h, hs);
   f.heading = wrapAngle(wantHeading + hs.x);
   f.turn = Math.abs(hs.v) < 1e-3 && Math.abs(hs.x) < 1e-3 ? 0 : hs.v;
-  const walkWant = Math.max(Math.min(1.25, speed / 1.3), Math.min(0.5, Math.abs(f.turn) * 0.22));
+  const walkWant = Math.max(gaitAmount(speed), Math.min(0.5, Math.abs(f.turn) * 0.22));
   f.walk += (walkWant - f.walk) * (1 - Math.exp(-h * 8));
   if (f.walk < 0.003 && walkWant === 0) f.walk = 0;
-  f.stride = (f.stride + (TAU * Math.max(speed, Math.abs(f.turn) * 0.35) * h) / 1.5) % (TAU * 1000);
+  // The cycle follows the distance actually covered with the stride actually shown, so his feet do not skate at any
+  // pace (the viewer's walking speed is followed, never assumed). Turning on the spot steps at a calm rate.
+  const rate = Math.max(strideRate(speed, f.walk), (TAU * Math.abs(f.turn) * 0.35) / 1.5);
+  f.stride = (f.stride + rate * h) % (TAU * 1000);
   const o = visible ? 1 : 0;
   f.opacity += (o - f.opacity) * (1 - Math.exp(-h * 7));
   if (Math.abs(o - f.opacity) < 0.01) f.opacity = o;

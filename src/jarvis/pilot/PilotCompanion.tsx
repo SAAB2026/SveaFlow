@@ -6,7 +6,7 @@ import {
 import { useStore } from '../../core/store';
 import { walkState } from '../../render/WalkMode';
 import { useWorld } from '../../render/scene/world';
-import { useJarvis, type PlanPoint } from '../contract';
+import { useJarvis, voiceLevel, type PlanPoint } from '../contract';
 import { applyFace, applyPose, fingertip } from './model';
 import { stepFace } from './face';
 import {
@@ -19,7 +19,8 @@ import { useFigure } from './useFigure';
 
 // The pilot inside the main scene. In the walk view he keeps pace about three metres ahead and to the right of
 // the viewer on free floor, turns to face them while listening or talking, and turns to the target to point or
-// place. When there is nowhere free to stand nearby he fades out instead of standing inside equipment. In every view this layer
+// place. When there is nowhere free to stand nearby he fades out instead of standing inside equipment. He also
+// prefers spots where he does not stand behind the corner buttons (VR, his own avatar). In every view this layer
 // also publishes where the assistant's target sits on screen, so the corner figure can point at it.
 
 export default function PilotCompanion() {
@@ -55,6 +56,29 @@ const WORLD_EXPOSURE = 0.66;
 /** Seconds between searches for a free spot. */
 const SEARCH_S = 0.12;
 const noRaycast = () => {};
+/** His height and half width in metres, for the screen box he covers. */
+const BODY_H = 1.95, BODY_HALF_W = 0.45;
+/** Corner controls he should not stand behind, re-read at most this often (ms). */
+const CHROME_MS = 500;
+const CHROME_SEL = 'button[title="Walk in VR"], [data-pilot][data-avatar]';
+
+interface Rect { l: number; t: number; r: number; b: number }
+
+/** Screen boxes of the corner controls, cached briefly. */
+function makeChrome() {
+  let at = -1e9, rects: Rect[] = [];
+  return () => {
+    const now = performance.now();
+    if (now - at < CHROME_MS) return rects;
+    at = now;
+    rects = [];
+    document.querySelectorAll(CHROME_SEL).forEach(el => {
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) rects.push({ l: r.left - 8, t: r.top - 8, r: r.right + 8, b: r.bottom + 8 });
+    });
+    return rects;
+  };
+}
 
 /** Thin glowing line from the fingertip to the target, with a small dot where it lands. */
 function makeBeam() {
@@ -101,7 +125,9 @@ function Companion() {
   const beam = useMemo(makeBeam, []);
   const frame = useRef({ site: null as boolean | null, building: '' });
   const search = useRef({ at: -1, free: false });
-  const v = useMemo(() => ({ target: new Vector3(), aim: new Vector3(), tip: new Vector3() }), []);
+  const v = useMemo(() => ({ target: new Vector3(), aim: new Vector3(), tip: new Vector3(), a: new Vector3(), b: new Vector3() }), []);
+  const chrome = useMemo(makeChrome, []);
+  const gl = useThree(s => s.gl);
 
   useEffect(() => useJarvis.subscribe(() => invalidate()), [invalidate]);
   useEffect(() => () => beam.dispose(), [beam]);
@@ -110,16 +136,29 @@ function Companion() {
     const s = useJarvis.getState();
     readJarvis(inp, s);
     // Standing idle he renders only on demand, so glints start on their own only while he talks, listens or walks.
-    const faceActive = stepFace(mood, { phase: s.phase, t: inp.t, still: inp.still, glints: s.phase !== 'idle' || followBusy(follow) }, delta);
+    const faceActive = stepFace(mood, { phase: s.phase, t: inp.t, still: inp.still, glints: s.phase !== 'idle' || followBusy(follow), voice: voiceLevel() }, delta);
     inp.level = mood.level;
     inp.energy = mood.energy;
     const cam = { x: walkState.x, y: walkState.y, yaw: walkState.yaw };
     const project = useStore.getState().project, site = walkState.site;
     const free = (x: number, y: number) => spotFree(project, site, cam, { x, y });
+    // Standing at (x, y), does his on-screen box cover a corner control?
+    const rects = chrome();
+    const box = gl.domElement.getBoundingClientRect();
+    const clear = (x: number, y: number) => {
+      if (!rects.length) return true;
+      const feet = v.a.set(x, 0, y).project(camera), head = v.b.set(x, BODY_H, y).project(camera);
+      if (feet.z > 1 || head.z > 1) return true;
+      const fy = box.top + ((1 - feet.y) / 2) * box.height, hy = box.top + ((1 - head.y) / 2) * box.height;
+      const cx = box.left + ((feet.x + 1) / 2) * box.width, half = ((fy - hy) / BODY_H) * BODY_HALF_W;
+      return !rects.some(r => cx - half < r.r && cx + half > r.l && hy < r.b && fy > r.t);
+    };
     // The walk changes frame between the compound and a building's plan: start again beside the viewer.
     const fresh = frame.current.site !== site || frame.current.building !== project.activeBuildingId;
     if (fresh || inp.t - search.current.at > SEARCH_S) {
-      const spot = pickSpot(cam, free, fresh ? null : follow.spot);
+      const keep = fresh ? null : follow.spot;
+      // Rather somewhere clear of the corner controls; anywhere free if no such spot is near.
+      const spot = pickSpot(cam, (x, y) => free(x, y) && clear(x, y), keep) ?? pickSpot(cam, free, keep);
       search.current = { at: inp.t, free: !!spot };
       if (spot) follow.spot = spot;
     }

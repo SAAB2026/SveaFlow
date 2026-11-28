@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Quaternion, Vector3 } from 'three';
 import {
-  BEAM_TO_S, DIM, FOLLOW, NOD_S, PLACE_RETURN_S, SPOTS, armQuat, beamLevel, chestQuat, createRig, damp,
+  BEAM_TO_S, DIM, FOLLOW, GAIT_THIGH, LEG_R, gaitAmount, strideRate, NOD_S, PLACE_RETURN_S, SPOTS, armQuat, beamLevel, chestQuat, createRig, damp,
   effectiveGesture, followBusy, followGoal, gait, handQuat, headingToRotY, makeFollow, makeInput, pickSpot,
   snapFollow, solveArm, spotWorld, stepFollow, stepRig, talkMotion, targetPose, towardLocal, wristOf, zeroPose,
   type ArmAngles, type PilotInput, type Pose,
@@ -388,5 +388,55 @@ describe('talking and listening', () => {
     const listen = targetPose(inp, zeroPose());
     expect(listen.spinePitch - idle.spinePitch).toBeGreaterThan(0.05);
     expect(Math.abs(listen.headRoll)).toBeGreaterThan(0.1);
+  });
+});
+
+describe('feet stay planted while walking', () => {
+  it('each stance sweeps the foot back as far as the body travels, at any pace', () => {
+    for (const speed of [0.4, 1, 1.4, 1.7, 2.5, 3.9, FOLLOW.maxSpeed]) {
+      const g = gaitAmount(speed), rate = strideRate(speed, g);
+      const stanceS = Math.PI / rate; // half a cycle
+      const sweep = 2 * LEG_R * Math.sin(GAIT_THIGH * g);
+      expect(Math.abs(speed * stanceS - sweep) / sweep).toBeLessThan(1e-6);
+    }
+  });
+
+  it('steps at a natural cadence when walking, faster when running', () => {
+    const steps = (v: number) => (2 * strideRate(v, gaitAmount(v))) / (2 * Math.PI);
+    for (const v of [0.6, 1.4, 1.7]) {
+      expect(steps(v)).toBeGreaterThan(1.5);
+      expect(steps(v)).toBeLessThan(2.4);
+    }
+    expect(steps(3.9)).toBeGreaterThan(steps(1.7));
+  });
+
+  it('keeps pace with a faster walk without the cycle running away', () => {
+    const f = makeFollow(), c = { x: 0, y: 0, yaw: 0 };
+    stepFollow(f, c, null, 1 / 60);
+    let maxGap = 0;
+    for (let i = 0; i < 300; i++) {
+      c.x += 1.7 / 60;
+      const before = f.stride;
+      stepFollow(f, c, null, 1 / 60);
+      if (i > 120) {
+        maxGap = Math.max(maxGap, Math.hypot(f.x - followGoal(c).x, f.y - followGoal(c).y));
+        expect(f.stride - before).toBeLessThan(0.2);
+      }
+    }
+    expect(maxGap).toBeLessThan(0.15);
+  });
+});
+
+describe('keeps up with a run', () => {
+  it('stays near his spot while the viewer runs at 3.9 m/s', () => {
+    const f = makeFollow(), c = { x: 0, y: 0, yaw: 0 };
+    stepFollow(f, c, null, 1 / 60);
+    let gap = 0;
+    for (let i = 0; i < 300; i++) {
+      c.x += 3.9 / 60;
+      stepFollow(f, c, null, 1 / 60);
+      if (i > 120) gap = Math.max(gap, Math.hypot(f.x - followGoal(c).x, f.y - followGoal(c).y));
+    }
+    expect(gap).toBeLessThan(0.3);
   });
 });
