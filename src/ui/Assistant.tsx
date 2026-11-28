@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import {
-  AlignHorizontalSpaceAround, ArrowDown, ArrowUp, Box, Check, CornerDownLeft, Download, Eye, Factory, FileImage, Footprints, Globe,
+  AlignHorizontalSpaceAround, ArrowDown, ArrowUp, Box, Check, Download, Eye, Factory, FileImage, Footprints, Globe,
   LayoutTemplate, LoaderCircle, Map as MapIcon, MapPin, Moon, Package, Play, Plus, Presentation, Save, ScanEye, Sparkles, Square, Sun,
   TriangleAlert, Undo2, Waypoints, Wind, X, type LucideIcon,
 } from 'lucide-react';
@@ -171,7 +171,8 @@ function Palette() {
     setText('');
     setResult(null);
     setActive(null);
-    if (ran.close && !ran.fail) { toast(ran.chip); close(); return; }
+    // The screen that opens confirms these on its own.
+    if (ran.close && !ran.fail) { close(); return; }
     clearTimeout(doneTimer.current);
     setDone({ text: ran.chip, icon, fail: ran.fail, at: Date.now() });
     doneTimer.current = setTimeout(() => setDone(null), 2400);
@@ -382,8 +383,7 @@ function Palette() {
                 >
                   <span className={s.rowIcon}><Icon size={14} aria-hidden /></span>
                   <span className={s.rowLabel}>{sg.label}</span>
-                  <span className={s.rowHint}>{sg.hint}</span>
-                  {k === sel && <CornerDownLeft size={13} className={s.enter} aria-hidden />}
+                  {sg.hint && <span className={s.rowHint}>{sg.hint}</span>}
                 </li>
               );
             })}

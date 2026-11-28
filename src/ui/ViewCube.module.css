@@ -14,14 +14,6 @@
   --vc-tint: 0, 0, 0;
 }
 
-/* Soft contact shadow under the cube (kept outside the 3D layer so it stays a flat blur). */
-.shadow {
-  position: absolute; left: 16px; right: 16px; bottom: 2px; height: 10px; border-radius: 50%;
-  background: radial-gradient(closest-side, rgba(15, 23, 42, .16), transparent);
-  pointer-events: none;
-}
-:global([data-theme='dark']) .shadow { background: radial-gradient(closest-side, rgba(0, 0, 0, .5), transparent); }
-
 .cube {
   position: absolute; left: 16px; top: 14px; width: 40px; height: 40px;
   transform-style: preserve-3d;
@@ -65,10 +57,11 @@
   position: absolute; left: 0; top: 0; width: 20px; height: 20px; padding: 0;
   display: grid; place-items: center; border: 1px solid var(--line); border-radius: 50%;
   background: var(--panel); color: var(--muted); box-shadow: var(--shadow); cursor: pointer;
-  pointer-events: auto; opacity: .8; transition: opacity var(--fast), color var(--fast), transform var(--fast) var(--ease);
+  pointer-events: auto; opacity: 0; transition: opacity var(--fast), color var(--fast), transform var(--fast) var(--ease);
 }
 .root:hover .home, .home:focus-visible { opacity: 1; }
 .home:hover { color: var(--accent); }
+@media (hover: none) { .home { opacity: 1; } }
 
 @keyframes vcIn { from { opacity: 0; transform: scale(.92); } }
 

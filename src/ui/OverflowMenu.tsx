@@ -15,6 +15,7 @@ const KEYS: [string, string[]][] = [
   ['Ungroup', ['Shift', 'G']],
   ['Rotate 90°', ['R']],
   ['Duplicate', ['Ctrl', 'D']],
+  ['Dimensions', ['I']],
   ['Delete', ['Del']],
   ['Nudge', ['←', '→', '↑', '↓']],
   ['Recent items', ['1', '…', '9']],

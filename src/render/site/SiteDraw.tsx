@@ -170,15 +170,14 @@ function hitElement(p: Vec2, site: Site): SiteElement | null {
 const routeSig = (rs: SiteRoute[]) => rs.map(r => `${r.status}:${r.length.toFixed(1)}`).join('|');
 
 /** One undo step; routes recompute from the new site and a short note says when they changed. */
-function commitSite(site: Site, label: string, note?: string) {
+function commitSite(site: Site, label: string) {
   const s = useStore.getState();
   const flows = s.project.site.flows.length > 0;
   const before = flows ? routeSig(routeSiteMemo(s.project)) : '';
   s.apply({ t: 'setSite', site }, label);
+  if (!flows) return;
   window.setTimeout(() => {
-    const changed = flows && routeSig(routeSiteMemo(useStore.getState().project)) !== before;
-    const msg = [note, changed ? 'Routes updated' : null].filter(Boolean).join(' · ');
-    if (msg) toast(msg, 2200);
+    if (routeSig(routeSiteMemo(useStore.getState().project)) !== before) toast('Routes updated', 2200);
   }, 30);
 }
 
@@ -480,7 +479,7 @@ function DrawLayer({ tool }: { tool: DrawTool }) {
       const t = p ? hitElement(p, site) : null;
       if (!t) return;
       const label = KIND_LABEL[t.kind] ?? 'Item';
-      commitSite({ ...site, elements: site.elements.filter(x => x.id !== t.id) }, `Remove ${label.toLowerCase()}`, `${t.name ?? label} removed`);
+      commitSite({ ...site, elements: site.elements.filter(x => x.id !== t.id) }, `Remove ${label.toLowerCase()}`);
       sfx.undo();
       st.target = null;
       bump();
@@ -588,7 +587,7 @@ function DrawLayer({ tool }: { tool: DrawTool }) {
         }
         base.bad = bad;
         const at = h?.p ?? path[path.length - 1];
-        base.label = { at, text: bad ? 'Crosses a building' : h?.kind === 'close' ? 'Close loop' : fmtLen(pathLen(path)) };
+        base.label = { at, text: bad ? 'Crosses a building' : fmtLen(pathLen(path)) };
       } else if (h && tool !== 'fence') {
         disc = { p: h.p, r: spec.width / 2 };
       }
@@ -622,11 +621,7 @@ function DrawLayer({ tool }: { tool: DrawTool }) {
       return { ...base, markers: [], cursor: c, guides, disc: null };
     }
     const t = st.target;
-    if (t) {
-      const shape = elementShape(t);
-      const at = st.cursor ?? t.position ?? (t.path ?? t.polygon ?? [{ x: 0, y: 0 }])[0];
-      return { ...shape, label: { at, text: t.name ?? KIND_LABEL[t.kind] ?? 'Item' }, markers: [], cursor: null, guides, disc: null };
-    }
+    if (t) return { ...elementShape(t), markers: [], cursor: null, guides, disc: null };
     return { ...base, markers: [], cursor: null, guides, disc: null };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [v, tool, footprints, site]);

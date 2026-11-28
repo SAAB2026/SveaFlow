@@ -103,7 +103,8 @@ function findStop(phrase: string, p: Project, mover: Mover): SiteStop | undefine
     let s = 0;
     for (const w of words) if (lw.some(x => x === w || (w.length > 3 && x.startsWith(w.slice(0, 4))))) s++;
     if (!s) continue;
-    if (/gate/.test(label) && words.includes('gate')) s += 0.25;
+    // "the gate" means the site gate; a building's own gate needs the building named.
+    if (pl.group === 'Site') s += 0.3;
     const better = !best || s > best.s || (s === best.s && pl.usable && !best.usable);
     if (better) best = { stop: pl.stop, s, usable: pl.usable };
   }
@@ -134,11 +135,11 @@ export function proposeRoute(cmd: Extract<AppCommand, { kind: 'route' }>, p: Pro
   const checks: Check[] = [];
   if (!r || r.blocked) checks.push({ status: 'fail', text: 'No way through' });
   else if (r.status === 'tight') checks.push({ status: 'warn', text: 'Leaves paved ground' });
-  else checks.push({ status: 'pass', text: 'Route clear' });
-  if (r && !r.blocked) checks.push({ status: 'pass', text: `${Math.round(r.length)} m per trip` });
+  else checks.push({ status: 'pass', text: 'Clear' });
+  if (r && !r.blocked) checks.push({ status: 'pass', text: `${Math.round(r.length)} m` });
   const feasible = !checks.some(c => c.status === 'fail');
   const pr: PlanProposal = {
-    id: flow.id, title: `${meta.label} route ${flow.name}`, ops: [{ t: 'setSite', site: { ...p.site, flows: [...p.site.flows, flow] } }],
+    id: flow.id, title: `${meta.label}: ${flow.name}`, ops: [{ t: 'setSite', site: { ...p.site, flows: [...p.site.flows, flow] } }],
     ghostItems: [], score: feasible ? 80 : 0, facts: checks.map(c => c.text), checks, feasible, focusIds: [], scale: 'site', openPanel: 'flow',
   };
   return { proposals: [pr], site: true };
@@ -291,8 +292,8 @@ function entries(p: Project, ctx: CommandContext): Entry[] {
     { label: '3D view', phrase: '3D', icon: 'orbit', hint: 'View', keywords: 'orbit perspective three' },
     { label: 'Walk', phrase: 'Walk', icon: 'walk', hint: 'View', keywords: 'first person operator stroll' },
     { label: 'Front view', phrase: 'Front view', icon: 'orbit', hint: 'View', keywords: 'elevation side facade' },
-    { label: 'Back to the site', phrase: 'Back to the site', icon: 'site', hint: 'Go', keywords: 'overview compound outside leave' },
-    { label: 'Open the globe', phrase: 'Open the globe', icon: 'world', hint: 'Go', keywords: 'world earth map location' },
+    { label: 'Back to site', phrase: 'Back to the site', icon: 'site', hint: 'Go', keywords: 'overview compound outside leave' },
+    { label: 'Globe', phrase: 'Open the globe', icon: 'world', hint: 'Go', keywords: 'world earth map location' },
     { label: 'Show traffic', phrase: 'Show traffic', icon: 'lens', hint: 'Lens', keywords: 'heat busy congestion flow lens' },
     { label: 'Safety view', phrase: 'Safety view', icon: 'lens', hint: 'Lens', keywords: 'exits escape evacuation egress' },
     { label: 'Blueprint', phrase: 'Blueprint', icon: 'lens', hint: 'Lens', keywords: 'drawing technical lines look' },
@@ -302,7 +303,7 @@ function entries(p: Project, ctx: CommandContext): Entry[] {
     { label: 'Run at double demand', phrase: 'Run at double demand', icon: 'sim', hint: 'Simulate', keywords: 'simulate twice 2x busy' },
     { label: 'Run at triple demand', phrase: 'Run at triple demand', icon: 'sim', hint: 'Simulate', keywords: 'simulate three 3x peak' },
     { label: 'Run two shifts', phrase: 'Run two shifts', icon: 'sim', hint: 'Simulate', keywords: 'simulate extra second shift' },
-    { label: 'Stop the day', phrase: 'Stop the day', icon: 'sim', hint: 'Simulate', keywords: 'end close simulation reel' },
+    { label: 'Stop day', phrase: 'Stop the day', icon: 'sim', hint: 'Simulate', keywords: 'end close simulation reel' },
     { label: 'Sun at 8 in December', phrase: 'Show the sun at 8 in December', icon: 'sun', hint: 'Sun', keywords: 'shadow light winter morning daylight' },
     { label: 'Sun at noon in June', phrase: 'Show the sun at noon in June', icon: 'sun', hint: 'Sun', keywords: 'shadow light summer midsummer daylight' },
     { label: 'Wind', phrase: 'Wind', icon: 'wind', hint: 'Climate', keywords: 'breeze rose direction weather' },
@@ -326,8 +327,8 @@ function entries(p: Project, ctx: CommandContext): Entry[] {
     { label: 'Save a version', phrase: 'Save a version', icon: 'version', hint: 'Versions', keywords: 'snapshot keep store variant' },
     { label: 'Compare versions', phrase: 'Compare with the last version', icon: 'version', hint: 'Versions', keywords: 'diff before after history' },
     ctx.theme === 'dark'
-      ? { label: 'Light mode', phrase: 'Light mode', icon: 'theme', hint: 'Theme', keywords: 'day bright theme' }
-      : { label: 'Dark mode', phrase: 'Dark mode', icon: 'theme', hint: 'Theme', keywords: 'night theme dim' },
+      ? { label: 'Light mode', phrase: 'Light mode', icon: 'theme', hint: 'Theme', keywords: 'day bright theme light night dark' }
+      : { label: 'Dark mode', phrase: 'Dark mode', icon: 'theme', hint: 'Theme', keywords: 'night theme dim dark light' },
     { label: 'X-ray', phrase: 'X-ray', icon: 'xray', hint: 'View', keywords: 'see through walls transparent' },
     { label: 'Present', phrase: 'Present', icon: 'present', hint: 'Tour', keywords: 'tour slideshow show' },
     { label: 'Import drawing', phrase: 'Import drawing', icon: 'import', hint: 'Import', keywords: 'pdf image underlay plan dwg' },
@@ -338,12 +339,10 @@ function entries(p: Project, ctx: CommandContext): Entry[] {
   return list.filter(e => !(e.site && !site) && !(e.hall && site));
 }
 
-const HINT: Record<Place['kind'], string> = { building: 'Building', room: 'Room', item: 'Item', version: 'Version', command: 'Command', world: 'Go', site: 'Go' };
-
 function candidates(p: Project, ctx: CommandContext): { place: Place; s?: Suggestion }[] {
   const cmds = entries(p, ctx).map((e, k): { place: Place; s: Suggestion } => ({
     place: { kind: 'command', id: `ask:${k}`, label: e.label, path: '', icon: e.icon, keywords: e.keywords },
-    s: { key: `c:${e.label}`, label: e.label, hint: e.hint, icon: e.icon, phrase: e.phrase },
+    s: { key: `c:${e.label}`, label: e.label, hint: '', icon: e.icon, phrase: e.phrase },
   }));
   const places = jumpPlaces(p).filter(x => x.kind !== 'world' && x.kind !== 'site').map(place => ({ place }));
   return [...cmds, ...places];
@@ -352,7 +351,7 @@ function candidates(p: Project, ctx: CommandContext): { place: Place; s?: Sugges
 const toSuggestion = (c: { place: Place; s?: Suggestion }): Suggestion => c.s ?? {
   key: `p:${c.place.kind}:${c.place.buildingId ?? ''}:${c.place.id}`,
   label: c.place.label,
-  hint: c.place.path || HINT[c.place.kind],
+  hint: c.place.path,
   icon: c.place.kind === 'item' ? 'item' : c.place.kind === 'room' ? 'room' : c.place.kind === 'version' ? 'version' : 'building',
   phrase: `Go to ${c.place.label}`,
   place: c.place,
@@ -364,16 +363,25 @@ export function suggest(text: string, p: Project, ctx: CommandContext = {}, n = 
   if (!q) return [];
   const all = candidates(p, ctx);
   const byPlace = new Map(all.map(c => [c.place, c]));
-  const hits = rank(q, all.map(c => c.place), n);
-  if (hits.length) return hits.map(pl => toSuggestion(byPlace.get(pl)!));
-  return closest(text, p, ctx, n);
+  const hits = rank(q, all.map(c => c.place), 12).map(pl => ({ pl, s: score(q, pl) }));
+  // Real matches (name, word, path or keyword) first; loose letter matches only when nothing else fits.
+  const strong = hits.filter(h => h.s >= 240);
+  const keep = (strong.length ? strong : hits.filter(h => h.s >= 150)).slice(0, n);
+  if (keep.length) return keep.map(h => toSuggestion(byPlace.get(h.pl)!));
+  return q.includes(' ') ? closest(text, p, ctx, n) : [];
 }
+
+const VAGUE = new Set(['are', 'is', 'was', 'where', 'there', 'make', 'want', 'can', 'you', 'how', 'what', 'with', 'and', 'get', 'put', 'see', 'show', 'more', 'some', 'nicer', 'better', 'please', 'all']);
 
 /** The nearest commands and places for text nothing understood: any word may match. */
 export function closest(text: string, p: Project, ctx: CommandContext = {}, n = 3): Suggestion[] {
-  const words = strip(clean(norm(text))).split(' ').filter(w => w.length > 1);
+  const words = strip(clean(norm(text))).split(' ').filter(w => w.length > 2 && !VAGUE.has(w));
   if (!words.length) return [];
-  const scored = candidates(p, ctx).map(c => ({ c, s: words.reduce((sum, w) => sum + score(w, c.place), 0) })).filter(x => x.s > 0);
+  const wordScore = (w: string, pl: Place) => {
+    const v = Math.max(score(w, pl), w.length > 4 && w.endsWith('s') ? score(w.slice(0, -1), pl) : 0);
+    return v >= 240 ? v : 0;
+  };
+  const scored = candidates(p, ctx).map(c => ({ c, s: words.reduce((sum, w) => sum + wordScore(w, c.place), 0) })).filter(x => x.s > 0);
   scored.sort((a, b) => b.s - a.s);
   return scored.slice(0, n).map(x => toSuggestion(x.c));
 }

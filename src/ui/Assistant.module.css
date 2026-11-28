@@ -41,9 +41,9 @@
 }
 .reason svg { flex: none; }
 
-.cards { display: flex; gap: 8px; padding: 4px 2px 6px; }
+.cards { display: flex; justify-content: center; gap: 8px; padding: 4px 2px 6px; }
 .card {
-  flex: 1 1 0; min-width: 0;
+  flex: 1 1 0; min-width: 0; max-width: 340px;
   display: flex; flex-direction: column; gap: 8px; padding: 12px; cursor: pointer;
   background: var(--solid); border: 1px solid var(--line); border-radius: 12px;
   box-shadow: 0 6px 20px rgba(15, 23, 42, .1);
@@ -90,7 +90,6 @@
 .rowOn .rowIcon { color: var(--accent); background: var(--solid); }
 .rowLabel { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .rowHint { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--muted); }
-.enter { flex: none; color: var(--accent); }
 
 .done {
   align-self: center; margin: 0; display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px;

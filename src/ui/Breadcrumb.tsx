@@ -17,6 +17,7 @@ export default function Breadcrumb() {
   const view = useStore(st => st.view);
   const project = useStore(st => st.project);
   const focus = useStore(st => st.focus);
+  const tool = useStore(st => st.tool); // site drawing tools use 'route'
   const [open, setOpen] = useState<'none' | 'building' | 'room'>('none');
   const root = useRef<HTMLElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -151,7 +152,7 @@ export default function Breadcrumb() {
         )}
       </ol>
 
-      {view === 'site' && !entered && (
+      {view === 'site' && !entered && tool !== 'route' && (
         <span className={s.hint}>
           <MousePointerClick size={14} aria-hidden />Double-click to enter
         </span>

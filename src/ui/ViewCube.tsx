@@ -142,7 +142,6 @@ export default function ViewCube() {
 
   return (
     <div className={s.root} style={{ right, top } as CSSProperties} data-chrome role="group" aria-label="View cube" onPointerLeave={() => setHot(null)}>
-      <div className={s.shadow} aria-hidden />
       <div className={s.cube} ref={cube}>
         {FACES.map(f => (
           <div key={f.id} ref={el => { faces.current[f.id] = el; }} className={`${s.face} ${s[f.id]}`} style={{ transform: f.tf }}
@@ -152,7 +151,7 @@ export default function ViewCube() {
               const cls = `${s.cell}${hot === key ? ` ${s.hot}` : ''}`;
               const props = { className: cls, onPointerEnter: () => setHot(key), onClick: () => act(key, d) };
               return centre
-                ? <button key={key} type="button" {...props} title={TITLE[f.id]} aria-label={`${TITLE[f.id]} view`} />
+                ? <button key={key} type="button" {...props} aria-label={`${TITLE[f.id]} view`} />
                 : <span key={key} {...props} aria-hidden />;
             }))}
             <span className={s.label} aria-hidden>{f.label}</span>

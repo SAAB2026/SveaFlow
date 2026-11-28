@@ -157,8 +157,9 @@ export default function Interaction({ children }: { children?: ReactNode }) {
   useHand(() => inHall() && useStore.getState().tool === 'select');
 
   const setGhost = (g: GhostState | null) => { ghostRef.current = g; setGhostState(g); };
-  const setRow = (r: Row | null) => { rowRef.current = r; setRowState(r); };
-  const setPaste = (g: PasteState | null) => { pasteRef.current = g; setPasteState(g); };
+  // The stage draws on demand: previews that mount new ghosts ask for a frame (it runs after React commits).
+  const setRow = (r: Row | null) => { if (r || rowRef.current) get().invalidate(); rowRef.current = r; setRowState(r); };
+  const setPaste = (g: PasteState | null) => { if (g || pasteRef.current) get().invalidate(); pasteRef.current = g; setPasteState(g); };
 
   const ghostItem = useMemo<Item | null>(() => placing && {
     id: '__placing', assetId: placing.id, label: '', name: placing.name, position: { x: 0, y: 0 }, rotation: 0, elevation: 0,

@@ -57,7 +57,7 @@ function useShapes(p: Project, site: boolean) {
   }, [site, p.site, p.items, p.zones, p.hall, p.activeBuildingId, buildings]);
 }
 
-interface View { cam: [number, number]; tgt: [number, number]; poly: [number, number][] }
+interface View { tgt: [number, number]; poly: [number, number][] }
 
 /** The patch of ground the camera sees (stage area right of the sidebar), on the plan. */
 function viewPatch(pose: CameraPose, fovDeg: number, reach: number): View {
@@ -82,7 +82,7 @@ function viewPatch(pose: CameraPose, fovDeg: number, reach: number): View {
     if (k * len > far) k = far / len;
     poly.push([px + dx * k, pz + dz * k]);
   }
-  return { cam: [px, pz], tgt: [tx, tz], poly };
+  return { tgt: [tx, tz], poly };
 }
 
 /** Compact overview of the site or the active hall, with the camera's view on it. Click to glide there. */
@@ -109,7 +109,6 @@ function Card({ site, raised, onCollapse }: { site: boolean; raised: boolean; on
   const shapes = useShapes(project, site);
   const svg = useRef<SVGSVGElement>(null);
   const patch = useRef<SVGPolygonElement>(null);
-  const ray = useRef<SVGLineElement>(null);
   const dot = useRef<SVGCircleElement>(null);
 
   const [x0, y0, x1, y1] = shapes.box;
@@ -138,16 +137,10 @@ function Card({ site, raised, onCollapse }: { site: boolean; raised: boolean; on
       patch.current?.setAttribute('points', key);
       dot.current?.setAttribute('cx', v.tgt[0].toFixed(2));
       dot.current?.setAttribute('cy', v.tgt[1].toFixed(2));
-      const r = ray.current;
-      if (r) {
-        r.setAttribute('x1', v.cam[0].toFixed(2)); r.setAttribute('y1', v.cam[1].toFixed(2));
-        r.setAttribute('x2', v.tgt[0].toFixed(2)); r.setAttribute('y2', v.tgt[1].toFixed(2));
-        r.style.opacity = Math.hypot(v.cam[0] - v.tgt[0], v.cam[1] - v.tgt[1]) > upx * 6 ? '' : '0';
-      }
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [vb[2], vb[3], upx]);
+  }, [vb[2], vb[3]]);
 
   const glide = (e: MouseEvent<SVGSVGElement>) => {
     const ctm = svg.current?.getScreenCTM();
@@ -174,7 +167,7 @@ function Card({ site, raised, onCollapse }: { site: boolean; raised: boolean; on
     <section className={s.card} data-chrome data-raised={raised || undefined} aria-label="Map">
       <svg ref={svg} className={s.map} viewBox={vb.map(n => n.toFixed(2)).join(' ')} preserveAspectRatio="xMidYMid meet"
         onClick={glide} role="img" aria-label={site ? 'Site map' : 'Hall map'}>
-        <title>Click to move the view</title>
+        <title>Go here</title>
         {shapes.kind === 'site' ? (
           <>
             <rect className={s.ground} x={shapes.ground[0]} y={shapes.ground[1]} width={shapes.ground[2]} height={shapes.ground[3]} />
@@ -193,11 +186,10 @@ function Card({ site, raised, onCollapse }: { site: boolean; raised: boolean; on
           </>
         )}
         <polygon ref={patch} className={s.patch} points="" />
-        <line ref={ray} className={s.ray} />
         <circle ref={dot} className={s.dot} r={upx * 2.6} strokeWidth={upx * 1.4} />
       </svg>
       {!site && (
-        <button type="button" className={s.site} onClick={toSite} title="Back to the site">
+        <button type="button" className={s.site} onClick={toSite} title="Back to site">
           <ArrowUpLeft size={11} strokeWidth={2.2} aria-hidden /> Site
         </button>
       )}

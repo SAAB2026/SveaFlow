@@ -15,8 +15,8 @@ const TOOLS: { id: DrawTool; label: string; Icon: Icon }[] = [
   { id: 'erase', label: 'Erase', Icon: Eraser },
 ];
 
-function hintFor(tool: DrawTool, busy: boolean): string {
-  if (tool === 'erase') return 'Click to remove';
+function hintFor(tool: DrawTool, busy: boolean): string | null {
+  if (tool === 'erase') return null;
   if (tool === 'parking' || tool === 'yard') return 'Drag to draw';
   return busy ? 'Double-click to finish' : 'Click to start';
 }

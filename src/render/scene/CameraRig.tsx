@@ -4,6 +4,7 @@ import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import type { Hall, Vec2, ViewMode, Zone } from '../../core/types';
+import { walkLink } from '../WalkMode';
 import { useStore } from '../../core/store';
 import { footprint, rad } from '../../core/geometry';
 import { buildingFootprint, fromSite, resolvedBuildings, toSite } from '../../core/site';
@@ -671,6 +672,8 @@ export default function CameraRig() {
     if (a?.cross?.fromXf && a.cross.fromXf.id !== activeId) { a.cross.fromXf = null; a.cross.veilStart = Math.max(veilV.current, 0.6); }
     const m = modeRef.current;
     if (siteLevel(m)) return;
+    // Walking through a doorway into another building: swap worlds in place, no camera hop.
+    if (m === 'walk' && walkLink.crossing === activeId) { setWorld('building', activeXf()); invalidate(); return; }
     const s = sizeRef.current, hall = useStore.getState().project.hall;
     const f = takeFocus();
     let to: Pose;

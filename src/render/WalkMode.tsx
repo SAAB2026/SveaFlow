@@ -17,7 +17,6 @@ const SITE_FAR = 1500, FOG_NEAR = 70, FOG_FAR = 620;
  */
 export const walkState = { x: 0, y: 0, yaw: 0, heading: 0, site: false };
 export const WALK_TO_EVENT = 'sveaflow:walk-to';
-(window as unknown as Record<string, unknown>).__walkdbg = walkState; // TEMPDBG
 /** Building the walker is stepping into right now, so the camera rig can keep the walk instead of flying. */
 export const walkLink = { crossing: '' };
 
@@ -189,7 +188,7 @@ export function walkPlace(p: Project): { name: string; inside: boolean } {
     if (area < hallArea * 0.5 && (!room || area < room.area)) room = { name: z.name, area };
   }
   const name = b?.name ?? p.name;
-  return { name: room ? `${room.name} · ${name}` : name, inside: true };
+  return { name: room ? room.name : name, inside: true }; // the breadcrumb already names the building
 }
 
 export default function WalkMode() {
@@ -206,6 +205,7 @@ export default function WalkMode() {
   const far = useRef(0);
   const leaving = useRef(false);
   const home = useRef(''); // building whose plan walkState is in while inside
+  const ran = useRef(false); // a frame has run (a development double mount has not)
   const cam = camera as PerspectiveCamera;
 
   const camPose = (): CamPose => {
@@ -265,6 +265,7 @@ export default function WalkMode() {
 
   useEffect(() => {
     const prev = { fov: cam.fov, near: cam.near, far: cam.far };
+    ran.current = false;
     far.current = cam.far;
     cam.fov = 70; cam.near = 0.05; cam.updateProjectionMatrix();
     walkState.site = false;
@@ -290,6 +291,7 @@ export default function WalkMode() {
       const sel = p.items.find(i => i.id === s.selection[0]);
       to = back ?? (sel ? operatorPose(sel) : hallStartPose(p.hall));
       if (!back && !sel && blockedInside(p, to.x, to.y)) to = { x: 1, y: Math.min(6.2, p.hall.depth / 2), yaw: 0 };
+      setWorld(false);
     }
     walkState.x = from.x; walkState.y = from.y; walkState.yaw = from.yaw;
     startAnim(from, to);
@@ -354,7 +356,8 @@ export default function WalkMode() {
     return () => {
       unsub();
       const pr = useStore.getState().project;
-      resume = { buildingId: walkState.site ? pr.activeBuildingId : home.current, site: walkState.site, x: walkState.x, y: walkState.y, yaw: walkState.yaw, pitch: pitch.current };
+      if (ran.current) resume = { buildingId: walkState.site ? pr.activeBuildingId : home.current, site: walkState.site, x: walkState.x, y: walkState.y, yaw: walkState.yaw, pitch: pitch.current };
+      else { fresh = entry; resume = back; } // unmounted before any frame: the next mount starts the same way
       walkState.site = false;
       window.removeEventListener('keydown', kd);
       window.removeEventListener('keyup', ku);
@@ -382,6 +385,7 @@ export default function WalkMode() {
 
   useFrame((_, delta) => {
     if (leaving.current) return;
+    ran.current = true;
     const dt = Math.min(delta, 0.1);
     const a = anim.current;
     let ey = EYE, sway = 0;

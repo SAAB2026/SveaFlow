@@ -16,12 +16,11 @@ export interface DimsOut {
   texts: DimText[];
 }
 
-export const PX = { font: 10, tier: 22, ext: 3, over: 4, arrowL: 7, arrowW: 2.3, tick: 4, textGap: 3, sel: 18, inner: 12 };
+export const PX = { font: 10, tier: 22, ext: 3, over: 4, arrowL: 7, arrowW: 2.3, textGap: 3, sel: 18, inner: 12 };
 
 interface Spec {
   a: Vec2; b: Vec2;           // dimension line ends
   fa?: Vec2; fb?: Vec2;       // measured feature points: extension lines run from these to the line
-  ticks?: boolean;            // witness ticks across the ends instead of extension lines
   text: string;
   side: Vec2;                 // where the text prefers to sit
   tone: Tone;
@@ -100,10 +99,11 @@ function hallSpecs(p: Project, mpp: number, withChains: boolean): Spec[] {
     if (hasChain) {
       const pts = chain(spans[k], sd.L);
       for (let i = 0; i + 1 < pts.length; i++) {
+        if (!pts[i].door) continue;
         const u0 = pts[i].p, u1 = pts[i + 1].p;
         out.push({
           a: sd.at(u0, face + tier), b: sd.at(u1, face + tier), fa: sd.at(u0, face), fb: sd.at(u1, face),
-          text: mm(u1 - u0), side: sd.n, tone: pts[i].door ? 1 : 0, prio: pts[i].door ? 2 : 1,
+          text: mm(u1 - u0), side: sd.n, tone: 1, prio: 2,
         });
       }
     }
@@ -146,8 +146,8 @@ function corridorSpec(p: Project): Spec | null {
   const mid = main.polygon.reduce((s, q) => add(s, q, 1 / main!.polygon.length), { x: 0, y: 0 });
   const at = free ? add(add(mid, c, -(mid.x * c.x + mid.y * c.y)), c, (Math.max(...across) + Math.min(...across)) / 2) : w.at;
   return {
-    a: add(at, c, -w.min / 2), b: add(at, c, w.min / 2), ticks: true,
-    text: `${mm(w.min)} clear`, side: ax, tone: w.ok ? 0 : 2, prio: 4,
+    a: add(at, c, -w.min / 2), b: add(at, c, w.min / 2),
+    text: mm(w.min), side: ax, tone: w.ok ? 0 : 2, prio: 4,
   };
 }
 
@@ -171,7 +171,7 @@ function itemSpecs(p: Project, it: Item, mpp: number): Spec[] {
   for (const g of nearestGaps(p, it.id)) {
     if (g.distance < 5e-4) continue;
     const d = unit(sub(g.to, g.from));
-    out.push({ a: g.from, b: g.to, ticks: true, text: mm(g.distance), side: { x: d.y, y: -d.x }, tone: 1, prio: 6 });
+    out.push({ a: g.from, b: g.to, text: mm(g.distance), side: { x: d.y, y: -d.x }, tone: 1, prio: 6 });
   }
   return out;
 }
@@ -213,25 +213,10 @@ export function buildDims(p: Project, o: BuildOpts): DimsOut {
     const d = unit(v);
     const lenPx = L / mpp;
     const inside = lenPx >= PX.arrowL * 2 + 6;
-    // Line, extended past the ends when the arrows sit outside a short span.
     const reach = inside ? 0 : (PX.arrowL + 4) * mpp;
-    line(add(s.a, d, -reach), add(s.b, d, reach), s.tone);
-    if (inside) { arrow(s.a, s.b, s.tone); arrow(s.b, s.a, s.tone); }
-    else { arrow(s.a, add(s.a, d, -1), s.tone); arrow(s.b, add(s.b, d, 1), s.tone); }
-    if (s.ticks) {
-      const n = { x: -d.y * PX.tick * mpp, y: d.x * PX.tick * mpp };
-      line(add(s.a, n), add(s.a, n, -1), s.tone);
-      line(add(s.b, n), add(s.b, n, -1), s.tone);
-    }
-    for (const [f, e] of [[s.fa, s.a], [s.fb, s.b]] as const) {
-      if (!f) continue;
-      const g = sub(e, f), gl = len(g);
-      if (gl < PX.ext * mpp) continue;
-      const gd = unit(g);
-      line(add(f, gd, PX.ext * mpp), add(e, gd, PX.over * mpp), s.tone);
-    }
 
-    // Text: beside the middle, then the other side, then along the line, then past either end.
+    // Text first: beside the middle, then the other side, then along the line, then past either end.
+    // A dimension whose number has nowhere to go is left out entirely.
     const { phi, r, up } = frame(d);
     const tw = textPx(s.text) * mpp;
     const hx = Math.abs(r.x) * tw / 2 + Math.abs(up.x) * th / 2 + pad;
@@ -245,12 +230,27 @@ export function buildDims(p: Project, o: BuildOpts): DimsOut {
     if (lenPx > textPx(s.text) * 2.4) for (const k of [0.25, 0.75]) cands.push(add(add(s.a, v, k), n1, offText), add(add(s.a, v, k), n2, offText));
     const beyond = reach + PX.arrowL * mpp + 3 * mpp + tw / 2;
     cands.push(add(s.b, d, beyond), add(s.a, d, -beyond), add(mid, n1, offText + th * 1.1));
+    let spot: Rect | null = null, at: Vec2 | null = null;
     for (const c of cands) {
       const box = { x0: c.x - hx, y0: c.y - hy, x1: c.x + hx, y1: c.y + hy };
       if (o.obstacles.some(q => hits(box, q)) || placed.some(q => hits(box, q))) continue;
-      placed.push(box);
-      out.texts.push({ x: c.x, y: c.y, angle: phi, text: s.text, tone: s.tone });
+      spot = box; at = c;
       break;
+    }
+    if (!spot || !at) continue;
+    placed.push(spot);
+    out.texts.push({ x: at.x, y: at.y, angle: phi, text: s.text, tone: s.tone });
+
+    // Line, extended past the ends when the arrows sit outside a short span.
+    line(add(s.a, d, -reach), add(s.b, d, reach), s.tone);
+    if (inside) { arrow(s.a, s.b, s.tone); arrow(s.b, s.a, s.tone); }
+    else { arrow(s.a, add(s.a, d, -1), s.tone); arrow(s.b, add(s.b, d, 1), s.tone); }
+    for (const [f, e] of [[s.fa, s.a], [s.fb, s.b]] as const) {
+      if (!f) continue;
+      const g = sub(e, f), gl = len(g);
+      if (gl < PX.ext * mpp) continue;
+      const gd = unit(g);
+      line(add(f, gd, PX.ext * mpp), add(e, gd, PX.over * mpp), s.tone);
     }
   }
   return out;

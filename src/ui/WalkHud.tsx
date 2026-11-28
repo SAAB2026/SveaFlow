@@ -16,9 +16,6 @@ function Compass({ bearing }: { bearing: number }) {
         <path d="M0 -14.5 L2.6 -10.5 L-2.6 -10.5 Z" fill="var(--accent)" />
         <g transform={`rotate(${-bearing})`}>
           <circle r="9.5" fill="none" stroke="var(--line)" strokeWidth="1.5" />
-          {[90, 180, 270].map(a => (
-            <line key={a} x1="0" y1="-9.5" x2="0" y2="-7" stroke="var(--muted)" strokeWidth="1.2" transform={`rotate(${a})`} />
-          ))}
           <text y="-4.2" textAnchor="middle" fontSize="7" fontWeight="700" fill="var(--accent)">N</text>
         </g>
       </svg>
@@ -43,7 +40,7 @@ export default function WalkHud() {
 
   // pose is the dependency that refreshes these: they read the live walker.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const targets = useMemo(() => walkTargets(project, pose.site ? 4 : 5), [project, pose]);
+  const targets = useMemo(() => walkTargets(project, pose.site ? 4 : 6), [project, pose]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const place = useMemo(() => walkPlace(project), [project, pose]);
   if (view !== 'walk') return null;

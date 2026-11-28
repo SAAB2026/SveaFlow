@@ -179,7 +179,7 @@ export function runAppCommand(cmd: AppCommand): Ran {
 
     case 'route': {
       st.set({ showFlow: true, panel: 'flow' });
-      return { chip: cmd.from || cmd.to ? 'Pick the other stop in Flows' : 'Add the route in Flows' };
+      return { chip: 'Finish in Flows' };
     }
 
     case 'export': {
@@ -192,7 +192,7 @@ export function runAppCommand(cmd: AppCommand): Ran {
     case 'version': {
       if (cmd.act === 'save') return { chip: `${saveVersion()} saved` };
       st.set({ panel: 'proposals' });
-      if (cmd.act === 'compare') return { chip: st.project.proposals.length ? 'Pick a version to compare' : 'Save a version first', fail: !st.project.proposals.length };
+      if (cmd.act === 'compare') return { chip: st.project.proposals.length ? 'Pick a version' : 'Save a version first', fail: !st.project.proposals.length };
       return { chip: 'Versions' };
     }
 
