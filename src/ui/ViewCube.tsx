@@ -6,6 +6,9 @@ import { getCameraPose, poseAround } from '../render/scene/pose';
 import { sceneRef } from '../render/sceneRef';
 import { setLook, useElevation } from '../render/scene/elevation';
 import { isFocusable, useJig } from '../render/jig/jigModel';
+import { useStory } from './StoryPanel';
+import { useInsights } from './Insights';
+import { useScoreOpen } from './ScoreBadge';
 import s from './ViewCube.module.css';
 
 type V3 = [number, number, number];
@@ -99,8 +102,14 @@ export default function ViewCube() {
   const view = useStore(st => st.view);
   const started = useStore(st => st.started);
   const panelOpen = useStore(st => st.panel !== 'none');
+  // The object card (hidden while story, insights or the score are open) and, on the site, the building card.
+  const storyOpen = useStory(st => st.open);
+  const insightsOpen = useInsights(st => st.open);
+  const scoreOpen = useScoreOpen(st => st.open);
   const cardOpen = useStore(st => st.selection.length > 0 && st.panel === 'none' && st.view !== 'site' && st.view !== 'world'
-    && st.project.items.some(i => st.selection.includes(i.id)));
+    && st.project.items.some(i => st.selection.includes(i.id))) && !storyOpen && !insightsOpen && !scoreOpen;
+  const buildingCard = useStore(st => st.view === 'site' && st.panel === 'none' && st.selection.length === 1 && st.selection[0].startsWith('b:'))
+    && !storyOpen && !insightsOpen;
   const jigItem = useStore(st => {
     if (st.selection.length !== 1 || st.panel !== 'none' || (st.view !== 'plan' && st.view !== 'orbit')) return null;
     const it = st.project.items.find(i => i.id === st.selection[0]);
@@ -137,7 +146,7 @@ export default function ViewCube() {
   }, [shown]);
 
   if (!shown) return null;
-  const right = panelOpen ? 332 : jigItem && jigOpen === jigItem ? 580 : cardOpen ? 292 : 16;
+  const right = panelOpen ? 332 : jigItem && jigOpen === jigItem ? 580 : cardOpen || buildingCard ? 292 : 16;
   const top = jigItem && jigOpen !== jigItem ? 106 : 66;
 
   return (

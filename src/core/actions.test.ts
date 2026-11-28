@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { applyOp } from './store';
 import type { Item, Project } from './types';
 import { sampleWorkshop } from '../data/sampleWorkshop';
-import { duplicateAction, lineUpAction, lockAction, removeAction, rotateAction, swapAction } from './actions';
+import { carryRiders, duplicateAction, lineUpAction, lockAction, removeAction, rotateAction, swapAction } from './actions';
 import { placementIssues } from './snap';
 
 const run = (p: Project, a: { ops: Parameters<typeof applyOp>[1][] } | null) => (a ? a.ops.reduce(applyOp, p) : p);
@@ -96,5 +96,53 @@ describe('duplicate placement', () => {
       const issues = placementIssues(p, a.items);
       expect(issues.overlap || issues.outside).toBe(false);
     }
+  });
+});
+
+describe('things resting on a bench', () => {
+  const vise = (x: number, y: number) => mk('v', x, y, { assetId: 'vise', name: 'Vise', elevation: 1, size: { w: 0.2, d: 0.2, h: 0.1 } });
+  const bench = () => ({ ...sampleWorkshop(), items: [mk('b', 5, 5), vise(5.8, 5.2)] });
+
+  it('turn with the bench and stay on its top', () => {
+    const p = bench();
+    const q = run(p, rotateAction(p, ['b'], 90));
+    const v = q.items.find(i => i.id === 'v')!;
+    // Offset (0.8, 0.2) turned a quarter CCW from above is (0.2, -0.8).
+    expect(v.position.x).toBeCloseTo(5.2, 6);
+    expect(v.position.y).toBeCloseTo(4.2, 6);
+    expect(v.rotation).toBe(90);
+    expect(v.elevation).toBe(1);
+  });
+
+  it('go when the bench is removed', () => {
+    const p = bench();
+    expect(run(p, removeAction(p, ['b'])).items).toHaveLength(0);
+  });
+
+  it('follow a move, a lift and a new height of the bench', () => {
+    const p = bench();
+    const q = run(p, { ops: [{ t: 'updateItems', patches: carryRiders(p, [{ id: 'b', patch: { position: { x: 7, y: 5 }, elevation: 0.2, size: { w: 2, d: 1, h: 1.3 } } }]) }] });
+    const v = q.items.find(i => i.id === 'v')!;
+    expect(v.position).toEqual({ x: 7.8, y: 5.2 });
+    expect(v.elevation).toBeCloseTo(1.5, 6);
+  });
+
+  it('travel with a duplicated bench, and a copy of the vise alone lands on what is under it', () => {
+    const p = bench();
+    const a = duplicateAction(p, ['b'])!;
+    expect(a.items).toHaveLength(2);
+    const [b2, v2] = a.items;
+    expect(v2.position.x - b2.position.x).toBeCloseTo(0.8, 6);
+    expect(v2.elevation).toBe(1);
+    const off = duplicateAction(p, ['v'], { x: 3, y: 0 })!;
+    expect(off.items[0].elevation).toBe(0);
+  });
+
+  it('ride along when benches are lined up', () => {
+    const p = { ...sampleWorkshop(), items: [mk('a', 2, 5), mk('b', 7, 6), vise(7.5, 6)] };
+    const q = run(p, lineUpAction(p, ['a', 'b', 'v']));
+    const b = q.items.find(i => i.id === 'b')!, v = q.items.find(i => i.id === 'v')!;
+    expect(v.position.x - b.position.x).toBeCloseTo(0.5, 6);
+    expect(v.position.y).toBe(b.position.y);
   });
 });

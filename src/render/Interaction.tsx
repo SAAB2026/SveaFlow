@@ -17,7 +17,7 @@ import { useHand } from './fx/useHand';
 import { ACCENT, CarryShadow, FootPlate, RotateHint, WARN, tag, type Plate } from './fx/Hints';
 import { cancelGesture, clearHand, dropFx, finishSpringBack, fx, hand, shakeFx, springBack, usePlaceFx } from './fx/state';
 import {
-  commit, dropHeld, duplicateAction, pasteAction, remove as removeItems, rotatePatches, turned, useClip, withGroups,
+  carryRiders, commit, dropHeld, duplicateAction, pasteAction, remove as removeItems, rotatePatches, turned, useClip, withGroups,
 } from '../core/actions';
 import { openRadial } from '../ui/RadialMenu';
 import * as sfx from '../ui/sfx';
@@ -143,6 +143,8 @@ export default function Interaction({ children }: { children?: ReactNode }) {
   const pasteRef = useRef<PasteState | null>(null);
   const lastClient = useRef<{ x: number; y: number } | null>(null);
   const longPress = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** The window listeners of the live drag, exactly as added, so any later render can take them off. */
+  const winRef = useRef<{ move: (e: PointerEvent) => void; up: (e: PointerEvent) => void } | null>(null);
 
   const placingAny = useStore(s => s.placing);
   const placing = placingAny && !isSiteAsset(placingAny) ? placingAny : null;
@@ -247,7 +249,7 @@ export default function Interaction({ children }: { children?: ReactNode }) {
     const n = Math.min(ROW_MAX, Math.floor(Math.abs(along) / pitch + 0.4) + 1);
     const copies: RowCopy[] = [];
     for (let k = 0; k < n; k++) {
-      const pos = axis === 'x' ? { x: r4(g.pos.x + dir * k * pitch), y: g.pos.y } : { x: g.pos.x, y: r4(g.pos.y + dir * k * pitch) };
+      const pos = axis === 'x' ? { x: r4(g.pos.x + dir * k * pitch), y: r4(g.pos.y) } : { x: r4(g.pos.x), y: r4(g.pos.y + dir * k * pitch) };
       const top = surfaceUnder(s.project, pos, a);
       const elev = top ? r4(top.elevation + top.size.h) : 0;
       copies.push({ pos, elev, bad: !!firstIssue(placementIssues(s.project, [{ position: pos, rotation: g.rot, size: a.size, elevation: elev }])) });
@@ -414,8 +416,13 @@ export default function Interaction({ children }: { children?: ReactNode }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [held]);
 
-  // Pasted items stay inside the building; leaving for the site lets go of them.
-  useEffect(() => { if (!inHall() && holdsCopy()) dropHeld(); }, [view]);
+  // Pasted items stay inside the building; leaving for the site lets go of them, and anything carried goes back.
+  useEffect(() => {
+    if (inHall()) return;
+    if (holdsCopy()) dropHeld();
+    abortDrag();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view]);
 
   // Turning the ghost re-snaps it where it is (and re-lays a row being painted).
   useEffect(() => usePlaceFx.subscribe((st, prev) => {
@@ -484,6 +491,15 @@ export default function Interaction({ children }: { children?: ReactNode }) {
     else { g.position.x = 0.07 * Math.sin(k * Math.PI * 7) * (1 - k); invalidate(); }
   });
 
+  const unlisten = () => {
+    const w = winRef.current;
+    winRef.current = null;
+    if (!w) return;
+    window.removeEventListener('pointermove', w.move);
+    window.removeEventListener('pointerup', w.up);
+    window.removeEventListener('pointercancel', w.up);
+  };
+
   /** End the current drag without committing anything and restore the camera and cursor. */
   const release = (): Drag | null => {
     const d = drag.current;
@@ -491,9 +507,7 @@ export default function Interaction({ children }: { children?: ReactNode }) {
     clearTimeout(longPress.current);
     fx.carried = [];
     clearHand();
-    window.removeEventListener('pointermove', onWinMove);
-    window.removeEventListener('pointerup', onWinUp);
-    window.removeEventListener('pointercancel', onWinUp);
+    unlisten();
     if (d) { try { get().gl.domElement.releasePointerCapture(d.pointerId); } catch { /* not captured */ } }
     setControls(true);
     cursor('auto');
@@ -602,7 +616,8 @@ export default function Interaction({ children }: { children?: ReactNode }) {
       rot = norm(rot);
       if (lastAngle.current !== null && lastAngle.current !== rot && !ev.shiftKey) sfx.snap();
       lastAngle.current = rot;
-      s.preview({ t: 'updateItems', patches: [{ id: d.id, patch: { rotation: rot } }] });
+      // Whatever rests on it turns with it.
+      s.preview({ t: 'updateItems', patches: carryRiders(s.gestureBase ?? s.project, [{ id: d.id, patch: { rotation: rot } }]) });
     }
   };
 
@@ -632,7 +647,7 @@ export default function Interaction({ children }: { children?: ReactNode }) {
           returnItems(ids);
           return;
         }
-        s.endGesture();
+        s.endGesture(d.kind === 'rotate' ? 'Rotate' : 'Move');
         const moved = useStore.getState().project.items.filter(i => ids.includes(i.id));
         if (moved.length) { dropFx(moved, ACCENT); sfx.drop(); }
       } else if (d.kind === 'item' && d.onClick) s.select(d.onClick);
@@ -654,6 +669,7 @@ export default function Interaction({ children }: { children?: ReactNode }) {
   };
 
   const begin = (d: Drag, lockControls: boolean) => {
+    unlisten();
     drag.current = d;
     lastBad.current = false;
     lastAngle.current = null;
@@ -661,15 +677,26 @@ export default function Interaction({ children }: { children?: ReactNode }) {
       setControls(false);
       try { get().gl.domElement.setPointerCapture(d.pointerId); } catch { /* pointer already gone */ }
     }
+    winRef.current = { move: onWinMove, up: onWinUp };
     window.addEventListener('pointermove', onWinMove);
     window.addEventListener('pointerup', onWinUp);
     window.addEventListener('pointercancel', onWinUp);
   };
 
+  /** Leaving the hall mid-gesture: nothing carried or painted lands anywhere; it is back where it was at once. */
+  const abortDrag = () => {
+    if (!drag.current) return;
+    release();
+    finishSpringBack();
+    cancelGesture();
+    setRow(null);
+  };
+  const abortRef = useRef(abortDrag);
+  abortRef.current = abortDrag;
+
   useEffect(() => () => {
-    window.removeEventListener('pointermove', onWinMove);
-    window.removeEventListener('pointerup', onWinUp);
-    window.removeEventListener('pointercancel', onWinUp);
+    abortRef.current();
+    unlisten();
     fx.carried = [];
     clearHand();
     if (holdsCopy()) dropHeld();

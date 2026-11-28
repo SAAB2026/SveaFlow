@@ -4,7 +4,7 @@ import type { AssetDef, Building, Id, Item, Project, Vec2 } from './types';
 import { bounds, footprint } from './geometry';
 import { resolvedBuildings } from './site';
 import {
-  STACK_TOL, buildingCentre, firstIssue, isResting, labelPrefix, nextLabel, placementIssues, prefixOf, ridersOf, snapBuilding,
+  STACK_TOL, buildingCentre, firstIssue, isResting, labelPrefix, nextLabel, placementIssues, prefixOf, ridersOf, snapBuilding, stackMove,
 } from './snap';
 import { CAD_ASSETS, CATALOG, getAsset } from '../catalog/catalog';
 import { isSiteAsset } from '../catalog/siteCatalog';
@@ -62,11 +62,46 @@ export function rotatePatches(items: Item[], deg: number): { id: Id; patch: Part
   });
 }
 
+type Patch = { id: Id; patch: Partial<Item> };
+
+/**
+ * The patches plus whatever rests on the patched items, carried along: the same turn and shift about the carrier,
+ * and the same change of top height, so a vise on a bench stays on it when the bench turns, moves or grows.
+ */
+export function carryRiders(p: Project, patches: Patch[]): Patch[] {
+  const byId = new Map(p.items.map(i => [i.id, i]));
+  const done = new Set(patches.map(x => x.id));
+  const out = [...patches];
+  for (const { id, patch } of patches) {
+    const c = byId.get(id);
+    if (!c) continue;
+    const pos = patch.position ?? c.position;
+    const dRot = (patch.rotation ?? c.rotation) - c.rotation;
+    const dTop = (patch.elevation ?? c.elevation) + (patch.size?.h ?? c.size.h) - (c.elevation + c.size.h);
+    if (!dRot && !dTop && pos.x === c.position.x && pos.y === c.position.y) continue;
+    const t = (dRot * Math.PI) / 180, cos = Math.cos(t), sin = Math.sin(t);
+    for (const rid of ridersOf(p, [id])) {
+      const r = byId.get(rid);
+      if (!r || done.has(rid)) continue;
+      done.add(rid);
+      const dx = r.position.x - c.position.x, dy = r.position.y - c.position.y;
+      out.push({ id: rid, patch: {
+        position: { x: r4(pos.x + dx * cos + dy * sin), y: r4(pos.y - dx * sin + dy * cos) },
+        rotation: turn(r.rotation + dRot), elevation: r4(Math.max(0, r.elevation + dTop)),
+      } });
+    }
+  }
+  return out;
+}
+
+/** Items touched by the patches, as they will be afterwards. */
+const touched = (p: Project, patches: Patch[]) => patched(pick(p, patches.map(x => x.id)), patches);
+
 export function rotateAction(p: Project, ids: Id[], deg = 90): Action | null {
   const items = unlocked(p, ids);
   if (!items.length) return null;
-  const patches = rotatePatches(items, deg);
-  return { kind: 'rotate', label: 'Rotate', ops: [{ t: 'updateItems', patches }], items: patched(items, patches) };
+  const patches = carryRiders(p, rotatePatches(items, deg));
+  return { kind: 'rotate', label: 'Rotate', ops: [{ t: 'updateItems', patches }], items: touched(p, patches) };
 }
 
 /** Label prefix for a copy: the asset's category, else the original's letters. */
@@ -92,9 +127,12 @@ function freeOffset(p: Project, src: Item[]): Vec2 {
 
 /** Copies with fresh ids and labels beside the originals; copied groups become new groups. */
 export function duplicateAction(p: Project, ids: Id[], offset?: Vec2): Action | null {
-  const src = pick(p, ids);
+  const src = pick(p, [...ids, ...ridersOf(p, ids)]);
   if (!src.length) return null;
-  const copies = copiesOf(p, src, offset ?? freeOffset(p, src));
+  const o = offset ?? freeOffset(p, src);
+  // Whatever rides on a copied bench stays on the copy; a copy of something resting elsewhere lands on what is under it.
+  const lift = stackMove(p, src.map(i => i.id), o).elevation;
+  const copies = copiesOf(p, src.map(i => ({ ...i, elevation: lift.get(i.id) ?? i.elevation })), o);
   return { kind: 'duplicate', label: 'Duplicate', ops: [{ t: 'addItems', items: copies }], items: copies, select: copies.map(c => c.id) };
 }
 
@@ -132,7 +170,9 @@ export function pasteAction(p: Project, placed: Item[]): Action | null {
 
 /** Remove unlocked items and drop them from every flow that visits them, in one step. */
 export function removeAction(p: Project, ids: Id[]): Action | null {
-  const items = unlocked(p, ids);
+  const base = unlocked(p, ids);
+  // Whatever rests on a removed bench goes with it rather than hanging in the air.
+  const items = [...base, ...pick(p, ridersOf(p, base.map(i => i.id)))];
   if (!items.length) return null;
   const gone = new Set(items.map(i => i.id));
   const ops: Op[] = [{ t: 'removeItems', ids: [...gone] }];
@@ -172,15 +212,18 @@ export function swapAction(p: Project, ids: Id | Id[], assetId: Id): Action | nu
   const items = unlocked(p, Array.isArray(ids) ? ids : [ids]).filter(i => i.assetId !== assetId);
   const a = getAsset(assetId, p.library);
   if (!items.length || !a) return null;
-  const patches = items.map(i => ({ id: i.id, patch: {
+  const patches = carryRiders(p, items.map(i => ({ id: i.id, patch: {
     assetId: a.id, name: a.name, size: { ...a.size }, color: a.color, provenance: { ...a.provenance },
-  } }));
-  return { kind: 'swap', label: 'Swap', ops: [{ t: 'updateItems', patches }], items: patched(items, patches) };
+  } })));
+  return { kind: 'swap', label: 'Swap', ops: [{ t: 'updateItems', patches }], items: touched(p, patches) };
 }
 
 /** Centres on one line along the axis they spread most, with equal gaps between footprints. */
 export function lineUpAction(p: Project, ids: Id[], minGap = 0.3): Action | null {
-  const items = unlocked(p, ids);
+  const all = unlocked(p, ids);
+  // Something riding on another selected item travels on it instead of taking its own place in the line.
+  const riding = new Set(all.flatMap(i => ridersOf(p, [i.id])));
+  const items = all.filter(i => !riding.has(i.id));
   if (items.length < 2) return null;
   const xs = items.map(i => i.position.x), ys = items.map(i => i.position.y);
   const alongX = Math.max(...xs) - Math.min(...xs) >= Math.max(...ys) - Math.min(...ys);
@@ -201,7 +244,8 @@ export function lineUpAction(p: Project, ids: Id[], minGap = 0.3): Action | null
     if (Math.abs(position.x - i.position.x) > 1e-4 || Math.abs(position.y - i.position.y) > 1e-4) patches.push({ id: i.id, patch: { position } });
   }
   if (!patches.length) return null;
-  return { kind: 'lineUp', label: 'Line up', ops: [{ t: 'updateItems', patches }], items: patched(items, patches) };
+  const moved = carryRiders(p, patches);
+  return { kind: 'lineUp', label: 'Line up', ops: [{ t: 'updateItems', patches: moved }], items: touched(p, moved) };
 }
 
 /** Group several items, or ungroup when `ungroup` is set. */
@@ -331,7 +375,8 @@ export function cutItems(ids: Id[]): boolean {
   if (!c || c.kind !== 'items') return false;
   useClip.setState({ clip: c });
   const sel = withGroups(p.items, ids);
-  if (commit(removeAction(p, [...sel, ...ridersOf(p, sel)]))) toast('Cut · Ctrl+V to paste');
+  const a = removeAction(p, [...sel, ...ridersOf(p, sel)]);
+  if (commit(a && { ...a, label: 'Cut' })) toast('Cut · Ctrl+V to paste');
   return true;
 }
 

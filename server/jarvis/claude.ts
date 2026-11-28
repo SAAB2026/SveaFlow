@@ -81,6 +81,16 @@ export function claudeCost(u: Usage, speed: Speed): number {
   return (u.input * inRate + u.cacheWrite * inRate * 1.25 + u.cacheRead * inRate * 0.05 + u.output * inRate * 5) / 1e6;
 }
 
+/** Rough characters per token, on the low side so estimates err high. */
+const CHARS_PER_TOKEN = 3;
+const FIXED_CHARS = JARVIS_SYSTEM.length + JSON.stringify(TOOLS).length;
+
+/** Most one request can cost: all input written to cache and the tier's full output, at fast-mode rates. */
+export function claudeWorstCaseUsd(inputChars: number, tier: Tier): number {
+  const input = Math.ceil((FIXED_CHARS + inputChars) / CHARS_PER_TOKEN);
+  return claudeCost({ input: 0, cacheWrite: input, cacheRead: 0, output: TIERS[tier].maxTokens }, 'fast');
+}
+
 /**
  * One streamed turn on Claude. Tool calls are emitted the moment each block closes; text is emitted
  * sentence by sentence. Throws on failure; `meter.usd` holds whatever the call cost so far.
@@ -133,6 +143,17 @@ async function consume(events: AsyncIterable<StreamEvent>, run: ClaudeRun, reque
     if (typeof u.output_tokens === 'number') usage.output = u.output_tokens;
     run.meter.usd = claudeCost(usage, speed);
   };
+  // The exact output count only arrives with message_delta at the end. Until then, output is estimated from
+  // what has streamed, so a stream that is cut short or cancelled is still charged against the budget.
+  let streamedChars = 0;
+  const streamed = (n: number) => {
+    streamedChars += n;
+    const estimate = Math.ceil(streamedChars / CHARS_PER_TOKEN);
+    if (estimate > usage.output) {
+      usage.output = estimate;
+      run.meter.usd = claudeCost(usage, speed);
+    }
+  };
   const finishTool = (b: Extract<Block, { kind: 'tool' }>) => {
     let input: unknown;
     try {
@@ -172,8 +193,13 @@ async function consume(events: AsyncIterable<StreamEvent>, run: ClaudeRun, reque
       }
       case 'content_block_delta': {
         const b = blocks.get(ev.index);
-        if (ev.delta.type === 'text_delta') for (const s of split.push(ev.delta.text)) say(s);
-        else if (ev.delta.type === 'input_json_delta' && b?.kind === 'tool') b.json += ev.delta.partial_json;
+        if (ev.delta.type === 'text_delta') {
+          streamed(ev.delta.text.length);
+          for (const s of split.push(ev.delta.text)) say(s);
+        } else if (ev.delta.type === 'input_json_delta') {
+          streamed(ev.delta.partial_json.length);
+          if (b?.kind === 'tool') b.json += ev.delta.partial_json;
+        } else if (ev.delta.type === 'thinking_delta') streamed(ev.delta.thinking.length);
         break;
       }
       case 'content_block_stop': {

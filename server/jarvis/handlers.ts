@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { brainProvider, runBrain } from './brain.js';
-import { readConfig, type Env, type JarvisConfig } from './config.js';
+import { claudeWorstCaseUsd } from './claude.js';
+import { pickTier, readConfig, type Env, type JarvisConfig } from './config.js';
 import { Guards } from './guards.js';
 import { empty, json, sse } from './http.js';
 import { TTS_MAX_CHARS, speak, sttToken } from './voice.js';
@@ -27,6 +28,8 @@ export interface JarvisOptions {
   log?: (line: string) => void;
   /** How long Claude may take to start before the request moves to Nebius. */
   firstTokenMs?: number;
+  /** How long one brain request may run in total. */
+  deadlineMs?: number;
 }
 
 export interface Jarvis {
@@ -48,7 +51,7 @@ export function createJarvis(opts: JarvisOptions): Jarvis {
 
   async function handle(req: Request, info: ClientInfo = {}): Promise<Response> {
     const cfg = readConfig(opts.env());
-    const ip = info.ip || 'unknown';
+    const ip = rateKey(info.ip || 'unknown');
     const local = info.local === true;
     const route = routeOf(req.url);
     try {
@@ -80,7 +83,17 @@ export function createJarvis(opts: JarvisOptions): Jarvis {
           const context = typeof body.context === 'string' ? body.context.slice(0, MAX_CONTEXT) : '';
           if (!guards.underSpendCap(cfg.dailyCapUsd)) return json(429, { error: 'Daily budget reached.' });
           if (!guards.take('brain', ip)) return json(429, { error: 'Too many requests.' });
-          return sse((emit, signal) => runBrain(text, state, emit, signal, { cfg, guards, fetch: opts.fetch, now, log, health, firstTokenMs: opts.firstTokenMs }, context));
+          // Spend is only known once a call ends, so its worst case is held against the cap while it runs.
+          const held = claudeWorstCaseUsd(text.length + state.length + context.length, pickTier(text));
+          guards.hold(held);
+          const deps = { cfg, guards, fetch: opts.fetch, now, log, health, firstTokenMs: opts.firstTokenMs, deadlineMs: opts.deadlineMs };
+          return sse(async (emit, signal) => {
+            try {
+              await runBrain(text, state, emit, signal, deps, context);
+            } finally {
+              guards.release(held);
+            }
+          });
         }
         case 'tts': {
           if (req.method !== 'POST') return json(405, { error: 'Method not allowed.' });
@@ -123,6 +136,7 @@ function routeOf(url: string): string {
 
 async function readJson(req: Request): Promise<Record<string, unknown> | null> {
   try {
+    if (Number(req.headers.get('content-length')) > MAX_BODY) return null;
     const raw = await req.text();
     if (!raw || raw.length > MAX_BODY) return null;
     const v: unknown = JSON.parse(raw);
@@ -142,6 +156,10 @@ function unlocked(cfg: JarvisConfig, local: boolean, provided: string | null): b
 
 /** Browser calls from another site are refused; requests without an Origin header (same-origin GETs, tools) pass. */
 function sameOrigin(req: Request): boolean {
+  // Browsers label where each request comes from, including GETs from another site's <img> or <script>
+  // tags, which carry no Origin header.
+  const site = req.headers.get('sec-fetch-site');
+  if (site && site !== 'same-origin' && site !== 'none') return false;
   const origin = req.headers.get('origin');
   if (!origin) return true;
   let host: string;
@@ -152,6 +170,25 @@ function sameOrigin(req: Request): boolean {
   }
   const hosts = [new URL(req.url, 'http://localhost').host, req.headers.get('host'), req.headers.get('x-forwarded-host')];
   return hosts.some(h => !!h && h.split(',')[0].trim() === host);
+}
+
+/**
+ * Key for per-caller limits. IPv6 callers are grouped by their /64, the block one subscriber usually
+ * holds, so rotating through addresses inside it does not reset the limits.
+ */
+export function rateKey(ip: string): string {
+  const v = ip.trim().toLowerCase().replace(/%.*$/, '');
+  if (!v.includes(':')) return v;
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(v);
+  if (mapped) return mapped[1];
+  const halves = v.split('::');
+  if (halves.length > 2) return v;
+  const head = halves[0] ? halves[0].split(':') : [];
+  const tail = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  const groups = halves.length === 2 ? [...head, ...Array<string>(Math.max(0, 8 - head.length - tail.length)).fill('0'), ...tail] : head;
+  const prefix = groups.slice(0, 4);
+  if (prefix.length < 4 || !prefix.every(g => /^[0-9a-f]{1,4}$/.test(g))) return v;
+  return `${prefix.map(g => g.replace(/^0+(?=.)/, '')).join(':')}::/64`;
 }
 
 /** Caller address as reported by the hosting proxy. */

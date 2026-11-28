@@ -112,7 +112,6 @@ export function stopTour(ended = false) {
   const job = pilotJob;
   pilotJob = null;
   quietPilot();
-  delete document.body.dataset.presenting;
   window.removeEventListener('keydown', onKey, true);
   if (s) {
     useJig.getState().exit();
@@ -134,6 +133,8 @@ export function stopTour(ended = false) {
     // The pilot's stations come back out once his placement has landed (it may still be dropping them).
     if (job) void job.then(r => { revertPilot(r, s.building); useStore.setState({ selection: s.selection }); });
   }
+  // Only now: the day reel leaves the clock alone while presenting, so the restore above is not overridden.
+  delete document.body.dataset.presenting;
   publish(idle);
 }
 

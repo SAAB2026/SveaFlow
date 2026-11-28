@@ -215,11 +215,23 @@ function buildShell(b: Building): Shell {
   // Sign on the facade that faces the default camera (south in site coordinates).
   const best = sides.reduce((a, s) => (rotV(s.n, b.rotation).y > rotV(a.n, b.rotation).y ? s : a), sides[0]);
   const chars = Math.max(4, b.name.length);
+  const sizeFor = (f0: number, f1: number, wall: boolean) =>
+    Math.min(wall ? Math.min(2.4, (f1 - f0) * 0.62) : bandH * 0.62, (best.L * 0.8) / (chars * 0.72));
   // Large lettering on the cladding between the windows and the band; small halls letter the band itself.
-  const free0 = H >= 5 && bandY0 > 4.6 ? 3.95 : baseY + 0.2, free1 = bandY0 - 0.2;
+  let free0 = H >= 5 && bandY0 > 4.6 ? 3.95 : baseY + 0.2;
+  const free1 = bandY0 - 0.2;
+  // Lettering never runs behind a door or its canopy: it starts above any opening it spans.
+  const half = Math.min(best.L * 0.43, (chars * 0.72 * sizeFor(free0, free1, true)) / 2);
+  for (const o of openings) {
+    const sd = sideOf(o.a, o.b, W, D);
+    if (sd?.key !== best.key) continue;
+    const s0 = Math.min(sd.s(o.a), sd.s(o.b)) - 0.6, s1 = Math.max(sd.s(o.a), sd.s(o.b)) + 0.6;
+    if (s1 < best.L / 2 - half || s0 > best.L / 2 + half) continue;
+    free0 = Math.max(free0, Math.min(o.height, H - 0.6) + (o.kind === 'gate' ? 0.9 : 0.6));
+  }
   const onWall = free1 - free0 > 1.1;
   const y = onWall ? (free0 + free1) / 2 : (bandY0 + bandY1) / 2;
-  const size = Math.min(onWall ? Math.min(2.4, (free1 - free0) * 0.62) : bandH * 0.62, (best.L * 0.8) / (chars * 0.72));
+  const size = sizeFor(free0, free1, onWall);
   const off = T / 2 + (onWall ? 0.14 : 0.07);
   const sp = { x: best.A.x + best.u.x * best.L / 2 + best.n.x * off, z: best.A.y + best.u.y * best.L / 2 + best.n.y * off };
   const sign = { pos: [sp.x, y, sp.z] as [number, number, number], rotY: Math.atan2(best.n.x, best.n.y), size, width: best.L * 0.86, y, onWall };

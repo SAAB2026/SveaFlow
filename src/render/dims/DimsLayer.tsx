@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import { Text } from '@react-three/drei';
 import { useStore } from '../../core/store';
 import { bounds, footprint } from '../../core/geometry';
@@ -9,7 +9,7 @@ import { useLens } from '../look/lensStore';
 import { buildDims, PX, textPx, type Rect, type Tone } from './build';
 import { useDims, useDimsKey } from './dimsStore';
 
-// The on-demand Dimensions layer (tap D): crisp in Plan, faint on the floor in 3D.
+// The on-demand Dimensions layer (tap I): crisp in Plan, faint on the floor in 3D.
 
 const noRaycast = () => {};
 const Y = 0.05;
@@ -34,6 +34,9 @@ export default function DimsLayer({ labels, dark }: { labels: { x: number; y: nu
   const blueprint = useLens(s => s.lens) === 'blueprint';
   const plan = view === 'plan';
   const live = on && (plan || view === 'orbit');
+  // The stage draws on demand: ask for a frame so the layer shows (and goes) at once, not on the next camera move.
+  const invalidate = useThree(s => s.invalidate);
+  useEffect(() => { invalidate(); }, [live, invalidate]);
 
   // Metres per screen pixel in quarter-octave steps, from whichever camera is live.
   const [step, setStep] = useState<number | null>(null);

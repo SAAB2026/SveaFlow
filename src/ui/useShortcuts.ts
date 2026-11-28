@@ -121,7 +121,8 @@ export function useShortcuts() {
         case 'Backspace': {
           const bid = s.view === 'site' ? s.selection.map(buildingKey).find((x): x is Id => !!x) : null;
           if (bid) { handled(); A.removeBuilding(bid); return; }
-          if (!free.length || !inside) return;
+          // Measuring, area and note tools take Backspace back to their last point, not to the selection.
+          if (!free.length || !inside || (e.key === 'Backspace' && s.tool !== 'select')) return;
           handled();
           A.remove(ids);
           return;
@@ -132,7 +133,8 @@ export function useShortcuts() {
           const step = e.shiftKey ? 0.5 : 0.1;
           const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
           const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
-          s.apply({ t: 'updateItems', patches: free.map(i => ({ id: i.id, patch: { position: { x: r4(i.position.x + dx), y: r4(i.position.y + dy) } } })) }, 'Nudge');
+          // A held arrow key is one nudge in the history, however far it went.
+          s.apply({ t: 'updateItems', patches: A.carryRiders(s.project, free.map(i => ({ id: i.id, patch: { position: { x: r4(i.position.x + dx), y: r4(i.position.y + dy) } } }))) }, 'Nudge', e.repeat);
           return;
         }
         case '/':

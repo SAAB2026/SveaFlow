@@ -207,17 +207,24 @@ export default function DayReel() {
   const started = useStore(s => s.started);
   const on = useSimStore(s => s.on);
   const show = started && view !== 'world';
-  const inSite = view === 'site';
 
-  // Hall trips last seconds, so the hall opens slow; the compound plays at the normal pace.
+  // Opening the reel starts the day straight away. Hall trips last seconds, so the hall opens slow and the
+  // compound plays at the normal pace; moving between them while the reel is open switches pace. A story or tour
+  // sets and restores the clock itself, so these listen to the stores directly and stand aside while one runs.
   useEffect(() => {
-    if (on) useSimStore.getState().setSpeed(inSite ? 10 : 1);
-  }, [on, inSite]);
-
-  // Opening the reel starts the day straight away.
-  useEffect(() => {
-    if (on) useSimStore.getState().play();
-  }, [on]);
+    const presenting = () => !!document.body.dataset.presenting;
+    const pace = () => useSimStore.getState().setSpeed(useStore.getState().view === 'site' ? 10 : 1);
+    const offSim = useSimStore.subscribe((s, prev) => {
+      if (!s.on || prev.on || presenting()) return;
+      pace();
+      useSimStore.getState().play();
+    });
+    const offView = useStore.subscribe((s, prev) => {
+      if ((s.view === 'site') === (prev.view === 'site') || !useSimStore.getState().on || presenting()) return;
+      pace();
+    });
+    return () => { offSim(); offView(); };
+  }, []);
 
   // Esc closes the reel once nothing else is waiting for it (a carried item, a selection, an open dialog).
   useEffect(() => {

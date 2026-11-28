@@ -125,3 +125,13 @@ export const useEnvStore = create<EnvState>((set, get) => ({
     }
   },
 }));
+
+// A site in a new place (moved, opened from a file, a preset or a template) starts from its own summary,
+// so the previous place's wind and climate never show under the new name.
+useStore.subscribe((s, prev) => {
+  const a = s.project.site.location, b = prev.project.site.location;
+  if (a === b || (a && b && sameSpot(a, b))) return;
+  inflight?.abort();
+  inflight = null;
+  useEnvStore.setState({ climate: a?.climate ?? null, status: a?.climate ? 'ready' : 'idle', reason: null });
+});

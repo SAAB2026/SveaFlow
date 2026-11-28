@@ -10,6 +10,7 @@ import { useRadial } from './RadialMenu';
 import { useStory } from './StoryPanel';
 import { useInsights } from './Insights';
 import { useScoreOpen } from './ScoreBadge';
+import { cancelGesture } from '../render/fx/state';
 import s from './Inspector.module.css';
 import CloseButton from './CloseButton';
 
@@ -20,55 +21,69 @@ const SOURCE: Record<DimSource, string> = { drawing: 'Drawing', cad: 'CAD', cata
 const SWATCHES = ['#64748b', '#2563eb', '#0d9488', '#16a34a', '#d97706', '#dc2626', '#9333ea', '#db2777'];
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
+/**
+ * A field being typed in: saved once on Enter or blur, and still saved (to the item it was typed for)
+ * when the card closes or moves to another item mid-edit.
+ */
+function useDraft(value: string, save: (draft: string) => void) {
+  const [draft, setDraft] = useState(value);
+  const dirty = useRef(false);
+  const latest = useRef({ draft, save });
+  latest.current = { draft, save };
+  useEffect(() => setDraft(value), [value]);
+  const flush = () => {
+    if (!dirty.current) return;
+    dirty.current = false;
+    latest.current.save(latest.current.draft);
+  };
+  useEffect(() => flush, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const change = (v: string) => { dirty.current = true; setDraft(v); };
+  return { draft, setDraft, change, flush };
+}
+
 function Num({ label, value, onCommit, step = 0.05, min }: {
   label: string; value: number; onCommit: (v: number) => void; step?: number; min?: number;
 }) {
-  const [draft, setDraft] = useState(String(r2(value)));
-  useEffect(() => setDraft(String(r2(value))), [value]);
-  const commit = () => {
-    const v = parseFloat(draft);
+  const { draft, setDraft, change, flush } = useDraft(String(r2(value)), d => {
+    const v = parseFloat(d);
     if (!Number.isFinite(v)) return setDraft(String(r2(value)));
     const c = min !== undefined ? Math.max(min, v) : v;
     setDraft(String(r2(c)));
     if (c !== value) onCommit(c);
-  };
+  });
   return (
     <label className={s.field}>
       <span className={s.lab}>{label}</span>
       <input
         className={s.num} type="number" step={step} min={min} value={draft}
-        onChange={e => setDraft(e.target.value)} onBlur={commit}
-        onKeyDown={e => { if (e.key === 'Enter') { commit(); (e.target as HTMLInputElement).blur(); } e.stopPropagation(); }}
+        onChange={e => change(e.target.value)} onBlur={flush}
+        onKeyDown={e => { if (e.key === 'Enter') { flush(); (e.target as HTMLInputElement).blur(); } e.stopPropagation(); }}
       />
     </label>
   );
 }
 
-function Name({ value, onCommit }: { value: string; onCommit: (v: string) => void }) {
-  const [d, setD] = useState(value);
-  useEffect(() => setD(value), [value]);
+function TextField({ value, onCommit, label, className, maxLength }: {
+  value: string; onCommit: (v: string) => void; label: string; className: string; maxLength?: number;
+}) {
+  const { draft, setDraft, change, flush } = useDraft(value, d => {
+    const v = d.trim();
+    if (v && v !== value) onCommit(v); else setDraft(value);
+  });
   return (
     <input
-      className={s.name} value={d} aria-label="Name"
-      onChange={e => setD(e.target.value)}
-      onBlur={() => { const v = d.trim(); if (v && v !== value) onCommit(v); else setD(value); }}
+      className={className} value={draft} aria-label={label} maxLength={maxLength}
+      onChange={e => change(e.target.value)} onBlur={flush}
       onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLElement).blur(); e.stopPropagation(); }}
     />
   );
 }
 
-function Tag({ value, onCommit }: { value: string; onCommit: (v: string) => void }) {
-  const [d, setD] = useState(value);
-  useEffect(() => setD(value), [value]);
-  return (
-    <input
-      className={s.tagIn} value={d} aria-label="Tag" maxLength={8}
-      onChange={e => setD(e.target.value)}
-      onBlur={() => { const v = d.trim(); if (v && v !== value) onCommit(v); else setD(value); }}
-      onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLElement).blur(); e.stopPropagation(); }}
-    />
-  );
-}
+const Name = ({ value, onCommit }: { value: string; onCommit: (v: string) => void }) =>
+  <TextField value={value} onCommit={onCommit} label="Name" className={s.name} />;
+
+const Tag = ({ value, onCommit }: { value: string; onCommit: (v: string) => void }) =>
+  <TextField value={value} onCommit={onCommit} label="Tag" className={s.tagIn} maxLength={8} />;
 
 function Act({ title, onClick, children, danger, on, disabled }: {
   title: string; onClick: () => void; children: React.ReactNode; danger?: boolean; on?: boolean; disabled?: boolean;
@@ -99,13 +114,16 @@ const COLORS = ['#2563eb', '#0d9488', '#d97706', '#9333ea', '#db2777', '#16a34a'
 function Minutes({ value, onCommit }: { value: number; onCommit: (v: number) => void }) {
   const [v, setV] = useState(value);
   const timer = useRef<number | undefined>(undefined);
+  const pending = useRef<(() => void) | null>(null);
   useEffect(() => setV(value), [value]);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
+  // A change still waiting when the card closes is saved rather than dropped.
+  useEffect(() => () => { window.clearTimeout(timer.current); pending.current?.(); }, []);
   const set = (n: number) => {
     const c = Math.min(480, Math.max(1, Math.round(n)));
     setV(c);
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => onCommit(c), 400);
+    pending.current = () => { pending.current = null; onCommit(c); };
+    timer.current = window.setTimeout(() => pending.current?.(), 400);
   };
   const by = (e: React.MouseEvent, dir: number) => set(v + dir * (e.shiftKey ? 5 : 1));
   return (
@@ -122,6 +140,32 @@ function Minutes({ value, onCommit }: { value: number; onCommit: (v: number) => 
   );
 }
 
+/** Custom colour: the item follows the picker live, and the pick lands as one undo step when the picker closes. */
+function ColourPick({ item }: { item: Item }) {
+  const ref = useRef<HTMLInputElement>(null);
+  const live = useRef(false);
+  const id = item.id;
+  const value = /^#[0-9a-f]{6}$/i.test(item.color ?? '') ? item.color! : '#64748b';
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const drop = () => { if (live.current) { live.current = false; cancelGesture(); } };
+    const done = () => {
+      drop();
+      const cur = useStore.getState().project.items.find(i => i.id === id);
+      if (cur && el.value !== cur.color) useStore.getState().apply({ t: 'updateItems', patches: [{ id, patch: { color: el.value } }] }, 'Colour');
+    };
+    el.addEventListener('change', done);
+    return () => { el.removeEventListener('change', done); drop(); };
+  }, [id]);
+  return (
+    <input
+      ref={ref} type="color" className={s.pick} aria-label="Custom colour" value={value}
+      onChange={e => { live.current = true; useStore.getState().preview({ t: 'updateItems', patches: [{ id, patch: { color: e.target.value } }] }); }}
+    />
+  );
+}
+
 function Work({ item }: { item: Item }) {
   const apply = useStore(st => st.apply);
   const project = useStore(st => st.project);
@@ -133,9 +177,12 @@ function Work({ item }: { item: Item }) {
   const flows = project.flows;
   const load = stationLoad(project, item.id);
   const rows = flows.flatMap(f => f.steps.map((st, i) => ({ f, st, i })).filter(r => r.st.itemId === item.id));
-  const setFlows = (fn: (fs: Flow[]) => Flow[]) => apply({ t: 'setFlows', flows: fn(useStore.getState().project.flows) });
-  const edit = (fid: string, i: number, p: { minutes?: number }) =>
+  const setFlows = (fn: (fs: Flow[]) => Flow[]) => apply({ t: 'setFlows', flows: fn(useStore.getState().project.flows) }, 'Work');
+  const edit = (fid: string, i: number, p: { minutes?: number }) => {
+    // A late save (the card closed or the building changed meanwhile) only lands on the step it was made for.
+    if (useStore.getState().project.flows.find(f => f.id === fid)?.steps[i]?.itemId !== item.id) return;
     setFlows(fs => fs.map(f => f.id !== fid ? f : { ...f, steps: f.steps.map((x, k) => k === i ? { ...x, ...p } : x) }));
+  };
   const remove = (fid: string, i: number) =>
     setFlows(fs => fs.map(f => f.id !== fid ? f : { ...f, steps: f.steps.filter((_, k) => k !== i) }));
   const flowId = flows.some(f => f.id === target) ? target : (rows[0]?.f.id ?? flows[0]?.id ?? '');
@@ -235,7 +282,7 @@ function FixButton({ item }: { item: Item }) {
     <button
       className={s.fix} title={fix.description}
       onPointerEnter={show} onPointerLeave={hide} onFocus={show} onBlur={hide}
-      onClick={() => { hide(); useStore.getState().apply({ t: 'updateItems', patches: [{ id: item.id, patch: fix.patch }] }, 'Fix'); }}
+      onClick={() => { hide(); useStore.getState().apply({ t: 'updateItems', patches: A.carryRiders(useStore.getState().project, [{ id: item.id, patch: fix.patch }]) }, 'Fix'); }}
     >
       <Sparkles size={11} aria-hidden />Fix<span className="sr-only">: {fix.description}</span>
     </button>
@@ -247,18 +294,29 @@ function Single({ item }: { item: Item }) {
   const project = useStore(st => st.project);
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [item.id]);
-  const patch = (p: Partial<Item>) => apply({ t: 'updateItems', patches: [{ id: item.id, patch: p }] });
+  // Whatever rests on the item keeps resting on it when it grows, rises or is reshaped.
+  // Quick repeated clicks on one stepper are one step in the history (the card is this item's alone).
+  const lastStep = useRef<{ label: string; at: number } | null>(null);
+  const patch = (p: Partial<Item>, label: string, stepper = false) => {
+    const now = useStore.getState().project;
+    if (!now.items.some(i => i.id === item.id)) return;
+    const t = performance.now(), last = lastStep.current;
+    const merge = stepper && !!last && last.label === label && t - last.at < 1500;
+    lastStep.current = stepper ? { label, at: t } : null;
+    apply({ t: 'updateItems', patches: A.carryRiders(now, [{ id: item.id, patch: p }]) }, label, merge);
+  };
   const cad = item.provenance.source === 'cad';
   const st = itemStatus(project, item.id);
   const StIcon = STATUS_ICON[st.status];
-  const setSize = (k: 'w' | 'd' | 'h', v: number) => patch({ size: { ...item.size, [k]: v } });
+  // A typed size is the user's own number from then on, whatever it came from.
+  const setSize = (k: 'w' | 'd' | 'h', v: number) => patch({ size: { ...item.size, [k]: v }, provenance: { ...item.provenance, source: 'user' } }, 'Resize');
   const ops = item.props.operators ?? 0;
 
   return (
     <>
       <div className={s.head}>
         <span className={s.chip}>{item.label}</span>
-        <Name value={item.name} onCommit={v => patch({ name: v })} />
+        <Name value={item.name} onCommit={v => patch({ name: v }, 'Rename')} />
         <CloseButton onClick={() => useStore.getState().select([])} />
       </div>
       <div className={s.chips}>
@@ -281,21 +339,21 @@ function Single({ item }: { item: Item }) {
           <div className={s.meta}>{item.size.w.toFixed(2)} × {item.size.d.toFixed(2)} × {item.size.h.toFixed(2)} m · {(item.size.w * item.size.d).toFixed(1)} m²</div>
           <div className={s.swatches} role="group" aria-label="Colour">
             {SWATCHES.map(c => (
-              <button key={c} className={s.sw} style={{ background: c }} aria-label={`Colour ${c}`} aria-pressed={item.color === c} onClick={() => patch({ color: c })} />
+              <button key={c} className={s.sw} style={{ background: c }} aria-label={`Colour ${c}`} aria-pressed={item.color === c} onClick={() => patch({ color: c }, 'Colour')} />
             ))}
-            <input type="color" className={s.pick} aria-label="Custom colour" value={/^#[0-9a-f]{6}$/i.test(item.color ?? '') ? item.color : '#64748b'} onChange={e => patch({ color: e.target.value })} />
-            {item.color && <button className={s.sw + ' ' + s.reset} aria-label="Reset colour" title="Reset colour" onClick={() => patch({ color: undefined })}><X size={10} /></button>}
+            <ColourPick item={item} />
+            {item.color && <button className={s.sw + ' ' + s.reset} aria-label="Reset colour" title="Reset colour" onClick={() => patch({ color: undefined }, 'Colour')}><X size={10} /></button>}
           </div>
           <label className={s.line}>
             <span className={s.lab}>Tag</span>
-            <Tag value={item.label} onCommit={v => patch({ label: v })} />
+            <Tag value={item.label} onCommit={v => patch({ label: v }, 'Tag')} />
           </label>
           <div className={s.line}>
             <span className={s.lab}>Elevation</span>
             <span className={s.step}>
-              <button aria-label="Lower" disabled={item.elevation <= 0} onClick={() => patch({ elevation: Math.max(0, r2(item.elevation - 0.05)) })}><Minus size={12} /></button>
+              <button aria-label="Lower" disabled={item.elevation <= 0} onClick={() => patch({ elevation: Math.max(0, r2(item.elevation - 0.05)) }, 'Lower', true)}><Minus size={12} /></button>
               <b className={s.elev}>{r2(item.elevation).toFixed(2)} m</b>
-              <button aria-label="Raise" disabled={item.elevation >= 6} onClick={() => patch({ elevation: Math.min(6, r2(item.elevation + 0.05)) })}><Plus size={12} /></button>
+              <button aria-label="Raise" disabled={item.elevation >= 6} onClick={() => patch({ elevation: Math.min(6, r2(item.elevation + 0.05)) }, 'Raise', true)}><Plus size={12} /></button>
             </span>
           </div>
           {!cad && (
@@ -308,9 +366,9 @@ function Single({ item }: { item: Item }) {
           <div className={s.line}>
             <span className={s.lab}>Operators</span>
             <span className={s.step}>
-              <button aria-label="Fewer operators" disabled={ops <= 0} onClick={() => patch({ props: { ...item.props, operators: ops - 1 } })}><Minus size={12} /></button>
+              <button aria-label="Fewer operators" disabled={ops <= 0} onClick={() => patch({ props: { ...item.props, operators: ops - 1 } }, 'Crew', true)}><Minus size={12} /></button>
               <b>{ops}</b>
-              <button aria-label="More operators" onClick={() => patch({ props: { ...item.props, operators: ops + 1 } })}><Plus size={12} /></button>
+              <button aria-label="More operators" onClick={() => patch({ props: { ...item.props, operators: ops + 1 } }, 'Crew', true)}><Plus size={12} /></button>
             </span>
           </div>
         </div>
@@ -349,7 +407,7 @@ export default function Inspector() {
   if (!items.length) return null;
   return (
     <aside className={s.card} onPointerDown={e => e.stopPropagation()}>
-      {items.length === 1 ? <Single item={items[0]} /> : <Multi items={items} />}
+      {items.length === 1 ? <Single key={items[0].id} item={items[0]} /> : <Multi items={items} />}
     </aside>
   );
 }

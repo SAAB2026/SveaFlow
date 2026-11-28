@@ -209,8 +209,11 @@ export default function EnvPanel() {
           <div className={s.overlays} role="group" aria-label="Show on site">
             {OVERLAYS.map(o => {
               const I = o.icon;
+              // Wind, solar and climate are drawn from the climate summary; without it they would show nothing.
+              const blank = o.id !== 'sun' && !climate;
               return (
-                <button key={o.id} type="button" className={s.ov} aria-pressed={env.overlay === o.id} onClick={() => env.toggleOverlay(o.id)}>
+                <button key={o.id} type="button" className={s.ov} aria-pressed={env.overlay === o.id && !blank} disabled={blank}
+                  title={blank ? 'Needs climate data' : undefined} onClick={() => env.toggleOverlay(o.id)}>
                   <I size={18} aria-hidden />{o.label}
                 </button>
               );
@@ -225,7 +228,9 @@ export default function EnvPanel() {
               )}
             </div>
             {!climate && env.status !== 'offline' && <div className={s.note}><LoaderCircle size={14} aria-hidden className={s.spin} />Loading…</div>}
-            {!climate && env.status === 'offline' && <div className={s.note}><WifiOff size={14} aria-hidden />Climate data unavailable offline</div>}
+            {!climate && env.status === 'offline' && (
+              <div className={s.note}>{env.reason === 'offline' ? <><WifiOff size={14} aria-hidden />Offline: no climate data</> : 'No climate data'}</div>
+            )}
             {climate && (
               <div className={s.tiles} style={{ marginTop: 6 }}>
                 {tiles.map(tile => {

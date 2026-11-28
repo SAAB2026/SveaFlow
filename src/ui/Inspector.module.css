@@ -1,4 +1,5 @@
-.card { position: absolute; top: 66px; right: 16px; width: 260px; max-height: calc(100% - 140px); overflow-y: auto; box-sizing: border-box; padding: 12px; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 6px 24px rgba(15,23,42,.08); font-size: 13px; color: var(--ink); z-index: 20; transform-origin: top right; animation: pop 160ms ease-out; }
+/* Above the scale rail (25) that pops up at the right edge, so it never takes the clicks meant for the card's buttons. */
+.card { position: absolute; top: 66px; right: 16px; width: 260px; max-height: calc(100% - 140px); overflow-y: auto; box-sizing: border-box; padding: 12px; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 6px 24px rgba(15,23,42,.08); font-size: 13px; color: var(--ink); z-index: 26; transform-origin: top right; animation: pop 160ms ease-out; }
 :global([data-theme='dark']) .card { background: #151a23; }
 @keyframes pop { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .card { animation: none; } }

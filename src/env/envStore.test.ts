@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ClimateSummary } from '../core/types';
+import { useStore } from '../core/store';
 import { useEnvStore } from './envStore';
 
 const stored: ClimateSummary = {
@@ -31,5 +32,19 @@ describe('envStore', () => {
     s.setSpeed(2);
     useEnvStore.getState().advance(0.25);
     expect(useEnvStore.getState().timeUtc).toBe(Date.UTC(2026, 5, 21, 10, 30));
+  });
+
+  it('drops the previous climate when the site moves somewhere else', async () => {
+    const st = useStore.getState();
+    const here = { lat: 58.41, lon: 15.62, name: 'Here', northDeg: 0, climate: stored };
+    st.apply({ t: 'setSite', site: { ...st.project.site, location: here } });
+    await useEnvStore.getState().loadClimate(here);
+    expect(useEnvStore.getState().climate).toBe(stored);
+    const s2 = useStore.getState();
+    s2.apply({ t: 'setSite', site: { ...s2.project.site, location: { ...here, northDeg: 20 } } });
+    expect(useEnvStore.getState().climate).toBe(stored);
+    const s3 = useStore.getState();
+    s3.apply({ t: 'setSite', site: { ...s3.project.site, location: { lat: 57.9, lon: 12.38, name: 'There', northDeg: 0 } } });
+    expect(useEnvStore.getState()).toMatchObject({ climate: null, status: 'idle' });
   });
 });

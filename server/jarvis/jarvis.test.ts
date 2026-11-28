@@ -1,12 +1,13 @@
-import { createServer, type Server } from 'node:http';
+import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fallbacksEnabled, resetFallbacks } from './claude.js';
-import { pickTier, type Env } from './config.js';
+import { pickTier, readConfig, type Env } from './config.js';
 import { Guards } from './guards.js';
-import { createJarvis, type JarvisOptions } from './handlers.js';
+import { createJarvis, rateKey, type JarvisOptions } from './handlers.js';
 import { clientInfo, sendWebResponse, toWebRequest } from './node.js';
 import { SentenceSplitter, checkToolInput } from './text.js';
+import { speak, sttToken } from './voice.js';
 import { JARVIS_TOOLS } from '../../src/jarvis/tools.js';
 
 // ---- helpers ----
@@ -412,5 +413,129 @@ describe('node bridge', () => {
     const res = await fetch(`http://127.0.0.1:${port}/api/jarvis/brain`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'go to site' }) });
     expect(res.headers.get('content-type')).toContain('text/event-stream');
     expect((await events(res)).map(e => e.type)).toEqual(['step', 'tool', 'say', 'say', 'done']);
+  });
+});
+
+// ---- spend, limits and abuse resistance ----
+
+const sseBody = (events: Record<string, unknown>[]) => events.map(e => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join('');
+
+describe('spend and limit hardening', () => {
+  it('holds the worst case of calls in flight against the daily cap', () => {
+    const g = new Guards(() => Date.UTC(2026, 10, 28, 12));
+    g.hold(4);
+    expect(g.underSpendCap(5)).toBe(true);
+    g.hold(1);
+    expect(g.underSpendCap(5)).toBe(false);
+    g.release(1);
+    g.addSpend(0.5);
+    expect(g.underSpendCap(5)).toBe(true);
+    g.release(4);
+    expect(g.spent()).toBe(0.5);
+  });
+
+  it('refuses a concurrent brain call while one in flight could already reach the cap', async () => {
+    let open!: () => void;
+    const gate = new Promise<void>(r => { open = r; });
+    const { jarvis } = setup({ ANTHROPIC_API_KEY: 'a', JARVIS_DAILY_CAP_USD: '0.05' }, { claude: async () => { await gate; return goodTurn(); } });
+    const first = await jarvis.handle(post('brain', { text: 'x' }), LOCAL);
+    expect(first.status).toBe(200);
+    expect((await jarvis.handle(post('brain', { text: 'x' }), LOCAL)).status).toBe(429);
+    open();
+    expect((await events(first)).at(-1)?.type).toBe('done'); // costs 0.012, under the cap
+    expect((await jarvis.handle(post('brain', { text: 'x' }), LOCAL)).status).toBe(200);
+  });
+
+  it('ends a stalled Claude stream with an error at the deadline and releases its hold', async () => {
+    const stall: Route = ({ init }) => {
+      const body = new ReadableStream<Uint8Array>({
+        start(c) {
+          c.enqueue(new TextEncoder().encode(sseBody([start(), { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }])));
+          init.signal?.addEventListener('abort', () => c.error(new DOMException('aborted', 'AbortError')));
+        },
+      });
+      return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    };
+    const { jarvis, calls, logs } = setup(KEYS, { claude: stall, nebius: () => nebiusReply([]) }, { deadlineMs: 50 });
+    const ev = await events(await jarvis.handle(post('brain', { text: 'x' }), LOCAL));
+    expect(ev).toEqual([{ type: 'error', message: 'Brain unavailable.' }]);
+    expect(calls.some(c => c.url.includes('nebius'))).toBe(false);
+    expect(logs.some(l => l.includes('over deadline'))).toBe(true);
+    expect(jarvis.guards.underSpendCap(0.009)).toBe(true); // only the input cost (0.008) stays counted
+  });
+
+  it('charges streamed output against the budget when a stream breaks before its final usage', async () => {
+    const broken = () => {
+      const body = new ReadableStream<Uint8Array>({
+        start(c) {
+          c.enqueue(new TextEncoder().encode(sseBody([start(), ...textBlock(0, ['word '.repeat(600)]).slice(0, 2)])));
+          setTimeout(() => c.error(new Error('socket hang up')), 5);
+        },
+      });
+      return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    };
+    const { jarvis } = setup({ ANTHROPIC_API_KEY: 'a' }, { claude: broken });
+    const ev = await events(await jarvis.handle(post('brain', { text: 'x' }), LOCAL));
+    expect(ev.at(-1)).toEqual({ type: 'error', message: 'Brain unavailable.' });
+    expect(jarvis.guards.spent()).toBeGreaterThan(0.008 + 900 * 40e-6); // input plus about 1000 output tokens
+  });
+
+  it('treats any JARVIS_OFF value other than empty or a clear "no" as off', () => {
+    for (const v of ['1', '1\n', ' true ', 'TRUE', 'yes', 'on']) expect(readConfig({ JARVIS_OFF: v }).off).toBe(true);
+    for (const v of [undefined, '', ' ', '0', 'false', 'No', 'off']) expect(readConfig({ JARVIS_OFF: v }).off).toBe(false);
+  });
+
+  it('refuses requests a browser marks as coming from another site, including GETs without Origin', async () => {
+    const { jarvis } = setup(KEYS, { claude: goodTurn, eleven: () => Response.json({ token: 'sutkn_1' }) });
+    expect((await jarvis.handle(get('stt-token', { 'sec-fetch-site': 'cross-site' }), LOCAL)).status).toBe(403);
+    expect((await jarvis.handle(post('tts', { text: 'Hi.' }, { 'sec-fetch-site': 'same-site' }), LOCAL)).status).toBe(403);
+    expect((await jarvis.handle(get('stt-token', { 'sec-fetch-site': 'same-origin' }), LOCAL)).status).toBe(200);
+    expect((await jarvis.handle(post('brain', { text: 'x' }, { 'sec-fetch-site': 'same-origin' }), LOCAL)).status).toBe(200);
+  });
+
+  it('keys IPv6 callers by their /64 so address rotation does not reset limits', async () => {
+    expect(rateKey('2001:db8:1:2:aaaa::1')).toBe('2001:db8:1:2::/64');
+    expect(rateKey('2001:0db8:0001:0002:bbbb:cccc:dddd:eeee')).toBe('2001:db8:1:2::/64');
+    expect(rateKey('2001:db8::7')).toBe('2001:db8:0:0::/64');
+    expect(rateKey('::ffff:10.0.0.1')).toBe('10.0.0.1');
+    expect(rateKey('203.0.113.9')).toBe('203.0.113.9');
+    expect(rateKey('unknown')).toBe('unknown');
+    const { jarvis } = setup(KEYS, { claude: goodTurn });
+    for (let i = 0; i < 20; i++) await (await jarvis.handle(post('brain', { text: 'x' }), { ip: `2001:db8:1:2::${i + 1}`, local: true })).text();
+    expect((await jarvis.handle(post('brain', { text: 'x' }), { ip: '2001:db8:1:2:ffff::9', local: true })).status).toBe(429);
+    expect((await jarvis.handle(post('brain', { text: 'x' }), { ip: '2001:db8:1:3::1', local: true })).status).toBe(200);
+  });
+
+  it('caps speech-to-text tokens per day across all callers, and status checks store nothing', () => {
+    const g = new Guards(() => Date.UTC(2026, 10, 28, 12));
+    for (let i = 0; i < 1500; i++) expect(g.take('stt', `10.0.${i >> 8}.${i & 255}`)).toBe(true);
+    expect(g.take('stt', '192.0.2.1')).toBe(false);
+    const fresh = new Guards(() => Date.UTC(2026, 10, 28, 12));
+    for (let i = 0; i < 100; i++) fresh.canCall('brain', `198.51.100.${i}`);
+    expect((fresh as unknown as { minute: Map<string, number[]> }).minute.size).toBe(0);
+  });
+
+  it('returns 502 and gives the characters back when ElevenLabs is unreachable or slow', async () => {
+    let fail = true;
+    const { jarvis } = setup({ ...KEYS, JARVIS_TTS_DAILY_CHARS: '6' }, {
+      eleven: () => { if (fail) throw new TypeError('fetch failed'); return new Response(new Uint8Array([1])); },
+    });
+    expect((await jarvis.handle(post('tts', { text: 'Ready.' }), LOCAL)).status).toBe(502);
+    fail = false;
+    expect((await jarvis.handle(post('tts', { text: 'Ready.' }), LOCAL)).status).toBe(200);
+
+    const cfg = readConfig(KEYS);
+    const hang = ((_url: unknown, init: RequestInit = {}) => new Promise<Response>((_ok, reject) => {
+      init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+    })) as typeof fetch;
+    expect((await speak(cfg, 'Ready.', hang, () => {}, 20)).status).toBe(502);
+    expect((await sttToken(cfg, hang, () => {}, 20)).status).toBe(502);
+  });
+
+  it('treats loopback callers that came through a local proxy or tunnel as remote', () => {
+    const req = (headers: Record<string, string>) => ({ socket: { remoteAddress: '127.0.0.1' }, headers }) as unknown as IncomingMessage;
+    expect(clientInfo(req({})).local).toBe(true);
+    expect(clientInfo(req({ 'x-forwarded-for': '203.0.113.9' })).local).toBe(false);
+    expect(clientInfo(req({ forwarded: 'for=203.0.113.9' })).local).toBe(false);
   });
 });

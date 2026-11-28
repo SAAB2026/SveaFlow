@@ -3,6 +3,10 @@ import { Building2, DoorOpen, Globe, Map as MapIcon, type LucideIcon } from 'luc
 import type { ZoneKind } from '../core/types';
 import { useStore } from '../core/store';
 import { useNav } from './navStore';
+import { useWorld } from '../render/scene/world';
+import { useStory } from '../ui/StoryPanel';
+import { useInsights } from '../ui/Insights';
+import { useScoreOpen } from '../ui/ScoreBadge';
 import { crossing, levelOf, segmentFill, type Level } from './scale';
 
 const STOPS: { level: Level; label: string; Icon: LucideIcon }[] = [
@@ -29,13 +33,22 @@ export default function AltitudeRail() {
   const zoomAt = useNav(s => s.zoomAt);
   const room = useNav(s => s.room);
   const inRoom = useNav(s => s.inRoom);
+  const outdoors = useWorld(s => s.world === 'site') && view === 'walk';
 
   const [visible, setVisible] = useState(false);
   const [hover, setHover] = useState(false);
   const hold = useRef(false);
   const railHover = useRef(false);
   const timer = useRef(0);
-  const right = panelOpen ? 316 : 12;
+  // The object card (in a building) and the building card (on the site) sit at the top right: keep beside them.
+  const storyOpen = useStory(s => s.open);
+  const insightsOpen = useInsights(s => s.open);
+  const scoreOpen = useScoreOpen(s => s.open);
+  const itemCard = useStore(s => s.panel === 'none' && s.view !== 'site' && s.view !== 'world' && s.selection.length > 0
+    && s.project.items.some(i => s.selection.includes(i.id))) && !scoreOpen;
+  const buildingCard = useStore(s => s.panel === 'none' && s.view === 'site' && s.selection.length === 1 && s.selection[0].startsWith('b:'));
+  const cardOpen = (itemCard || buildingCard) && !storyOpen && !insightsOpen && typeof window !== 'undefined' && window.innerWidth >= 760;
+  const right = panelOpen ? 316 : cardOpen ? 288 : 12;
 
   const poke = useCallback(() => {
     setVisible(true);
@@ -64,7 +77,7 @@ export default function AltitudeRail() {
 
   if (!started) return null;
 
-  const cur = levelOf(view, inRoom);
+  const cur = outdoors ? 'site' : levelOf(view, inRoom);
   const dest = dir && pressure > 0 ? crossing(view, dir) : null;
   const pushing = !!dest && dir === 'out';
   const roomId = room ?? firstRoom;
@@ -74,7 +87,7 @@ export default function AltitudeRail() {
     const s = useStore.getState(), t = Date.now(), id = s.project.activeBuildingId;
     const inBuilding = view === 'plan' || view === 'orbit' || view === 'walk';
     if (l === 'world') s.set({ view: 'world' });
-    else if (l === 'site') { if (view !== 'site') s.set({ view: 'site', focus: { kind: 'building', id, t } }); }
+    else if (l === 'site') { if (view !== 'site') s.set({ view: 'site', focus: view === 'world' ? null : { kind: 'building', id, t } }); }
     else if (l === 'building') s.set(inBuilding ? { view: view === 'walk' ? 'orbit' : view, focus: { kind: 'hall', t } } : { view: 'orbit' });
     else if (roomId) s.set({ view: view === 'plan' ? 'plan' : 'orbit', focus: { kind: 'zone', id: roomId, t } });
   };

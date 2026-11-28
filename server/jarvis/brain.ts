@@ -7,6 +7,8 @@ import { runNebius } from './nebius.js';
 
 /** Claude must start answering within this window, or the request moves to Nebius (when configured). */
 export const FIRST_TOKEN_MS = 6000;
+/** The whole request ends inside this window, so the caller gets a closing event before the host's 60 s limit. */
+export const BRAIN_DEADLINE_MS = 50_000;
 const CLAUDE_AUTH_BACKOFF_MS = 10 * 60_000;
 /** Line between the layout and the per-turn lines of a state summary (LIVE in core/summary.ts). */
 const LIVE_MARK = '\n@@live\n';
@@ -20,6 +22,7 @@ export interface BrainDeps {
   /** Shared across requests: Claude is skipped until this time after an auth failure. */
   health: { claudeDownUntil: number };
   firstTokenMs?: number;
+  deadlineMs?: number;
 }
 
 export function brainProvider(cfg: JarvisConfig, health: BrainDeps['health'], now: number): 'claude' | 'nebius' | null {
@@ -34,6 +37,17 @@ const statusOf = (err: unknown) =>
 
 /** One spoken request: Claude first, Nebius when Claude is missing, fails, or is slow to start. */
 export async function runBrain(text: string, state: string, emit: Emit, signal: AbortSignal, deps: BrainDeps, context = ''): Promise<void> {
+  // `signal` aborts when the caller goes away; `work` also aborts at the deadline, which still ends with an error event.
+  const deadline = linkSignals(signal);
+  const timer = setTimeout(() => deadline.abort(), deps.deadlineMs ?? BRAIN_DEADLINE_MS);
+  try {
+    await brainTurn(text, state, emit, signal, deadline.signal, deps, context);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function brainTurn(text: string, state: string, emit: Emit, signal: AbortSignal, work: AbortSignal, deps: BrainDeps, context: string): Promise<void> {
   const { cfg, guards, log, now } = deps;
   const t0 = now();
   let emitted = 0;
@@ -53,7 +67,7 @@ export async function runBrain(text: string, state: string, emit: Emit, signal: 
 
   if (tryClaude && cfg.anthropicKey) {
     const meter: Meter = { usd: 0 };
-    const ctl = linkSignals(signal);
+    const ctl = linkSignals(work);
     let firstAt = 0;
     let timedOut = false;
     const timer = cfg.nebiusKey
@@ -99,7 +113,7 @@ export async function runBrain(text: string, state: string, emit: Emit, signal: 
       if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) {
         deps.health.claudeDownUntil = now() + CLAUDE_AUTH_BACKOFF_MS;
       }
-      log(timedOut ? `brain claude no first token in ${firstTokenMs}ms` : `brain claude failed ${statusOf(err)} after ${now() - t0}ms`);
+      log(timedOut ? `brain claude no first token in ${firstTokenMs}ms` : work.aborted ? `brain claude over deadline after ${now() - t0}ms` : `brain claude failed ${statusOf(err)} after ${now() - t0}ms`);
       if (emitted > 0 || !cfg.nebiusKey) {
         out({ type: 'error', message: 'Brain unavailable.' });
         return;
@@ -113,6 +127,10 @@ export async function runBrain(text: string, state: string, emit: Emit, signal: 
     out({ type: 'error', message: 'Brain not configured.' });
     return;
   }
+  if (work.aborted) {
+    out({ type: 'error', message: 'Brain unavailable.' });
+    return;
+  }
   const meter: Meter = { usd: 0 };
   try {
     const r = await runNebius({
@@ -122,7 +140,7 @@ export async function runBrain(text: string, state: string, emit: Emit, signal: 
       fetch: deps.fetch,
       userContent: [context, stable, userContent].filter(Boolean).join('\n\n'),
       emit: out,
-      signal,
+      signal: work,
       meter,
       log,
     });

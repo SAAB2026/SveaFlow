@@ -56,7 +56,10 @@ const num = (v: string | undefined, fallback: number) => {
 };
 
 export function readConfig(env: Env): JarvisConfig {
-  const off = env.JARVIS_OFF === '1' || env.JARVIS_OFF?.toLowerCase() === 'true';
+  // The kill switch fails closed: any value except empty, 0, false, no or off turns the assistant off,
+  // including values that picked up whitespace or a newline on the way into the host's settings.
+  const offValue = env.JARVIS_OFF?.trim().toLowerCase() ?? '';
+  const off = offValue !== '' && !['0', 'false', 'no', 'off'].includes(offValue);
   return {
     off,
     anthropicKey: str(env.ANTHROPIC_API_KEY),

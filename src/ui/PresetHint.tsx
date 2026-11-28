@@ -29,12 +29,13 @@ function measure(): Spot | null {
 export default function PresetHint() {
   const started = useStore(st => st.started);
   const modal = useStore(st => st.modal);
+  const tool = useStore(st => st.tool); // site drawing tools show their own hint
   const galleryOpen = presetStore(st => st.open);
   const [phase, setPhase] = useState<'wait' | 'on' | 'leaving' | 'done'>(shown ? 'done' : 'wait');
   const [spot, setSpot] = useState<Spot | null>(null);
 
   // Appear shortly after the start screen closes, once nothing else is open.
-  const ready = started && modal === 'none' && !galleryOpen;
+  const ready = started && modal === 'none' && !galleryOpen && tool !== 'route';
   useEffect(() => {
     if (phase !== 'wait' || !ready) return;
     const t = setTimeout(() => { shown = true; setPhase('on'); }, DELAY);

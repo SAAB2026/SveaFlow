@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronRight, Globe2, LandPlot, MousePointerClick, Plus, Scan } from 'lucide-react';
 import { useStore } from '../core/store';
 import { activeBuilding } from '../core/site';
+import { useWorld } from '../render/scene/world';
+import { useNav } from '../nav/navStore';
 import { KIND_ICON, openGallery } from './TemplateGallery';
 import { onMenuKey, useDismiss } from './ProjectMenu';
 import type { ZoneKind } from '../core/types';
@@ -18,6 +20,8 @@ export default function Breadcrumb() {
   const project = useStore(st => st.project);
   const focus = useStore(st => st.focus);
   const tool = useStore(st => st.tool); // site drawing tools use 'route'
+  const world = useWorld(st => st.world);
+  const near = useNav(st => (st.inRoom ? st.room : null)); // the room the camera or walker is in, at room scale
   const [open, setOpen] = useState<'none' | 'building' | 'room'>('none');
   const root = useRef<HTMLElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -41,17 +45,28 @@ export default function Breadcrumb() {
   }, [view, entered]);
 
   const atWorld = view === 'world';
-  const atSite = view === 'site' || atWorld;
+  // Walking out on the compound is site level, whichever building was open last.
+  const outdoors = view === 'walk' && world === 'site';
+  const onSite = view === 'site' || outdoors;
+  const atSite = onSite || atWorld;
   const building = activeBuilding(project);
   const rooms = project.zones.filter(z => ROOM_KINDS.includes(z.kind));
-  const room = focus?.kind === 'zone' ? rooms.find(z => z.id === focus.id) : undefined;
+  const room = focus?.kind === 'zone' ? rooms.find(z => z.id === focus.id) : near ? rooms.find(z => z.id === near) : undefined;
 
   const toSite = () => {
     const st = useStore.getState();
     setOpen('none');
     st.select([]);
+    // Already on the site: frame the whole compound (Home) rather than fly back to the last building.
+    if (st.view === 'site') {
+      if (st.placing) st.set({ placing: null });
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home' }));
+      return;
+    }
     // Land framed on the building just left; this also drops a room focus that would outlive the visit.
-    st.set({ view: 'site', placing: null, focus: { kind: 'building', id: st.project.activeBuildingId, t: Date.now() } });
+    // Coming down from the globe there is no building just left: land on the whole site, as Enter site does.
+    const focus = st.view === 'world' ? null : { kind: 'building' as const, id: st.project.activeBuildingId, t: Date.now() };
+    st.set({ view: 'site', placing: null, focus });
   };
   const enter = (id: string) => {
     const st = useStore.getState();
@@ -76,7 +91,7 @@ export default function Breadcrumb() {
         </li>
         <li className={s.li}>
           <ChevronRight size={14} className={s.sep} aria-hidden />
-          <button className={`${s.crumb} ${view === 'site' ? s.current : ''}`} onClick={toSite} aria-current={view === 'site' ? 'page' : undefined}>
+          <button className={`${s.crumb} ${onSite ? s.current : ''}`} onClick={toSite} aria-current={onSite ? 'page' : undefined}>
             <LandPlot size={15} aria-hidden className={s.icon} />
             <span className={s.label}>Site</span>
           </button>

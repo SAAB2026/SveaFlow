@@ -124,6 +124,8 @@ export default function Catalog({ rail = true, onRail }: { rail?: boolean; onRai
   }, []);
 
   useEffect(() => () => window.clearTimeout(peekTimer.current), []);
+  // A row that filtering or switching lists removes cannot fire mouseleave, so drop its preview here.
+  useEffect(() => { window.clearTimeout(peekTimer.current); setPeek(null); }, [q, onSite]);
 
   // Imported models are stored by asset id; a loaded project gets live URLs for them again.
   useEffect(() => {

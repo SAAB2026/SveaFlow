@@ -22,4 +22,11 @@ describe('persist', () => {
     expect(() => parseProject('{"schema":"x"}')).toThrow();
     expect(decodeShare('garbage')).toBeNull();
   });
+  it('drops malformed entries instead of crashing later', () => {
+    const base = { schema: 'sveaflow/1', hall: { width: 30, depth: 20 }, items: [] };
+    const q = parseProject(JSON.stringify({ ...base, zones: [null, 5], flows: [null], site: {}, buildings: [{}], activeBuildingId: 'x' }));
+    expect(q.zones).toEqual([]);
+    expect(q.buildings).toHaveLength(1);
+    expect(q.buildings[0].id).toBe('b_main');
+  });
 });

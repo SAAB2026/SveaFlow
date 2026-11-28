@@ -3,7 +3,7 @@ import { compressToEncodedURIComponent, decompressFromEncodedURIComponent } from
 import type { Project } from '../core/types';
 
 const isObj = (v: unknown): v is Record<string, any> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const arr = (v: unknown): any[] => (Array.isArray(v) ? v : []);
+const arr = (v: unknown): any[] => (Array.isArray(v) ? v.filter(isObj) : []);
 
 function checkNumbers(v: unknown, path = ''): void {
   if (typeof v === 'number') {
@@ -59,10 +59,19 @@ export function parseProject(text: string): Project {
   const safeUrl = isObj(u) && typeof u.url === 'string' && (u.url.startsWith('data:image/') || /^\/[\w\-./]+$/.test(u.url));
   if (!safeUrl) delete p.underlay;
   // Files from single-hall layouts open as a one-building site.
-  const hasSite = isObj(raw.site) && Array.isArray(raw.buildings) && raw.buildings.length > 0 && typeof raw.activeBuildingId === 'string';
+  const num = (v: unknown) => typeof v === 'number';
+  const buildingOk = (b: any) => typeof b.id === 'string' && isObj(b.origin) && num(b.origin.x) && num(b.origin.y)
+    && isObj(b.doc) && isObj(b.doc.hall) && b.doc.hall.width > 0 && b.doc.hall.depth > 0;
+  const blds = arr(raw.buildings);
+  const hasSite = isObj(raw.site) && num(raw.site.width) && num(raw.site.depth) && blds.length > 0 && blds.every(buildingOk)
+    && blds.some(b => b.id === raw.activeBuildingId);
   if (!hasSite) { delete (p as Partial<Project>).site; delete (p as Partial<Project>).buildings; }
   else {
     const site = raw.site as Record<string, unknown>;
+    p.buildings = blds.map(b => ({
+      name: 'Building', kind: 'workshop', rotation: 0, color: '#0b5fff', ...b,
+      doc: { ...b.doc, zones: arr(b.doc.zones), items: arr(b.doc.items), flows: arr(b.doc.flows), hall: { ...b.doc.hall, walls: arr(b.doc.hall.walls), openings: arr(b.doc.hall.openings) } },
+    }));
     p.site = { ...(p.site as object), elements: arr(site.elements), flows: arr(site.flows) } as Project['site'];
   }
   return asSiteProject(p);

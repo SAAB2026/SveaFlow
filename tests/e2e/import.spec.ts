@@ -102,6 +102,8 @@ async function checkCard(page: Page, assetId: string) {
 test.describe.configure({ mode: 'serial' });
 
 test('CAD import: STEP and GLB become placeable assets with measured size', async ({ page }) => {
+  // cad-source/ is local sample data (not in git); every step here reads it.
+  test.skip(!fs.existsSync(CAD('Bench Vise.stp')), 'cad-source/ is not present');
   test.setTimeout(600_000);
   const pageErrors: string[] = [];
   page.on('pageerror', e => pageErrors.push(e.message));

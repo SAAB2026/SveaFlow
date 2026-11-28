@@ -21,8 +21,9 @@ export default function UndoToast() {
       if (s.pastLabels.length > prev.pastLabels.length && s.past.length > prev.past.length) {
         const label = s.pastLabels[s.pastLabels.length - 1] ?? 'Edit';
         const before = prev.project, after = s.project;
-        const removed = after.items.length < before.items.length || after.buildings.length < before.buildings.length;
-        if (BIG.test(label) || removed) {
+        const switched = after.activeBuildingId !== before.activeBuildingId;
+        const removed = after.buildings.length < before.buildings.length || (!switched && after.items.length < before.items.length);
+        if (!switched && (BIG.test(label) || removed)) {
           // Replaces the ad-hoc "Ctrl+Z to undo" toast for the same action.
           if (s.toast && /undo/i.test(s.toast)) useStore.getState().set({ toast: null });
           window.clearTimeout(timer.current);

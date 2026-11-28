@@ -5,10 +5,14 @@ import type { ClientInfo } from './handlers.js';
 
 const MAX_BODY = 64_000;
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+const FORWARDED = ['x-forwarded-for', 'x-real-ip', 'forwarded'];
 
 export function clientInfo(req: IncomingMessage): ClientInfo {
   const ip = req.socket.remoteAddress ?? 'unknown';
-  return { ip, local: LOOPBACK.has(ip) };
+  // A tunnel or reverse proxy on this machine also connects from loopback, and marks what it forwards:
+  // those callers are remote and must unlock like any other.
+  const proxied = FORWARDED.some(h => req.headers[h] !== undefined);
+  return { ip, local: LOOPBACK.has(ip) && !proxied };
 }
 
 export async function toWebRequest(req: IncomingMessage): Promise<Request> {

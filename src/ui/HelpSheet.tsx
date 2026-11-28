@@ -58,6 +58,12 @@ export default function HelpSheet() {
   }, []);
 
   useEffect(() => { if (open) closeRef.current?.focus(); }, [open]);
+  // Floating hints step aside while the sheet is open.
+  useEffect(() => {
+    if (!open) return;
+    document.body.dataset.help = '1';
+    return () => { delete document.body.dataset.help; };
+  }, [open]);
 
   if (!open) return null;
   return (

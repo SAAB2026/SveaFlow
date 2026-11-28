@@ -37,7 +37,8 @@ export default function EnvLayer() {
   const dir = useMemo<V3>(() => [dx, dy, dz], [k(dx), k(dy), k(dz)]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!loc) return null;
-  const live = panelOpen || overlay !== null;
+  // An overlay keeps the live sun only while it has something to draw (wind, solar and climate need the summary).
+  const live = panelOpen || overlay === 'sun' || (overlay !== null && !!climate);
   const span = Math.max(W, D);
   const arcR = Math.max(40, span * 0.62);
   const roseR = Math.max(14, Math.min(60, Math.min(W, D) * 0.3));

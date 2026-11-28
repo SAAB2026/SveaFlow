@@ -49,6 +49,7 @@ export default function ImportPlan() {
   const svgRef = useRef<SVGSVGElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const job = useRef(0);
 
   useEffect(() => {
     if (!open) return;
@@ -60,6 +61,7 @@ export default function ImportPlan() {
 
   useEffect(() => {
     if (open) return;
+    job.current++; // a read still running when the dialog closes must not land in the next one
     setStep(0); setDrawing(null); setBusy(false); setError(null); setMpu(null); setHall(null);
     setTool('none'); setPts([]); setDist(''); setDrag(null); setEquip('keep');
   }, [open]);
@@ -75,9 +77,11 @@ export default function ImportPlan() {
   const nDet = det?.items.length ?? 0;
 
   const take = async (p: Promise<Drawing>) => {
+    const mine = ++job.current;
     setBusy(true); setError(null);
     try {
       const d = await p;
+      if (mine !== job.current) return;
       setDrawing(d);
       const dd = d.detection;
       setMpu(dd?.metresPerUnit ?? null);
@@ -87,9 +91,14 @@ export default function ImportPlan() {
       setPts([]);
       setStep(1);
     } catch (e) {
-      setError(e instanceof Error && e.message ? e.message : 'Could not read this file.');
+      if (mine !== job.current) return;
+      const m = e instanceof Error ? `${e.name} ${e.message}` : '';
+      setError(/^Error (Use a PDF|Sample drawing)/.test(m) ? (e as Error).message
+        : /password/i.test(m) ? 'This PDF is password protected. Remove the password and try again.'
+        : /empty|zero bytes/i.test(m) ? 'This file is empty.'
+        : 'This file could not be read as a drawing. Try a PDF, PNG or JPG exported from your CAD tool.');
     } finally {
-      setBusy(false);
+      if (mine === job.current) setBusy(false);
     }
   };
 

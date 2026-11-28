@@ -76,9 +76,9 @@ const SEARCH_ERRORS: Record<string, string> = {
   timeout: 'Search timed out. Try again.',
 };
 
-/** The part of the full address after the place name, e.g. "Östergötland County, Sweden". */
+/** The part of the full address after the place name, e.g. "Östergötland County, Sweden". Postcodes are left out. */
 const detailOf = (r: GeoResult) => {
-  const parts = (r.detail ?? '').split(',').map(x => x.trim()).filter(Boolean);
+  const parts = (r.detail ?? '').split(',').map(x => x.trim()).filter(x => x && !/^[\d\s-]+$/.test(x));
   const rest = parts[0] === r.name ? parts.slice(1) : parts;
   return rest.length ? rest.slice(-2).join(', ') : formatLatLon(r.lat, r.lon);
 };

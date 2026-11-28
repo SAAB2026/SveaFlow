@@ -64,7 +64,8 @@ function fit(vw: number, vh: number, obs: Box[], right: number, size: number, mi
       const onCam = o.l < r + GAP && o.r > l - GAP && o.t < b + gap && o.b > t - GAP;
       const onBubble = bubble && o.l < l && o.r > bl - GAP && o.t < bb + GAP && o.b > bt - GAP;
       if (!onCam && !onBubble) continue;
-      const below = onCam ? (o.t + o.b) / 2 > (t + b) / 2 : (o.t + o.b) / 2 > (bt + bb) / 2;
+      // A control centred level with the cam (the Day toggle on a phone) counts as below: lift over it.
+      const below = onCam ? (o.t + o.b) / 2 >= (t + b) / 2 : (o.t + o.b) / 2 >= (bt + bb) / 2;
       if (below) {
         const nb = Math.ceil(vh - o.t + gap);
         if (nb > bottom) { bottom = nb; lifted = true; }

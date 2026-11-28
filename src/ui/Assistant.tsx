@@ -14,26 +14,46 @@ import { closest, parseAppCommand, suggest, type AppCommand, type Suggestion } f
 import { runAppCommand, runPlace, type Ran } from '../ai/runCommand';
 import { useEnvStore } from '../env/envStore';
 import { bottleneck } from '../analysis/station';
+import { parseCommand } from '../ai/parse';
 import { heard as hear, useJarvis } from '../jarvis/contract';
 import { startJarvis } from '../jarvis/index';
+import { classify } from '../jarvis/core/classify';
+import { isQuestion } from '../jarvis/core/text';
 import Helmet from '../jarvis/ui/Helmet';
 import { Steps } from '../jarvis/ui/Captions';
 import CloseButton from './CloseButton';
 import { useHandoff, clearHandoff, useAskCard } from './handoff';
 import s from './Assistant.module.css';
 
-/** Examples that show the range: placing with judgement, questions, simulation, views and tidying. */
-function hallExamples(p: Project): string[] {
+/**
+ * Examples that show the range: placing with judgement, questions, simulation, views and tidying.
+ * Without the model only the questions the pilot answers on the spot are offered.
+ */
+function hallExamples(p: Project, smart: boolean): string[] {
   const bn = bottleneck(p);
   const it = bn ? p.items.find(i => i.id === bn.itemId) : undefined;
+  // With nothing selected "this room" has no meaning: name a room that can actually be tidied.
+  const tidy = p.zones
+    .filter(z => z.kind !== 'corridor' && z.polygon.length >= 3)
+    .map(z => `Tidy ${z.name}`)
+    .find(q => propose(parseCommand(q, p, { view: 'orbit' }), p, { selection: [] }).proposals.some(pr => pr.feasible && pr.ops.length));
   return [
-    'Fit a jig near storage',
+    'Fit a small jig near storage',
     'Add 3 racks along a wall',
-    it ? `Why is ${it.label || it.name} slow?` : 'What slows this hall?',
+    !smart ? 'Where is the bottleneck?' : it ? `Why is ${it.label || it.name} slow?` : 'What slows this hall?',
     'Play a day at 2x demand',
-    'Tidy this room',
+    tidy ?? 'Plan view',
   ];
 }
+
+/** The pilot answers a few questions without the model (score, bottleneck, weather, problems). */
+function answersOffline(q: string): boolean {
+  const st = useStore.getState();
+  const d = classify(q, st.project, { view: st.view, theme: st.theme });
+  return d.route === 'reflex' && d.acts.every(a => a.kind === 'ask');
+}
+
+const OFF_LINE = 'Offline. Basic commands only.';
 
 /**
  * Requests the single-item planner cannot do justice to go straight to the pilot: questions, several items
@@ -98,6 +118,18 @@ const shortReason = (res: PlanResult, r: string) => (res.site ? r : /locked/i.te
 /** A site proposal shown by applying its ops live; `base` is restored when the preview ends. */
 type SitePreview = { id: string; base: Project; shown: Project; selection: Id[] };
 
+/** `cur` was edited on top of a site preview: put back what the preview changed and the edit left alone. */
+function withoutPreview(cur: Project, { base, shown }: SitePreview): Project {
+  const shownById = new Map(shown.buildings.map(b => [b.id, b]));
+  const baseById = new Map(base.buildings.map(b => [b.id, b]));
+  const buildings = cur.buildings.flatMap(b => {
+    if (shownById.get(b.id) !== b) return [b];
+    const was = baseById.get(b.id);
+    return was ? [was] : [];
+  });
+  return { ...cur, site: cur.site === shown.site ? base.site : cur.site, buildings };
+}
+
 type Done = { text: string; icon: string; fail?: boolean; at: number };
 
 export default function Assistant() {
@@ -110,6 +142,7 @@ function Palette() {
   const view = useStore(st => st.view);
   const theme = useStore(st => st.theme);
   const set = useStore(st => st.set);
+  const smart = useJarvis(j => j.smart);
   const atSite = view === 'site' || view === 'world';
   const [text, setText] = useState(() => {
     const t = useHandoff.getState().assistantText ?? '';
@@ -177,6 +210,20 @@ function Palette() {
     if (pr.focusIds.length) st.select(pr.focusIds);
   };
 
+  // Something else edits while a site proposal is on show (a drag on the stage, the pilot, undo): the proposal must
+  // not ride along into the layout or the history. Its cards then read as stale.
+  useEffect(() => useStore.subscribe((s, prev) => {
+    const sp = sitePrev.current;
+    if (!sp || s.project === sp.shown || (s.project === prev.project && s.gestureBase === prev.gestureBase)) return;
+    sitePrev.current = null;
+    const patch: Partial<Pick<typeof s, 'project' | 'past' | 'future' | 'gestureBase'>> = {};
+    if (s.past[s.past.length - 1] === sp.shown) patch.past = [...s.past.slice(0, -1), sp.base];
+    if (s.future[0] === sp.shown) patch.future = [sp.base, ...s.future.slice(1)];
+    if (s.gestureBase === sp.shown) patch.gestureBase = sp.base;
+    if (patch.past || patch.gestureBase) patch.project = withoutPreview(s.project, sp);
+    if (Object.keys(patch).length) useStore.setState(patch);
+  }), []);
+
   // Clear our preview when the palette closes.
   useEffect(() => () => {
     revertSite();
@@ -223,10 +270,13 @@ function Palette() {
     if (first) preview(first);
   };
 
-  /** Hand the request to the pilot (reflex, then the model). False when he cannot take it: no server, or not started. */
+  /**
+   * Hand the request to the pilot (reflex, then the model). False when he cannot take it: not started, or
+   * no model and not a question he answers on his own.
+   */
   const askPilot = (query: string): boolean => {
     const j = useJarvis.getState();
-    if (!j.smart || !j.enabled) return false;
+    if (!j.enabled || (!j.smart && !answersOffline(query))) return false;
     startJarvis();
     j.set({ reply: '' });
     // Typed requests are answered on screen only; spoken ones keep his voice.
@@ -263,7 +313,11 @@ function Palette() {
       let res = propose(intent, base, { climate: useEnvStore.getState().climate, selection: useStore.getState().selection });
       // Recognised but no plan fits: the pilot can reason across several steps.
       if (!res.proposals.some(p => p.feasible && p.ops.length) && askPilot(query)) return;
-      if (intent.kind === 'unknown' && res.infeasible) {
+      if (!res.proposals.some(p => p.feasible && p.ops.length) && isQuestion(query) && !useJarvis.getState().smart) {
+        // A question only the model could answer: say so rather than read it as a layout edit.
+        const near = closest(query, base, { view: st.view, theme: st.theme }).map(x => x.phrase);
+        res = { ...res, proposals: [], infeasible: { reason: 'Pilot offline.', suggestions: near } };
+      } else if (intent.kind === 'unknown' && res.infeasible) {
         // Nothing understood: offer the nearest commands and places first.
         const near = closest(query, base, { view: st.view, theme: st.theme }).map(x => x.phrase);
         const merged = [...near, ...res.infeasible.suggestions].filter((v, k, all) => all.indexOf(v) === k).slice(0, 3);
@@ -333,9 +387,9 @@ function Palette() {
   };
 
   const activeProposal = proposals.find(p => p.id === active) ?? null;
-  const examples = atSite && project.buildings?.length
-    ? [...siteExamples(project).slice(0, 2), 'Busiest building?', 'Sun at 8 in December', 'Play a day']
-    : hallExamples(project);
+  const examples = useMemo(() => (atSite && project.buildings?.length
+    ? [...siteExamples(project).slice(0, 2), smart ? 'Busiest building?' : 'Weather?', 'Sun at 8 in December', 'Play a day']
+    : hallExamples(project, smart)), [atSite, project, smart]);
   const DoneIcon = done ? (done.fail ? TriangleAlert : ICONS[done.icon] ?? Check) : Check;
   const listId = 'ask-suggestions';
 
@@ -479,6 +533,7 @@ function PilotCard({ asked, onPick, onUndone, onClose }: { asked: Asked; onPick:
   }, []);
   const phase = useJarvis(j => j.phase);
   const route = useJarvis(j => j.route);
+  const smart = useJarvis(j => j.smart);
   const depth = useStore(st => st.past.length);
   const project = useStore(st => st.project);
   const view = useStore(st => st.view);
@@ -491,7 +546,9 @@ function PilotCard({ asked, onPick, onUndone, onClose }: { asked: Asked; onPick:
   const lost = !busy && route === 'none';
   // A failed brain call shows in red and can be retried.
   const broke = !busy && !!error && route !== 'brain';
-  const text = (lost ? reply.replace(/\s*Try:.*$/, '') : reply) || (broke ? error : '');
+  // The server turned the model off (not set up, or out of budget): a retry would fail the same way.
+  const off = broke && !smart;
+  const text = off ? OFF_LINE : (lost ? reply.replace(/\s*Try:.*$/, '') : reply) || (broke ? error : '');
   const failed = broke;
   const near = useMemo(
     () => (lost ? closest(said || asked.text, project, { view, theme }, 3).map(x => x.phrase) : []),
@@ -513,7 +570,7 @@ function PilotCard({ asked, onPick, onUndone, onClose }: { asked: Asked; onPick:
       {text && <p className={s.reply} data-error={failed || undefined} aria-live="polite">{text}</p>}
       {(near.length > 0 || broke || (!busy && edits > 0)) && (
         <div className={s.pilotFoot}>
-          {broke && <button type="button" className={s.chip} onClick={() => onPick(asked.text)}>Retry</button>}
+          {broke && !off && <button type="button" className={s.chip} onClick={() => onPick(asked.text)}>Retry</button>}
           {near.map(q => <button key={q} type="button" className={s.chip} onClick={() => onPick(q)}>{q}</button>)}
           {!busy && edits > 0 && (
             <button type="button" className={s.undo} onClick={undo}><Undo2 size={13} aria-hidden />Undo</button>

@@ -107,33 +107,37 @@ function placeContainers(L: SiteLayout, seed: number) {
 }
 
 function plantTrees(L: SiteLayout, avoid: Vec2[], seed: number): Tree[] {
-  const r = rng(seed);
+  // Every candidate spot draws from its own stream, so moving one building only changes the trees near it
+  // instead of reshuffling the whole landscape while it is dragged.
+  const stream = (...k: number[]) => rng(k.reduce((h, v) => Math.imul(h ^ (v >>> 0), 16777619) >>> 0, seed >>> 0));
   const out: Tree[] = [];
   const spacingOk = (p: Vec2, d: number) => out.every(t => Math.hypot(t.x - p.x, t.y - p.y) > d) && avoid.every(a => Math.hypot(a.x - p.x, a.y - p.y) > 6);
-  const add = (p: Vec2, v: Tree['v'], s = 0.85 + r() * 0.45) => {
+  const add = (r: () => number, p: Vec2, v: Tree['v'], s = 0.85 + r() * 0.45) => {
     const pal = v === 0 ? BROADLEAF : v === 1 ? CONIFER : COLUMN;
     out.push({ v, x: p.x, y: p.y, s, rot: r() * Math.PI * 2, color: pal[Math.floor(r() * pal.length)] });
   };
-  for (const e of L.points) if (e.kind === 'tree' && e.position) add(e.position, (hash(e.id) % 3) as Tree['v']);
+  for (const e of L.points) if (e.kind === 'tree' && e.position) add(stream(1, hash(e.id)), e.position, (hash(e.id) % 3) as Tree['v']);
   // Avenue trees along the compound roads.
   for (const road of L.roads) {
     for (const side of [-1, 1]) {
       const off = offsetPolyline(road.pts, side * (road.width / 2 + 3.6));
-      for (const s of walk(off, 11, 5)) {
+      walk(off, 11, 5).forEach((s, k) => {
+        const r = stream(2, hash(road.id), side + 1, k);
         const p = { x: s.x + (r() - 0.5) * 0.8, y: s.y + (r() - 0.5) * 0.8 };
-        if (L.free(p, 1.7) && spacingOk(p, 7)) add(p, r() < 0.8 ? 2 : 0, 0.9 + r() * 0.25);
-      }
+        if (L.free(p, 1.7) && spacingOk(p, 7)) add(r, p, r() < 0.8 ? 2 : 0, 0.9 + r() * 0.25);
+      });
     }
   }
   // Loose groups on open lawn.
   for (let i = 0; i < 700 && out.length < 120; i++) {
+    const r = stream(3, i);
     const p = { x: r() * L.W, y: r() * L.D };
     if (!L.free(p, 2.4) || !spacingOk(p, 5.2)) continue;
-    add(p, r() < 0.22 ? 1 : 0);
+    add(r, p, r() < 0.22 ? 1 : 0);
     // A companion or two nearby makes clumps instead of an even sprinkle.
     for (let k = 0; k < 2; k++) {
       const q = { x: p.x + (r() - 0.5) * 9, y: p.y + (r() - 0.5) * 9 };
-      if (L.free(q, 2.0) && spacingOk(q, 4.2)) add(q, r() < 0.3 ? 1 : 0, 0.7 + r() * 0.4);
+      if (L.free(q, 2.0) && spacingOk(q, 4.2)) add(r, q, r() < 0.3 ? 1 : 0, 0.7 + r() * 0.4);
     }
   }
   // Outside the fence: a tree line along the public road and woods fading into the haze.
@@ -141,22 +145,24 @@ function plantTrees(L: SiteLayout, avoid: Vec2[], seed: number): Tree[] {
     const o = L.outerRoad;
     for (const side of [-1, 1]) {
       const off = offsetPolyline(o.pts, side * (o.width / 2 + 4.5));
-      for (const s of walk(off, 12, 3)) {
+      walk(off, 12, 3).forEach((s, k) => {
+        const r = stream(4, side + 1, k);
         const p = { x: s.x + (r() - 0.5) * 2, y: s.y + (r() - 0.5) * 2 };
-        if (Math.hypot(p.x - L.W / 2, p.y - L.D / 2) > 330) continue;
-        if (L.free(p, 1.6, false)) add(p, r() < 0.25 ? 1 : 0, 0.9 + r() * 0.4);
-      }
+        if (Math.hypot(p.x - L.W / 2, p.y - L.D / 2) > 330) return;
+        if (L.free(p, 1.6, false)) add(r, p, r() < 0.25 ? 1 : 0, 0.9 + r() * 0.4);
+      });
     }
   }
   const cx = L.W / 2, cy = L.D / 2;
   for (let i = 0; i < 900; i++) {
+    const r = stream(5, i);
     const a = r() * Math.PI * 2, d = 95 + Math.pow(r(), 0.7) * 230;
     const p = { x: cx + Math.cos(a) * d, y: cy + Math.sin(a) * d * 0.85 };
     if (!L.free(p, 2.5, false)) continue;
     // Woods come in clusters: keep points whose low-frequency noise is positive.
     const nse = Math.sin(p.x * 0.031 + 1.3) + Math.sin(p.y * 0.027 - 0.7) + Math.sin((p.x + p.y) * 0.019);
     if (nse < 0.4) continue;
-    add(p, r() < 0.45 ? 1 : 0, 1 + r() * 0.6);
+    add(r, p, r() < 0.45 ? 1 : 0, 1 + r() * 0.6);
   }
   return out;
 }

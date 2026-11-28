@@ -4,6 +4,7 @@
   animation: hintIn 260ms var(--ease, ease-out) both;
 }
 .hint[data-leaving] { animation: hintOut 200ms ease-in both; }
+:global(body[data-help='1']) .hint { display: none; }
 .nudge { position: relative; animation: nudge 1.6s ease-in-out 300ms infinite; }
 /* Hold still while the pointer is on the close button. */
 .hint:has(.close:hover) .nudge { animation-play-state: paused; }

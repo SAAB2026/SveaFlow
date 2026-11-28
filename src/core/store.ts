@@ -97,10 +97,12 @@ interface State {
   focus: { kind: 'zone' | 'item' | 'building' | 'hall' | 'pose'; id?: string; t: number; pose?: { position: [number, number, number]; target: [number, number, number] } } | null; // camera target request
   muted: boolean;
 
-  apply: (ops: Op | Op[], label?: string) => void;
+  /** One history step. `merge` folds it into the previous step when that one has the same label (a held key's repeats). */
+  apply: (ops: Op | Op[], label?: string, merge?: boolean) => void;
   /** Live edit without a history entry (drag in progress). Call endGesture when done. */
   preview: (ops: Op | Op[]) => void;
-  endGesture: () => void;
+  /** Record the previewed gesture as one history step, named `label` (a move unless told otherwise). */
+  endGesture: (label?: string) => void;
   /** Move through history by n steps (negative = undo). */
   travel: (n: number) => void;
   undo: () => void;
@@ -121,22 +123,27 @@ export const useStore = create<State>((set, get) => ({
   theme: 'light', ghost: null, started: false, toast: null,
   placing: null, panel: 'none', modal: 'none', intro: 0, sidebarTab: 'library', muted: false, focus: null,
 
-  apply: (ops, label) => {
+  apply: (ops, label, merge) => {
     const s = get();
+    const name = label ?? opLabel(ops);
+    if (merge && !s.gestureBase && s.past.length && s.pastLabels[s.pastLabels.length - 1] === name) {
+      set({ project: run(s.project, ops), future: [], futureLabels: [] });
+      return;
+    }
     const base = s.gestureBase ?? s.project;
     set({
       project: run(s.project, ops), past: [...s.past, base].slice(-200), future: [], gestureBase: null,
-      pastLabels: [...s.pastLabels, label ?? opLabel(ops)].slice(-200), futureLabels: [],
+      pastLabels: [...s.pastLabels, name].slice(-200), futureLabels: [],
     });
   },
   preview: (ops) => {
     const s = get();
     set({ gestureBase: s.gestureBase ?? s.project, project: run(s.project, ops) });
   },
-  endGesture: () => {
+  endGesture: (label = 'Move') => {
     const s = get();
     if (!s.gestureBase) return;
-    if (s.gestureBase !== s.project) set({ past: [...s.past, s.gestureBase].slice(-200), future: [], pastLabels: [...s.pastLabels, 'Move'].slice(-200), futureLabels: [] });
+    if (s.gestureBase !== s.project) set({ past: [...s.past, s.gestureBase].slice(-200), future: [], pastLabels: [...s.pastLabels, label].slice(-200), futureLabels: [] });
     set({ gestureBase: null });
   },
   undo: () => {

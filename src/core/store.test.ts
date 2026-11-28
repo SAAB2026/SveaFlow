@@ -24,6 +24,18 @@ describe('store history', () => {
     expect(st().project.items).toHaveLength(n);
   });
 
+  it('a held key folds its repeats into one step, and a fresh press starts a new one', () => {
+    st().apply({ t: 'addItems', items: [mk('x1')] });
+    const placed = st().project;
+    const nudge = (x: number, merge: boolean) => st().apply({ t: 'updateItems', patches: [{ id: 'x1', patch: { position: { x, y: 5 } } }] }, 'Nudge', merge);
+    nudge(5.1, false); nudge(5.2, true); nudge(5.3, true);
+    expect(st().pastLabels.slice(-2)).toEqual(['Add', 'Nudge']);
+    nudge(5.4, false);
+    expect(st().pastLabels.slice(-3)).toEqual(['Add', 'Nudge', 'Nudge']);
+    st().undo(); st().undo();
+    expect(st().project).toEqual(placed);
+  });
+
   it('undo/redo restore exact state', () => {
     const before = st().project;
     st().apply({ t: 'addItems', items: [mk('x1')] });
