@@ -292,7 +292,7 @@ export function classify(text: string, project: Project, ctx: ClassifyContext = 
   const one = classifyOne(t, project, ctx, refs);
   // One part is an order the parsers cannot do ("rotate A2 and lock M1"): a whole-text match would drop it.
   // Layout parsers read lists of names themselves ("align A2 and A3"), so those keep the whole text.
-  const list = one.ok && one.act.kind === 'layout' && 'itemIds' in one.act.intent && one.act.intent.itemIds.length >= 2;
+  const list = one.ok && one.act.kind === 'layout' && 'itemIds' in one.act.intent && (one.act.intent.itemIds?.length ?? 0) >= 2;
   if (partial && ctx.smart && !list) return { route: 'brain', why: 'unknown' };
   return one.ok ? { route: 'reflex', acts: [one.act] } : miss(one.why);
 }
