@@ -31,12 +31,13 @@ export function sampleSite(): Project {
   const elements: SiteElement[] = [
     // Boundary, gate and roads.
     { id: 'e_fence', kind: 'fence', name: 'Perimeter fence', width: 0.1,
-      path: [{ x: 26, y: 109.5 }, { x: 0.5, y: 109.5 }, { x: 0.5, y: 0.5 }, { x: 159.5, y: 0.5 }, { x: 159.5, y: 109.5 }, { x: 34, y: 109.5 }] },
-    { id: 'e_gate', kind: 'gate', name: 'Main gate', position: { x: 30, y: 104 }, rotation: 0, size: { w: 8, d: 0.6, h: 1.4 } },
-    { id: 'e_gatehouse', kind: 'container', name: 'Gatehouse', position: { x: 37, y: 104 }, rotation: 0, size: { w: 4, d: 3, h: 3 } },
-    { id: 'e_entrance', kind: 'road', name: 'Site entrance', path: [{ x: 30, y: 110 }, { x: 30, y: 96 }], width: 7 },
+      path: [{ x: 26, y: 134.5 }, { x: 0.5, y: 134.5 }, { x: 0.5, y: 0.5 }, { x: 159.5, y: 0.5 }, { x: 159.5, y: 134.5 }, { x: 34, y: 134.5 }] },
+    { id: 'e_gate', kind: 'gate', name: 'Main gate', position: { x: 30, y: 129 }, rotation: 0, size: { w: 8, d: 0.6, h: 1.4 } },
+    { id: 'e_gatehouse', kind: 'container', name: 'Gatehouse', position: { x: 37, y: 129 }, rotation: 0, size: { w: 4, d: 3, h: 3 } },
+    { id: 'e_entrance', kind: 'road', name: 'Site entrance', path: [{ x: 30, y: 135 }, { x: 30, y: 96 }], width: 7 },
     { id: 'e_ring', kind: 'road', name: 'Ring road', width: 7,
       path: [{ x: 6, y: 6 }, { x: 154, y: 6 }, { x: 154, y: 96 }, { x: 6, y: 96 }, { x: 6, y: 6 }] },
+    { id: 'e_plot_stub', kind: 'road', name: 'Plot access', path: [{ x: 72, y: 96 }, { x: 72, y: 104 }], width: 6 },
     { id: 'e_inner', kind: 'road', name: 'Inner road', path: [{ x: 6, y: 57 }, { x: 154, y: 57 }], width: 6 },
     { id: 'e_service', kind: 'road', name: 'Service road', path: [{ x: 100, y: 57 }, { x: 100, y: 96 }], width: 6 },
     { id: 'e_transfer', kind: 'road', name: 'Transfer lane', path: [{ x: 126, y: 31 }, { x: 140, y: 31 }, { x: 140, y: 57 }], width: 5 },
@@ -68,9 +69,12 @@ export function sampleSite(): Project {
     { id: 'e_walk_link', kind: 'walkway', name: 'Office forecourt', path: [{ x: 28, y: 76.25 }, { x: 41, y: 76.25 }, { x: 41, y: 70.2 }], width: 2 },
     { id: 'e_walk_staff', kind: 'walkway', name: 'Staff walkway', path: [{ x: 60, y: 70.2 }, { x: 60, y: 51 }, { x: 72.5, y: 51 }, { x: 72.5, y: 46 }], width: 2 },
 
+    // Expansion plot: open lawn south of the ring road, reached by a short access road.
+    { id: 'e_lawn_plot', kind: 'lawn', name: 'Expansion plot', polygon: rect(42, 101, 110, 132) },
+
     // Lawns.
-    { id: 'e_lawn_front_w', kind: 'lawn', name: 'Front lawn', polygon: rect(1.5, 100.5, 25.5, 108.5) },
-    { id: 'e_lawn_front_e', kind: 'lawn', name: 'Front lawn', polygon: rect(40.5, 100.5, 158.5, 108.5) },
+    { id: 'e_lawn_front_w', kind: 'lawn', name: 'Front lawn', polygon: rect(1.5, 100.5, 25.5, 133.5) },
+    { id: 'e_lawn_front_e', kind: 'lawn', name: 'Front lawn', polygon: rect(112, 100.5, 158.5, 133.5) },
     { id: 'e_lawn_north', kind: 'lawn', polygon: rect(50.5, 10, 128, 15.5) },
     { id: 'e_lawn_kit', kind: 'lawn', polygon: rect(48.5, 46.5, 65.5, 53.5) },
     { id: 'e_lawn_asm', kind: 'lawn', polygon: rect(66, 46.5, 103.5, 53.5) },
@@ -84,8 +88,8 @@ export function sampleSite(): Project {
     { id: 'e_lawn_ws_n', kind: 'lawn', polygon: rect(73.5, 60.5, 96.5, 63.5) },
 
     // Trees.
-    ...row('e_t_front_w', { x: 4, y: 104.5 }, { x: 22, y: 104.5 }, 4),
-    ...row('e_t_front_e', { x: 45, y: 104.5 }, { x: 155, y: 104.5 }, 12),
+    ...row('e_t_front_w', { x: 4, y: 132 }, { x: 22, y: 132 }, 4),
+    ...row('e_t_front_e', { x: 45, y: 132 }, { x: 155, y: 132 }, 12),
     ...row('e_t_north', { x: 54, y: 12.75 }, { x: 124, y: 12.75 }, 8, 8),
     ...row('e_t_office', { x: 13.75, y: 64 }, { x: 13.75, y: 75 }, 3, 6),
     ...row('e_t_park', { x: 54, y: 82 }, { x: 60, y: 89 }, 2, 6),
@@ -129,7 +133,7 @@ export function sampleSite(): Project {
     ...rest,
     id: 'site-aerostructures', name: 'Aerostructures plant',
     underlay: ws.underlay,
-    site: { width: 160, depth: 110, elements, flows, location: { lat: 58.3600, lon: 15.6400, name: 'Linköping', northDeg: 0 } },
+    site: { width: 160, depth: 139, elements, flows, location: { lat: 58.3600, lon: 15.6400, name: 'Linköping', northDeg: 0 } },
     buildings: [workshop, assembly, warehouse, paint, office],
     activeBuildingId: 'b_workshop',
   };

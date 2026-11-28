@@ -38,6 +38,11 @@ const FLUSH = 0.05;
 
 // ---------------------------------------------------------------- size class
 
+/** Tooltip for a size class chip. */
+export const SIZE_HINT: Record<SizeClass, string> = {
+  S: 'Size: footprint under 1 m²', M: 'Size: footprint 1 to 4 m²', L: 'Size: footprint 4 to 12 m²', XL: 'Size: footprint 12 m² or more',
+};
+
 /** S under 1 m², M under 4 m², L under 12 m², XL from 12 m², by footprint. */
 export function sizeClass(x: Item | Size3 | Pick<Size3, 'w' | 'd'>): SizeClass {
   const s = 'size' in x ? x.size : x;

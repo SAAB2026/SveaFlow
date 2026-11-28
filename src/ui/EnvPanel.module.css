@@ -64,10 +64,6 @@
 .drow span:first-child { color: var(--muted); }
 .src { color: var(--muted); font-size: 11px; margin-top: 2px; }
 
-.facts { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
-.facts li { display: flex; gap: 8px; align-items: flex-start; line-height: 1.35; }
-.facts li svg { flex: none; margin-top: 2px; color: #f59e0b; }
-
 .note { color: var(--muted); font-size: 12px; padding: 4px 0; display: flex; align-items: center; gap: 6px; }
 .empty { color: var(--muted); padding: 20px 8px 8px; text-align: center; display: grid; gap: 10px; justify-items: center; }
 .primary { border: 0; background: var(--accent); color: var(--accent-ink); font: inherit; font-weight: 600; padding: 8px 14px; border-radius: 999px; cursor: pointer; }
@@ -81,3 +77,10 @@
 .spin { animation: spin 900ms linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+
+/* Phones: a bottom sheet above the dock, clear of the breadcrumb and view switch. */
+@keyframes sheetIn { from { transform: translateY(16px); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (max-width: 760px) {
+  .drawer { top: auto; left: 0; right: 0; bottom: 72px; width: auto; max-height: 50vh; border-radius: 16px 16px 0 0; animation-name: sheetIn; }
+  .body { overflow-y: auto; }
+}

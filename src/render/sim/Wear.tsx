@@ -6,7 +6,7 @@ import type { WearRaster } from './bridge';
 // The floor (or road) worn where the day's traffic runs: clear when quiet, scuffed when busy, darker when crowded.
 
 const TONE = {
-  hall: { busy: '#8a7a68', crowded: '#5b4a3c', busyA: 0.2, crowdedA: 0.38 },
+  hall: { busy: '#9a8f82', crowded: '#7a6c5f', busyA: 0.1, crowdedA: 0.2 },
   site: { busy: '#6f6658', crowded: '#3f3a33', busyA: 0.22, crowdedA: 0.42 },
 };
 

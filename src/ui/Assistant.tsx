@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { ArrowDown, ArrowUp, Check, LoaderCircle, Sparkles, TriangleAlert, X } from 'lucide-react';
 import { useStore } from '../core/store';
-import type { Project } from '../core/types';
+import type { Id, Project } from '../core/types';
 import { getProvider } from '../ai/provider';
 import { propose, type PlanProposal, type PlanResult } from '../ai/planner';
+import { siteExamples } from '../ai/siteParse';
+import { useEnvStore } from '../env/envStore';
 import s from './Assistant.module.css';
 
 const EXAMPLES = [
@@ -15,8 +17,18 @@ const EXAMPLES = [
 type Tone = 'pass' | 'warn' | 'fail';
 type Fact = { tone: Tone; text: string; Icon: typeof Check };
 
+/** Site proposals already carry categorical checks; info lines stay out of the chips. */
+function siteFacts(pr: PlanProposal): Fact[] {
+  return pr.checks.filter(c => c.status !== 'info').slice(0, 4).map(c => ({
+    tone: c.status as Tone,
+    text: c.text,
+    Icon: /^Shorter/.test(c.text) ? ArrowDown : /^Longer/.test(c.text) ? ArrowUp : c.status === 'pass' ? Check : c.status === 'warn' ? TriangleAlert : X,
+  }));
+}
+
 /** Reduce a proposal's measured checks to a few categorical chips. */
 function facts(pr: PlanProposal): Fact[] {
+  if (pr.scale === 'site') return siteFacts(pr);
   const out: Fact[] = [];
   for (const c of pr.checks) {
     if (/^Corridor stays/.test(c.text)) out.push({ tone: 'pass', text: 'Corridor clear', Icon: Check });
@@ -32,7 +44,10 @@ function facts(pr: PlanProposal): Fact[] {
   return out.filter((f, k, all) => all.findIndex(g => g.text === f.text) === k).slice(0, 4);
 }
 
-const shortReason = (r: string) => (/locked/i.test(r) ? 'Item is locked' : "Doesn't fit here");
+const shortReason = (res: PlanResult, r: string) => (res.site ? r : /locked/i.test(r) ? 'Item is locked' : "Doesn't fit here");
+
+/** A site proposal shown by applying its ops live; `base` is restored when the preview ends. */
+type SitePreview = { id: string; base: Project; shown: Project; selection: Id[] };
 
 export default function Assistant() {
   const open = useStore(st => st.modal === 'assistant');
@@ -41,20 +56,52 @@ export default function Assistant() {
 
 function Palette() {
   const project = useStore(st => st.project);
+  const view = useStore(st => st.view);
   const set = useStore(st => st.set);
+  const atSite = view === 'site' || view === 'world';
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ query: string; res: PlanResult; base: Project } | null>(null);
   const [active, setActive] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const ownsGhost = useRef(false);
+  const sitePrev = useRef<SitePreview | null>(null);
+  const planBase = useRef<Project | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  const stale = !!result && result.base !== project;
+  const stale = !!result && result.base !== project && sitePrev.current?.shown !== project;
   const proposals = (result?.res.proposals ?? []).slice(0, 3);
+
+  /** Put the project back as it was before a site preview, unless something else has changed it since. */
+  const revertSite = () => {
+    const sp = sitePrev.current;
+    if (!sp) return;
+    sitePrev.current = null;
+    if (useStore.getState().project === sp.shown) useStore.setState({ project: sp.base, gestureBase: null, selection: sp.selection });
+  };
+
+  const previewSite = (pr: PlanProposal) => {
+    const cur = sitePrev.current;
+    if (cur?.id === pr.id && useStore.getState().project === cur.shown) return;
+    revertSite();
+    const st = useStore.getState();
+    if (st.project !== planBase.current) return; // the layout changed: never preview ops planned for another state
+    const base = st.project, selection = st.selection;
+    st.preview(pr.ops);
+    useStore.setState({ gestureBase: null });
+    sitePrev.current = { id: pr.id, base, shown: useStore.getState().project, selection };
+    if (pr.buildingId) useStore.getState().select([`b:${pr.buildingId}`]);
+  };
 
   const preview = (pr: PlanProposal | null) => {
     const st = useStore.getState();
+    if (pr?.scale === 'site') {
+      if (ownsGhost.current) st.set({ ghost: null });
+      ownsGhost.current = false;
+      previewSite(pr);
+      return;
+    }
+    revertSite();
     if (!pr) {
       if (ownsGhost.current) st.set({ ghost: null });
       ownsGhost.current = false;
@@ -67,6 +114,7 @@ function Palette() {
 
   // Clear our preview when the palette closes.
   useEffect(() => () => {
+    revertSite();
     if (ownsGhost.current) useStore.getState().set({ ghost: null });
     clearTimeout(toastTimer.current);
   }, []);
@@ -87,9 +135,13 @@ function Palette() {
     setBusy(true);
     preview(null);
     try {
-      const base = useStore.getState().project;
-      const intent = await getProvider().interpret(query, base);
-      const res = propose(intent, base);
+      const st = useStore.getState();
+      const base = st.project;
+      const intent = await getProvider().interpret(query, base, { view: st.view });
+      await new Promise(r => setTimeout(r, 16)); // let the spinner paint before a site search
+      if (useStore.getState().project !== base) return;
+      const res = propose(intent, base, { climate: useEnvStore.getState().climate });
+      planBase.current = base;
       setResult({ query, res, base });
       const first = res.proposals.find(p => p.feasible && p.ops.length) ?? res.proposals[0];
       setActive(first?.id ?? null);
@@ -105,10 +157,15 @@ function Palette() {
 
   const apply = (pr: PlanProposal) => {
     if (!pr.feasible || !pr.ops.length || stale) return;
+    revertSite();
     const st = useStore.getState();
+    if (pr.scale === 'site' && st.project !== planBase.current) return;
     st.apply(pr.ops, pr.title);
-    const added = pr.ops.flatMap(o => (o.t === 'addItems' ? o.items.map(i => i.id) : []));
-    st.select(added.length ? added : pr.focusIds.filter(id => useStore.getState().project.items.some(i => i.id === id)));
+    if (pr.scale === 'site') st.select(pr.buildingId ? [`b:${pr.buildingId}`] : []);
+    else {
+      const added = pr.ops.flatMap(o => (o.t === 'addItems' ? o.items.map(i => i.id) : []));
+      st.select(added.length ? added : pr.focusIds.filter(id => useStore.getState().project.items.some(i => i.id === id)));
+    }
     ownsGhost.current = false;
     st.set({ ghost: null, toast: `${pr.title} · Ctrl+Z to undo` });
     const msg = useStore.getState().toast;
@@ -134,7 +191,7 @@ function Palette() {
         <div className={s.results}>
           {result.res.infeasible && (
             <div className={s.infeasible} role="status">
-              <p className={s.reason}><X size={14} aria-hidden /> {shortReason(result.res.infeasible.reason)}</p>
+              <p className={s.reason}><X size={14} aria-hidden /> {shortReason(result.res, result.res.infeasible.reason)}</p>
               {result.res.infeasible.suggestions.length > 0 && (
                 <div className={s.chips}>
                   {result.res.infeasible.suggestions.slice(0, 3).map(q => (
@@ -204,7 +261,7 @@ function Palette() {
 
       {!result && (
         <div className={s.chips}>
-          {EXAMPLES.map(q => (
+          {(atSite && project.buildings?.length ? siteExamples(project) : EXAMPLES).map(q => (
             <button key={q} type="button" className={s.chip} onClick={() => refill(q)}>{q}</button>
           ))}
         </div>

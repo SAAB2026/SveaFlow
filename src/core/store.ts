@@ -51,12 +51,31 @@ export function applyOp(p: Project, op: Op): Project {
   }
 }
 
+const OP_LABEL: Record<Op['t'], string> = {
+  addItems: 'Add', removeItems: 'Delete', updateItems: 'Edit', setZones: 'Rooms', setFlows: 'Flows', setHall: 'Hall',
+  setUnderlay: 'Drawing', addAsset: 'Import', setComments: 'Notes', setProposals: 'Versions', rename: 'Rename',
+  enterBuilding: 'Switch building', setSite: 'Site', addBuilding: 'Add building', updateBuilding: 'Move building', removeBuilding: 'Remove building',
+};
+
+/** A short label for a history entry when the caller gives none. */
+export function opLabel(ops: Op | Op[]): string {
+  const list = Array.isArray(ops) ? ops : [ops];
+  if (!list.length) return 'Edit';
+  const first = list[0];
+  if (first.t === 'updateItems' && first.patches.every(p => Object.keys(p.patch).every(k => k === 'position'))) return 'Move';
+  if (first.t === 'updateItems' && first.patches.every(p => Object.keys(p.patch).every(k => k === 'rotation' || k === 'position'))) return 'Rotate';
+  return OP_LABEL[first.t] ?? 'Edit';
+}
+
 export interface Ghost { items: Item[]; label: string }
 
 interface State {
   project: Project;
   past: Project[];
   future: Project[];
+  /** Labels of the actions in past/future (same order), for the history timeline. */
+  pastLabels: string[];
+  futureLabels: string[];
   gestureBase: Project | null;
   selection: Id[];
   hover: Id | null;
@@ -82,6 +101,8 @@ interface State {
   /** Live edit without a history entry (drag in progress). Call endGesture when done. */
   preview: (ops: Op | Op[]) => void;
   endGesture: () => void;
+  /** Move through history by n steps (negative = undo). */
+  travel: (n: number) => void;
   undo: () => void;
   redo: () => void;
   load: (p: Project) => void;
@@ -93,17 +114,20 @@ const run = (p: Project, ops: Op | Op[]) => (Array.isArray(ops) ? ops : [ops]).r
 
 export const useStore = create<State>((set, get) => ({
   project: sampleSite(),
-  past: [], future: [], gestureBase: null,
+  past: [], future: [], pastLabels: [], futureLabels: [], gestureBase: null,
   selection: [], hover: null,
   view: 'site', tool: 'select',
   xray: false, showFlow: false, animateFlow: false, snap: true,
   theme: 'light', ghost: null, started: false, toast: null,
   placing: null, panel: 'none', modal: 'none', intro: 0, sidebarTab: 'library', muted: false, focus: null,
 
-  apply: (ops) => {
+  apply: (ops, label) => {
     const s = get();
     const base = s.gestureBase ?? s.project;
-    set({ project: run(s.project, ops), past: [...s.past, base].slice(-200), future: [], gestureBase: null });
+    set({
+      project: run(s.project, ops), past: [...s.past, base].slice(-200), future: [], gestureBase: null,
+      pastLabels: [...s.pastLabels, label ?? opLabel(ops)].slice(-200), futureLabels: [],
+    });
   },
   preview: (ops) => {
     const s = get();
@@ -112,22 +136,28 @@ export const useStore = create<State>((set, get) => ({
   endGesture: () => {
     const s = get();
     if (!s.gestureBase) return;
-    if (s.gestureBase !== s.project) set({ past: [...s.past, s.gestureBase].slice(-200), future: [] });
+    if (s.gestureBase !== s.project) set({ past: [...s.past, s.gestureBase].slice(-200), future: [], pastLabels: [...s.pastLabels, 'Move'].slice(-200), futureLabels: [] });
     set({ gestureBase: null });
   },
   undo: () => {
     const s = get();
     const prev = s.past[s.past.length - 1];
     if (!prev) return;
-    set({ project: prev, past: s.past.slice(0, -1), future: [s.project, ...s.future], selection: s.selection.filter(id => prev.items.some(i => i.id === id)) });
+    const label = s.pastLabels[s.pastLabels.length - 1] ?? 'Edit';
+    set({ project: prev, past: s.past.slice(0, -1), future: [s.project, ...s.future], pastLabels: s.pastLabels.slice(0, -1), futureLabels: [label, ...s.futureLabels], selection: s.selection.filter(id => prev.items.some(i => i.id === id)) });
   },
   redo: () => {
     const s = get();
     const next = s.future[0];
     if (!next) return;
-    set({ project: next, future: s.future.slice(1), past: [...s.past, s.project] });
+    const label = s.futureLabels[0] ?? 'Edit';
+    set({ project: next, future: s.future.slice(1), past: [...s.past, s.project], futureLabels: s.futureLabels.slice(1), pastLabels: [...s.pastLabels, label] });
   },
-  load: (p) => set({ project: p, past: [], future: [], selection: [], ghost: null }),
+  travel: (n) => {
+    const st = get();
+    for (let i = 0; i < Math.abs(n); i++) (n < 0 ? st.undo : st.redo)();
+  },
+  load: (p) => set({ project: p, past: [], future: [], pastLabels: [], futureLabels: [], selection: [], ghost: null }),
   select: (ids, additive) => {
     const cur = get().selection;
     if (!additive) return set({ selection: ids });

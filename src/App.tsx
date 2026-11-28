@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Suspense, lazy, useState } from 'react';
 import { Menu, X } from 'lucide-react';
 import { useStore } from './core/store';
 import Scene from './render/Scene';
@@ -8,24 +8,29 @@ import UndoRedo from './ui/UndoRedo';
 import Inspector from './ui/Inspector';
 import Catalog from './ui/Catalog';
 import StartScreen from './ui/StartScreen';
-import Assistant from './ui/Assistant';
-import ImportPlan from './ui/ImportPlan';
 import Proposals from './ui/Proposals';
 import FlowPanel from './ui/FlowPanel';
 import WalkHud from './ui/WalkHud';
 import Breadcrumb from './ui/Breadcrumb';
-import TemplateGallery from './ui/TemplateGallery';
 import DayReel from './ui/DayReel';
-import Jump from './ui/Jump';
 import LensSwitch from './ui/LensSwitch';
-import Earth from './nav/Earth';
-import PlacePanel from './ui/PlacePanel';
 import AltitudeRail from './nav/AltitudeRail';
-import PresetGallery from './ui/PresetGallery';
-import EnvPanel from './ui/EnvPanel';
 import Safe from './ui/Safe';
+import HallEditor from './ui/HallEditor';
+import HistoryStrip from './ui/HistoryStrip';
+import VRButton from './ui/VRButton';
+import JigFocus from './ui/JigFocus';
+import Coach from './ui/Coach';
 import { useShortcuts } from './ui/useShortcuts';
 import { useAutosave } from './services/useAutosave';
+const ImportPlan = lazy(() => import('./ui/ImportPlan'));
+const PresetGallery = lazy(() => import('./ui/PresetGallery'));
+const TemplateGallery = lazy(() => import('./ui/TemplateGallery'));
+const Earth = lazy(() => import('./nav/Earth'));
+const PlacePanel = lazy(() => import('./ui/PlacePanel'));
+const Jump = lazy(() => import('./ui/Jump'));
+const EnvPanel = lazy(() => import('./ui/EnvPanel'));
+const Assistant = lazy(() => import('./ui/Assistant'));
 
 export default function App() {
   const theme = useStore(s => s.theme);
@@ -50,17 +55,22 @@ export default function App() {
       <Safe name="Proposals"><Proposals /></Safe>
       <Safe name="FlowPanel"><FlowPanel /></Safe>
       <Safe name="WalkHud"><WalkHud /></Safe>
-      <Safe name="Assistant"><Assistant /></Safe>
-      <Safe name="ImportPlan"><ImportPlan /></Safe>
-      <Safe name="TemplateGallery"><TemplateGallery /></Safe>
-      <Safe name="PresetGallery"><PresetGallery /></Safe>
-      <Safe name="Earth"><Earth /></Safe>
-      <Safe name="PlacePanel"><PlacePanel /></Safe>
+      <Safe name="Assistant"><Suspense fallback={null}><Assistant /></Suspense></Safe>
+      <Safe name="ImportPlan"><Suspense fallback={null}><ImportPlan /></Suspense></Safe>
+      <Safe name="TemplateGallery"><Suspense fallback={null}><TemplateGallery /></Suspense></Safe>
+      <Safe name="PresetGallery"><Suspense fallback={null}><PresetGallery /></Suspense></Safe>
+      <Safe name="Earth"><Suspense fallback={null}><Earth /></Suspense></Safe>
+      <Safe name="PlacePanel"><Suspense fallback={null}><PlacePanel /></Suspense></Safe>
       <Safe name="AltitudeRail"><AltitudeRail /></Safe>
       <Safe name="DayReel"><DayReel /></Safe>
       <Safe name="LensSwitch"><LensSwitch /></Safe>
-      <Safe name="EnvPanel"><EnvPanel /></Safe>
-      <Safe name="Jump"><Jump /></Safe>
+      <Safe name="EnvPanel"><Suspense fallback={null}><EnvPanel /></Suspense></Safe>
+      <Safe name="HallEditor"><HallEditor /></Safe>
+      <Safe name="HistoryStrip"><HistoryStrip /></Safe>
+      <Safe name="VRButton"><VRButton /></Safe>
+      <Safe name="JigFocus"><JigFocus /></Safe>
+      <Safe name="Coach"><Coach /></Safe>
+      <Safe name="Jump"><Suspense fallback={null}><Jump /></Suspense></Safe>
       {!started && <StartScreen />}
       {toast && <div className="toast" role="status" key={toast}>{toast}</div>}
     </div>

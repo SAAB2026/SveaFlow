@@ -1,8 +1,17 @@
-import { GlobalWorkerOptions, OPS, getDocument } from 'pdfjs-dist';
-import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { detectPage, type Detection } from './detect';
 
-GlobalWorkerOptions.workerSrc = workerUrl;
+/** pdf.js is loaded only when a PDF is actually opened. */
+let pdfjsReady: Promise<typeof import('pdfjs-dist')> | null = null;
+function pdfjs() {
+  return (pdfjsReady ??= (async () => {
+    const [lib, worker] = await Promise.all([
+      import('pdfjs-dist'),
+      import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
+    ]);
+    lib.GlobalWorkerOptions.workerSrc = worker.default;
+    return lib;
+  })());
+}
 
 /** A drawing rendered to an image. Geometry is in drawing units: PDF points or image pixels. */
 export interface Drawing {
@@ -31,6 +40,7 @@ function blankCanvas(w: number, h: number) {
 }
 
 export async function loadPdf(data: ArrayBuffer, name: string): Promise<Drawing> {
+  const { getDocument, OPS } = await pdfjs();
   const task = getDocument({ data: new Uint8Array(data) });
   const doc = await task.promise;
   try {

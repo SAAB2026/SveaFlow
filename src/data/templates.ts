@@ -22,7 +22,7 @@ export const TEMPLATES: BuildingTemplate[] = [
     tags: ['Aerospace', 'Jigs', 'Kitting', 'AGV'],
   },
   {
-    id: 'machining', name: 'Machining workshop', kind: 'workshop', size: { w: 22, d: 13, h: 6 },
+    id: 'machining', name: 'Mechanical workshop', kind: 'workshop', size: { w: 22, d: 13, h: 6 },
     description: 'Measured from a real drawing: machining, welding, assembly, loading, tool store and staff rooms.',
     tags: ['Measured', 'CNC', 'Welding'],
   },

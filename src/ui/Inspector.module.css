@@ -2,13 +2,17 @@
 :global([data-theme='dark']) .card { background: #151a23; }
 @keyframes pop { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .card { animation: none; } }
+/* Phones: a bottom sheet above the dock, so the view pill and breadcrumb stay visible. */
+@media (max-width: 760px) {
+  .card { top: auto; left: 0; right: 0; bottom: 72px; width: auto; max-height: 45vh; border-radius: 16px 16px 0 0; border-bottom: 0; transform-origin: bottom center; }
+}
 .head { display: flex; align-items: center; gap: 6px; }
 .chip { font: 600 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; padding: 2px 6px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); flex: none; }
 .name { flex: 1; min-width: 0; font: inherit; font-weight: 600; color: var(--ink); background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 2px 4px; text-overflow: ellipsis; }
 .name:hover { border-color: var(--line); }
 .name:focus { outline: none; border-color: var(--accent); }
 .src { font-size: 10px; color: var(--muted); flex: none; cursor: default; }
-.multi { font-weight: 600; padding: 2px 0; }
+.labels { flex-wrap: wrap; margin-bottom: 8px; }
 .meta { margin: 4px 0 8px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .acts { display: flex; gap: 4px; margin-bottom: 6px; }
 .act { flex: 1; height: 30px; display: inline-grid; place-items: center; color: var(--ink); background: var(--hover); border: 0; border-radius: 8px; cursor: pointer; transition: background .12s, color .12s; }
@@ -17,9 +21,6 @@
 .act:focus-visible, .more:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .act:disabled { opacity: .4; cursor: default; background: var(--hover); color: var(--ink); }
 .act.danger:hover { background: rgba(225,29,72,.12); color: var(--warn); }
-.conf { font-size: 11px; line-height: 1.35; margin: 4px 0; }
-.err { color: var(--warn); }
-.warn { color: var(--amber); }
 .more { display: flex; align-items: center; gap: 4px; margin-top: 6px; padding: 2px 0; font: inherit; font-size: 11px; color: var(--muted); background: none; border: 0; cursor: pointer; }
 .more:hover { color: var(--ink); }
 .more svg { transition: transform .15s; }

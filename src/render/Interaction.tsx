@@ -376,7 +376,7 @@ export default function Interaction({ children }: { children?: ReactNode }) {
         if (moved.length) { dropFx(moved, ACCENT); sfx.drop(); }
       } else if (d.kind === 'item' && d.onClick) s.select(d.onClick);
     } else if (d.kind === 'box') {
-      if (!d.active) { if (!d.mod) s.select([]); return; }
+      if (!d.active) { if (!d.shift) s.select([]); return; }
       const p = latest.current.floorAt(ev.clientX, ev.clientY) ?? d.start;
       const x0 = Math.min(p.x, d.start.x), x1 = Math.max(p.x, d.start.x), y0 = Math.min(p.y, d.start.y), y1 = Math.max(p.y, d.start.y);
       const hit = s.project.items.filter(i => i.position.x >= x0 && i.position.x <= x1 && i.position.y >= y0 && i.position.y <= y1).map(i => i.id);

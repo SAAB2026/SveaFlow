@@ -1,9 +1,10 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { MousePointer2, Ruler, Waypoints, Undo2, Redo2 } from 'lucide-react';
 import type { ComponentType } from 'react';
 import { useStore } from '../core/store';
 import Hotbar from './Hotbar';
 import RadialMenu from './RadialMenu';
+import { useHistoryUi } from './HistoryStrip';
 
 type Slot = { id: string; label: string; tip: string; key: string; Icon: ComponentType<{ size?: number; strokeWidth?: number }>; on: boolean; run: () => void };
 
@@ -22,6 +23,16 @@ export default function Toolbar() {
   const canRedo = useStore(s => s.future.length > 0);
   const undo = useStore(s => s.undo);
   const redo = useStore(s => s.redo);
+  const setHist = useHistoryUi(s => s.setOpen);
+  // Long-press or right-click on undo/redo opens the history strip.
+  const press = useRef<{ t: number; fired: boolean }>({ t: 0, fired: false });
+  const holdProps = (act: () => void) => ({
+    onPointerDown: () => { press.current.fired = false; window.clearTimeout(press.current.t); press.current.t = window.setTimeout(() => { press.current.fired = true; setHist(true); }, 400); },
+    onPointerUp: () => window.clearTimeout(press.current.t),
+    onPointerLeave: () => window.clearTimeout(press.current.t),
+    onClick: () => { if (press.current.fired) { press.current.fired = false; return; } act(); },
+    onContextMenu: (e: React.MouseEvent) => { e.preventDefault(); window.clearTimeout(press.current.t); setHist(true); },
+  });
 
   // Routes and their animation travel together, whichever way flow is toggled.
   useEffect(() => { useStore.getState().set({ animateFlow: showFlow }); }, [showFlow]);
@@ -49,10 +60,10 @@ export default function Toolbar() {
     <RadialMenu />
     {view !== 'walk' && view !== 'world' && (
     <nav className="dock pill" data-chrome aria-label="Tools">
-      <button className="hist" title="Undo (Ctrl+Z)" aria-label="Undo" aria-keyshortcuts="Control+Z" disabled={!canUndo} onClick={undo}>
+      <button className="hist" title="Undo (Ctrl+Z)" aria-label="Undo" aria-keyshortcuts="Control+Z" disabled={!canUndo} {...holdProps(undo)}>
         <Undo2 size={18} aria-hidden />
       </button>
-      <button className="hist" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" aria-keyshortcuts="Control+Shift+Z" disabled={!canRedo} onClick={redo}>
+      <button className="hist" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" aria-keyshortcuts="Control+Shift+Z" disabled={!canRedo} {...holdProps(redo)}>
         <Redo2 size={18} aria-hidden />
       </button>
       <span className="sep" aria-hidden />

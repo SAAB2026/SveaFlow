@@ -50,7 +50,7 @@
   display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 34px; padding: 0 14px;
   font: inherit; font-weight: 600; border-radius: 10px; cursor: pointer; white-space: nowrap;
 }
-.primary { color: #fff; background: var(--accent); border: 1px solid var(--accent); }
+.primary { color: var(--accent-ink); background: var(--accent); border: 1px solid var(--accent); }
 .primary:hover:not(:disabled) { filter: brightness(1.06); }
 .primary:disabled { opacity: .4; cursor: not-allowed; box-shadow: none; }
 .ghost { color: var(--ink); background: rgba(15, 23, 42, .04); border: 1px solid var(--line); font-weight: 500; }

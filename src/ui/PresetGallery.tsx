@@ -168,21 +168,13 @@ export default function PresetGallery() {
             const next = p.next ? getPreset(p.next) : undefined;
             return (
               <article key={p.id} className={s.card} style={{ animationDelay: `${Math.min(i, 6) * 35}ms` }}>
-                <button data-card={p.id} className={s.main} onClick={() => choose(p.id)} aria-label={`${p.name}. ${p.tagline}. ${p.story}`}>
+                <button data-card={p.id} className={s.main} onClick={() => choose(p.id)} aria-label={`${p.name}. ${p.tagline}`}>
                   <span className={s.preview}><SitePreview project={project} /></span>
                   <span className={s.meta}>
                     <span className={s.name}>{p.name}</span>
                     <span className={s.tagline}>{p.tagline}</span>
-                    <span className={s.story}>{p.story}</span>
                   </span>
                 </button>
-                {next && (
-                  <footer className={s.foot}>
-                    <button className={s.next} onClick={() => showNext(next.id)}>
-                      Next: {next.name}<ArrowRight size={12} aria-hidden />
-                    </button>
-                  </footer>
-                )}
               </article>
             );
           })}

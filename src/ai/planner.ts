@@ -5,6 +5,7 @@ import { clipConvex, corridorWidth, defaultClearance } from '../analysis/checks'
 import { portPoint, routeFlows } from '../analysis/route';
 import { getAsset } from '../catalog/catalog';
 import { knownAssets, type Intent, type TargetRef } from './parse';
+import { isSiteIntent, proposeSite, type SiteOptions } from './sitePlanner';
 
 // Spatial constraint planner. Every candidate is checked by geometry against the current model:
 // hard constraints decide feasibility, soft ones only change the score.
@@ -25,11 +26,17 @@ export interface PlanProposal {
   feasible: boolean;
   /** Existing items the proposal is about, for selection. */
   focusIds: Id[];
+  /** Site proposals change buildings; they preview by applying their ops, not as item ghosts. */
+  scale?: 'site';
+  /** The building a site proposal adds, moves or turns. */
+  buildingId?: Id;
 }
 
 export interface PlanResult {
   proposals: PlanProposal[];
   infeasible?: { reason: string; suggestions: string[] };
+  /** Answer to a site-scale request: the reason is already one short line. */
+  site?: boolean;
 }
 
 // ---------------------------------------------------------------- constants
@@ -764,7 +771,8 @@ function proposeFlow(p: Project, flowId?: Id): PlanResult {
 
 // ---------------------------------------------------------------- entry point
 
-export function propose(intent: Intent, project: Project): PlanResult {
+export function propose(intent: Intent, project: Project, opts: SiteOptions = {}): PlanResult {
+  if (isSiteIntent(intent)) return proposeSite(intent, project, opts);
   const item = (id: Id) => project.items.find(i => i.id === id);
   switch (intent.kind) {
     case 'place': return proposePlace(project, intent);
@@ -780,6 +788,7 @@ export function propose(intent: Intent, project: Project): PlanResult {
     case 'delete': return proposeDelete(project, intent.itemIds);
     case 'optimiseFlow': return proposeFlow(project, intent.flowId);
     case 'checkCorridor': return proposeCorridor(project, intent.zoneId);
-    case 'unknown': return { proposals: [], infeasible: { reason: intent.reason, suggestions: intent.suggestions } };
+    case 'unknown': return { proposals: [], infeasible: { reason: intent.reason, suggestions: intent.suggestions }, site: intent.site };
+    default: return { proposals: [] };
   }
 }

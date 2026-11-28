@@ -15,6 +15,9 @@ import Items from './scene/Items';
 import LayoutShadows from './scene/Shadows';
 import { useWorld, veil } from './scene/world';
 import WorldExtras from './extras';
+import { XR } from '@react-three/xr';
+import { xrStore } from './xr/xrStore';
+import VRRig from './xr/VRRig';
 
 // The compound renderer and its interaction load on demand, so the building views never wait for them.
 const siteModules = import.meta.glob<{ default: ComponentType }>('./site/Site{Scene,Interaction}.tsx');
@@ -161,11 +164,14 @@ export default function Scene() {
         gl={{ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true, toneMapping: THREE.ACESFilmicToneMapping, outputColorSpace: THREE.SRGBColorSpace }}
         onCreated={({ scene, invalidate }) => { sceneRef.scene = scene; sceneRef.invalidate = invalidate; }}
       >
-        <Atmosphere look={look} />
-        <CameraRig />
-        {world === 'site' ? <SiteLayers /> : <BuildingLayers />}
-        <WorldExtras />
-        <StoreInvalidator />
+        <XR store={xrStore}>
+          <Atmosphere look={look} />
+          <CameraRig />
+          {world === 'site' ? <SiteLayers /> : <BuildingLayers />}
+          <WorldExtras />
+          <StoreInvalidator />
+          <VRRig />
+        </XR>
       </Canvas>
       <div
         ref={bindVeil}

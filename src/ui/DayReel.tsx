@@ -194,7 +194,7 @@ export default function DayReel() {
   return (
     <>
       {on && <Reel />}
-      <DayToggle />
+      {view !== 'walk' && <DayToggle />}
     </>
   );
 }

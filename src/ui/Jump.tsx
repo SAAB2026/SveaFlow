@@ -206,7 +206,7 @@ function Row({ place, query, id, index, active, onHover, onPick }: {
       </span>
       {place.hint
         ? <kbd className="kbd" aria-label={`Shortcut ${place.hint}`}>{place.hint}</kbd>
-        : <span className={s.kind}>{KIND_LABEL[place.kind]}</span>}
+        : place.kind === 'item' ? null : <span className={s.kind}>{KIND_LABEL[place.kind]}</span>}
     </div>
   );
 }

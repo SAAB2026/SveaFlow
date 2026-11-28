@@ -139,9 +139,12 @@ function Globe() {
       dpr = Math.min(2, window.devicePixelRatio || 1);
       for (const c of [base, top]) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
       const panel = document.getElementById('place-panel');
-      if (panel) { const pr = panel.getBoundingClientRect(); card = { l: pr.left - r.left - 8, r: pr.right - r.left + 8, b: pr.bottom - r.top + 8 }; }
-      let topPad = panel ? panel.getBoundingClientRect().bottom - r.top + 18 : 70;
-      const botPad = 78;
+      const pr = panel?.getBoundingClientRect();
+      // On phones the card is a bottom sheet: keep the globe above it instead of below.
+      const sheet = !!pr && pr.top - r.top > H / 2;
+      card = pr && !sheet ? { l: pr.left - r.left - 8, r: pr.right - r.left + 8, b: pr.bottom - r.top + 8 } : { l: 0, r: 0, b: 0 };
+      let topPad = pr && !sheet ? pr.bottom - r.top + 18 : 70;
+      const botPad = pr && sheet ? Math.max(78, r.bottom - pr.top + 12) : 78;
       if (H - topPad - botPad < H * 0.5) topPad = Math.max(16, H * 0.5 - botPad);
       const avail = Math.max(120, H - topPad - botPad);
       R0 = Math.max(70, Math.min(W - 56, avail) / 2 * 0.95);
@@ -150,8 +153,17 @@ function Globe() {
     };
     const ro = new ResizeObserver(layout);
     ro.observe(wrap);
-    const panel = document.getElementById('place-panel');
+    // The place card can mount after the globe; watch for it so the globe and pin chrome stay clear of it.
+    let panel = document.getElementById('place-panel');
     if (panel) ro.observe(panel);
+    const watchPanel = () => {
+      const pe = document.getElementById('place-panel');
+      if (pe === panel) return;
+      if (panel) ro.unobserve(panel);
+      if (pe) ro.observe(pe);
+      panel = pe;
+      layout();
+    };
     layout();
 
     const radius = () => R0 * v.zoom;
@@ -412,6 +424,7 @@ function Globe() {
         vx *= decay; vy *= decay;
         dirty = true;
       }
+      watchPanel();
       const t = useStore.getState().theme;
       if (t !== theme) { theme = t; dirty = true; }
       if (Date.now() - sunAt > 60000) { sun = toVec(...subsolar(new Date())); sunAt = Date.now(); dirty = true; }
@@ -513,9 +526,13 @@ function Globe() {
   const enter = () => {
     if (leaving) return;
     const loc = useStore.getState().project.site.location ?? siteLocation();
-    const go = () => { api.current?.forget(); useStore.getState().set({ view: 'site' }); };
+    let gone = false, timer = 0;
+    // A stale room or machine focus would pull the camera straight back into a building.
+    const go = () => { if (gone) return; gone = true; window.clearTimeout(timer); api.current?.forget(); if (useStore.getState().view === 'world') useStore.getState().set({ view: 'site', focus: null }); };
     if (reduceMotion() || !api.current) { go(); return; }
     setLeaving(true);
+    // The fly can be cut short (a drag, a new fly request, a stalled frame loop); leaving must still land on the site.
+    timer = window.setTimeout(go, 1000);
     api.current.fly({ lat: loc.lat, lon: loc.lon, zoom: Math.max(6, api.current.view().zoom * 4) }, 650, go);
   };
 

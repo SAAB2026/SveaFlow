@@ -1,14 +1,13 @@
-import { useEffect, useMemo, useState, type ComponentType } from 'react';
+import { useEffect, useState, type ComponentType } from 'react';
 import {
-  CloudSun, Footprints, LoaderCircle, MapPin, Moon, Pause, Play, Snowflake, SolarPanel, Sun, Sunrise, Sunset,
-  Thermometer, TrendingUp, Truck, WifiOff, Wind, X, Zap,
+  CloudSun, LoaderCircle, MapPin, Pause, Play, Snowflake, SolarPanel, Sun, Sunrise, Sunset,
+  Thermometer, WifiOff, Wind, X,
 } from 'lucide-react';
 import type { ClimateSummary } from '../core/types';
 import { useStore } from '../core/store';
-import { routeSiteMemo } from '../analysis/siteRoute';
 import { useEnvStore, type EnvOverlay } from '../env/envStore';
 import { sunTimes } from '../env/sun';
-import { funFacts, heatingClass, type FunFact } from '../env/exposure';
+import { heatingClass } from '../env/exposure';
 import { OPEN_METEO_CREDIT, OSM_CREDIT, prevailingWind } from '../env/climate';
 import { compass8 } from '../env/geo';
 import { fmtClock, localMidnight, localMonth, useMapState, withMonth } from '../render/env/frame';
@@ -25,13 +24,6 @@ const OVERLAYS: { id: Exclude<EnvOverlay, null>; label: string; icon: Icon }[] =
   { id: 'solar', label: 'Solar', icon: SolarPanel },
   { id: 'climate', label: 'Climate', icon: Snowflake },
 ];
-const FACT_ICON: Record<FunFact['icon'], Icon> = {
-  sun: Sun, moon: Moon, sunset: Sunset, thermometer: Thermometer, snowflake: Snowflake, wind: Wind, zap: Zap,
-  'trending-up': TrendingUp, truck: Truck, footprints: Footprints,
-};
-
-// Facts the climate tiles already show.
-const TILE_FACTS = new Set(['heating', 'snow', 'future']);
 
 const fmt = (v: number, d = 0) => v.toLocaleString('en-US', { maximumFractionDigits: d, minimumFractionDigits: d });
 
@@ -142,7 +134,6 @@ export default function EnvPanel() {
   }, [open, lat, lon]);
 
   const climate = env.climate ?? loc?.climate ?? null;
-  const facts = useMemo(() => (open && loc ? funFacts(project, climate, routeSiteMemo(project)).filter(f => !TILE_FACTS.has(f.id)).slice(0, 3) : []), [open, loc, project, climate]);
 
   if (!open) return <MapCredit />;
 
@@ -188,7 +179,6 @@ export default function EnvPanel() {
 
   return (
     <>
-      <MapCredit />
       <aside className={s.drawer} aria-label="Sun and climate">
         {head}
         <div className={s.body}>
@@ -261,14 +251,6 @@ export default function EnvPanel() {
             )}
           </section>
 
-          {facts.length > 0 && (
-            <ul className={s.facts} aria-label="Facts">
-              {facts.map(f => {
-                const I = FACT_ICON[f.icon] ?? Sun;
-                return <li key={f.id} title={f.detail}><I size={14} aria-hidden /><span>{f.text}</span></li>;
-              })}
-            </ul>
-          )}
         </div>
         <div className={s.credits}>
           <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">{OPEN_METEO_CREDIT}</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">{OSM_CREDIT}</a>

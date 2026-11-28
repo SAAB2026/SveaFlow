@@ -27,7 +27,6 @@
 .tab:hover { color: var(--ink); }
 .tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .tabOn { color: var(--ink); }
-.tabCount { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 
 /* Search */
 .search { display: flex; align-items: center; gap: 8px; height: 32px; margin: 0 12px 6px; padding: 0 8px 0 10px; border: 1px solid transparent; border-radius: 9px; background: var(--hover); color: var(--muted); transition: border-color .15s, box-shadow .15s, background .15s; }
@@ -43,7 +42,6 @@
 .groupHead { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 6px; width: 100%; height: 32px; padding: 0 8px 0 6px; border: 0; background: var(--sb-bg); color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .02em; cursor: pointer; }
 .groupHead:hover { color: var(--ink); }
 .groupName { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.groupCount { font-weight: 500; font-variant-numeric: tabular-nums; opacity: .8; }
 .groupHead .dot { margin-left: auto; }
 .groupHead:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 8px; }
 .chev { flex: none; transition: transform .15s var(--sb-ease); }
@@ -93,7 +91,7 @@
 .oRowOn, .oRowOn:hover { background: var(--accent-soft); }
 .oItem .oRow { padding-right: 36px; }
 .chip { flex: none; min-width: 30px; height: 20px; padding: 0 6px; display: grid; place-items: center; border-radius: 6px; background: var(--hover); font: 600 11px/1 ui-monospace, 'SF Mono', 'JetBrains Mono', Consolas, monospace; color: var(--ink); }
-.oRowOn .chip { background: var(--accent); color: #fff; }
+.oRowOn .chip { background: var(--accent); color: var(--accent-ink); }
 .oName { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .oRowOn .oName { color: var(--accent); font-weight: 550; }
 .swatch { flex: none; width: 12px; height: 12px; margin: 0 9px; border-radius: 4px; box-shadow: inset 0 0 0 1px rgba(15,23,42,.18); }

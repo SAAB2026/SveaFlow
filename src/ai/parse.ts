@@ -1,5 +1,6 @@
-import type { AssetDef, Id, Item, Project, Zone } from '../core/types';
+import type { AssetDef, Id, Item, Project, ViewMode, Zone } from '../core/types';
 import { CATALOG } from '../catalog/catalog';
+import { parseSite, siteExamples } from './siteParse';
 
 // Deterministic command parser: plain English (and common Swedish words) to a layout intent.
 // It never guesses geometry; the planner decides where things can go.
@@ -28,7 +29,15 @@ export type Intent =
   | { kind: 'delete'; itemIds: Id[] }
   | { kind: 'optimiseFlow'; flowId?: Id }
   | { kind: 'checkCorridor'; zoneId?: Id }
-  | { kind: 'unknown'; text: string; reason: string; suggestions: string[] };
+  | { kind: 'sitePlace'; template: string; noun: string; target?: SiteTarget }
+  | { kind: 'siteMove'; buildingId: Id; target?: SiteTarget }
+  | { kind: 'siteRotate'; buildingId: Id; face?: SiteTarget; angle?: number }
+  | { kind: 'siteShorten'; flowIds: Id[]; label: string }
+  | { kind: 'siteCrossings' }
+  | { kind: 'unknown'; text: string; reason: string; suggestions: string[]; site?: boolean };
+
+/** Something on the site a building can go near or face. */
+export type SiteTarget = { kind: 'building' | 'element'; id: Id; name: string } | { kind: 'road'; name: string };
 
 export type IntentKind = Intent['kind'];
 
@@ -214,7 +223,18 @@ const unknown = (text: string, project: Project, reason: string, suggestions?: s
 
 // ---------------------------------------------------------------- parse
 
-export function parseCommand(text: string, project: Project): Intent {
+/** Site commands first (in the site view, or when the text names buildings), then equipment commands. */
+export function parseCommand(text: string, project: Project, opts: { view?: ViewMode } = {}): Intent {
+  const site = parseSite(text, project, opts.view);
+  if (site) return site;
+  const res = parseBuildingCommand(text, project);
+  if (res.kind === 'unknown' && (opts.view === 'site' || opts.view === 'world') && project.buildings?.length) {
+    return { ...res, reason: 'Name a building, route or crossings.', suggestions: siteExamples(project), site: true };
+  }
+  return res;
+}
+
+export function parseBuildingCommand(text: string, project: Project): Intent {
   const raw = text.trim();
   const t = norm(raw);
   if (!t) return unknown(raw, project, 'Describe a change, for example one of these.');

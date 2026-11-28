@@ -6,7 +6,7 @@ export type LensId = 'normal' | 'status' | 'flow' | 'safety' | 'blueprint';
 export const LENSES: { id: LensId; name: string }[] = [
   { id: 'normal', name: 'Normal' },
   { id: 'status', name: 'Status' },
-  { id: 'flow', name: 'Flow' },
+  { id: 'flow', name: 'Traffic' },
   { id: 'safety', name: 'Safety' },
   { id: 'blueprint', name: 'Blueprint' },
 ];

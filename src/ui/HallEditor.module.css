@@ -1,0 +1,20 @@
+.card { position: absolute; left: calc(var(--sidebar-w, 280px) + 16px); top: 60px; width: 260px; max-width: calc(100vw - 32px); box-sizing: border-box; padding: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); font-size: 13px; color: var(--ink); z-index: 20; transform-origin: top left; animation: pop 160ms ease-out; }
+@keyframes pop { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
+.head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.name { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chip { flex: none; font: 600 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; padding: 2px 6px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); cursor: default; }
+.tools { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+.tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; height: 54px; padding: 0; font: inherit; font-size: 11px; color: var(--ink); background: var(--hover); border: 1px solid transparent; border-radius: 10px; cursor: pointer; transition: background var(--fast, 150ms) ease-out, color var(--fast, 150ms) ease-out, transform var(--fast, 150ms) ease-out; }
+.tile:hover { background: var(--accent-soft); color: var(--accent); }
+.tile[aria-pressed='true'] { background: var(--accent); color: var(--accent-ink, #fff); }
+.tile:active { transform: scale(.95); }
+.tile:focus-visible, .details summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.done { background: transparent; border-color: var(--line); }
+.hint { margin: 8px 0 0; font-size: 11px; line-height: 1.4; color: var(--muted); }
+.note { color: var(--warn); }
+.details { margin-top: 6px; font-size: 11px; color: var(--muted); }
+.details summary { width: fit-content; cursor: pointer; border-radius: 4px; }
+.details summary:hover { color: var(--ink); }
+.dims { margin-top: 4px; color: var(--ink); font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) { .card { left: 12px; } }
+@media (prefers-reduced-motion: reduce) { .card { animation: none; } .tile { transition: none; } }

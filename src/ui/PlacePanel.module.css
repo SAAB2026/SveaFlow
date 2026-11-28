@@ -58,6 +58,12 @@
 
 .note { margin: 0; padding: 0 6px; color: var(--muted); font-size: 10.5px; opacity: .85; }
 
+/* Phones: a bottom sheet above the dock, clear of the breadcrumb and view switch. */
 @media (max-width: 760px) {
-  .card { top: 110px; }
+  .card {
+    top: auto; left: 0; right: 0; bottom: 72px; transform: none; width: auto;
+    max-height: 50vh; overflow-y: auto; border-radius: 16px 16px 0 0;
+    animation-name: rise;
+  }
 }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }

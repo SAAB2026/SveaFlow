@@ -5,7 +5,7 @@ import { resolvedBuildings } from './site';
 import { buildingCentre, firstIssue, labelPrefix, nextLabel, placementIssues, prefixOf, snapBuilding } from './snap';
 import { CAD_ASSETS, CATALOG, getAsset } from '../catalog/catalog';
 import { isSiteAsset } from '../catalog/siteCatalog';
-import { buildingKey, dropFx, enterBuildingView, ringFx, toast } from '../render/fx/state';
+import { buildingKey, dropFx, enterBuildingView, finishSpringBack, ringFx, toast } from '../render/fx/state';
 import * as sfx from '../ui/sfx';
 
 // Object actions shared by the keyboard shortcuts, the object card and the radial menu.
@@ -201,6 +201,7 @@ export function groupAction(p: Project, ids: Id[], ungroup = false): Action | nu
 /** Apply an action as one undo step, then select, spring and sound. Returns whether anything happened. */
 export function commit(a: Action | null): boolean {
   if (!a) return false;
+  finishSpringBack();
   useStore.getState().apply(a.ops, a.label);
   const s = useStore.getState();
   const live = new Set(s.project.items.map(i => i.id));
@@ -217,7 +218,8 @@ export function commit(a: Action | null): boolean {
   return true;
 }
 
-const now = () => useStore.getState().project;
+/** The project once any spring-back has settled, so an action never builds on a mid-glide preview. */
+const now = () => { finishSpringBack(); return useStore.getState().project; };
 export const rotate = (ids: Id[], deg = 90) => commit(rotateAction(now(), ids, deg));
 export const duplicate = (ids: Id[]) => commit(duplicateAction(now(), ids));
 export const remove = (ids: Id[]) => commit(removeAction(now(), ids));

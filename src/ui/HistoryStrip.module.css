@@ -1,0 +1,25 @@
+.host {
+  position: absolute; left: var(--stage-mid); transform: translateX(-50%); z-index: 22;
+  display: flex; align-items: center; gap: 4px; padding: 6px;
+  max-width: min(860px, calc(100vw - var(--stage-left) - 32px));
+  background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow);
+  animation: histIn .16s ease-out;
+}
+@keyframes histIn { from { opacity: 0; transform: translate(-50%, 6px); } }
+.empty { padding: 4px 10px; font-size: 13px; opacity: .6; }
+.chip {
+  position: relative; flex: none; display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 10px;
+  border: 0; border-radius: 9px; background: transparent; color: var(--ink); font: inherit; font-size: 13px; cursor: pointer;
+}
+button.chip:hover, button.chip:focus-visible { background: var(--accent-soft); }
+.future { opacity: .45; }
+.future:hover { opacity: 1; }
+.now { background: var(--accent-soft); color: var(--accent); font-weight: 600; cursor: default; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.lbl { white-space: nowrap; }
+.thumb {
+  display: none; position: absolute; left: 50%; bottom: calc(100% + 10px); transform: translateX(-50%);
+  width: 120px; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+  box-shadow: var(--shadow); pointer-events: none; z-index: 2;
+}
+.chip:hover .thumb, .chip:focus-visible .thumb { display: block; }

@@ -31,12 +31,13 @@ export function useAutosave() {
     });
 
     (async () => {
-      const m = /^#p=(.+)$/.exec(location.hash);
+      const m = /^#p=([^&]+)(?:&v=(world|site|plan|orbit|walk))?$/.exec(location.hash);
       if (m) {
         const p = decodeShare(m[1]);
         if (p && alive) {
           st.getState().load(p);
-          st.getState().set({ started: true, intro: Date.now() });
+          const view = (m[2] as 'world' | 'site' | 'plan' | 'orbit' | 'walk' | undefined) ?? (p.buildings.length > 1 ? 'site' : 'orbit');
+          st.getState().set({ started: true, view, ...(view === 'site' || view === 'world' ? {} : { intro: Date.now() }) });
           toast('Shared layout opened');
         } else if (alive) toast('That share link could not be opened');
         history.replaceState(null, '', location.pathname + location.search);

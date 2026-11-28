@@ -27,7 +27,8 @@ function GroupHead({ name, count, open, status, onToggle }: { name: string; coun
     <button className={`${s.groupHead} ${open ? s.open : ''}`} onClick={onToggle} aria-expanded={open}>
       <ChevronRight size={14} className={s.chev} />
       <span className={s.groupName}>{name}</span>
-      <span className={s.groupCount}>{count}</span>
+      {/* Counts stay out of sight (categorical UI) but are read out. */}
+      <span className="sr-only">, {count}</span>
       {status && <StatusDot status={status} />}
     </button>
   );
@@ -363,5 +364,5 @@ function SiteList() {
 /** "In building" / "On site" tab: what the current view contains, grouped. */
 export default function Outliner() {
   const view = useStore(st => st.view);
-  return view === 'site' ? <SiteList /> : <BuildingList />;
+  return view === 'site' || view === 'world' ? <SiteList /> : <BuildingList />;
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { Building, ChevronDown, Download, FilePlus, FileUp, FolderOpen, LandPlot, Pencil, Shapes } from 'lucide-react';
+import { Building, ChevronDown, Download, FilePlus, FileUp, FolderOpen, Pencil, Shapes } from 'lucide-react';
 import { LogoGlyph } from './catalogIcons';
 import { useStore } from '../core/store';
 import { commitActive } from '../core/site';
@@ -157,11 +157,10 @@ export default function ProjectMenu() {
           <button role="menuitem" className="menu-item" onClick={run(() => openGallery('building'))}><Building size={16} aria-hidden />New building…</button>
           <button role="menuitem" className="menu-item" onClick={run(() => useStore.getState().set({ modal: 'import', started: true }))}><FileUp size={16} aria-hidden />Import drawing…</button>
           <div className="menu-sep" role="separator" />
-          <button role="menuitem" className="menu-item" onClick={run(() => void openFromFile())}><FolderOpen size={16} aria-hidden />Open file…<span className="end"><kbd className="kbd">{MOD}</kbd> <kbd className="kbd">O</kbd></span></button>
-          <button role="menuitem" className="menu-item" onClick={run(saveProjectFile)}><Download size={16} aria-hidden />Save file<span className="end"><kbd className="kbd">{MOD}</kbd> <kbd className="kbd">S</kbd></span></button>
-          <button role="menuitem" className="menu-item" onClick={run(openSampleSite)}><LandPlot size={16} aria-hidden />Sample site</button>
+          <button role="menuitem" className="menu-item" onClick={run(() => void openFromFile())}><FolderOpen size={16} aria-hidden />Open…<span className="end"><kbd className="kbd">{MOD}</kbd> <kbd className="kbd">O</kbd></span></button>
+          <button role="menuitem" className="menu-item" onClick={run(saveProjectFile)}><Download size={16} aria-hidden />Save<span className="end"><kbd className="kbd">{MOD}</kbd> <kbd className="kbd">S</kbd></span></button>
           <div className="menu-sep" role="separator" />
-          <button role="menuitem" className="menu-item" onClick={run(() => setRenaming(true))}><Pencil size={16} aria-hidden />Rename project</button>
+          <button role="menuitem" className="menu-item" onClick={run(() => setRenaming(true))}><Pencil size={16} aria-hidden />Rename</button>
         </div>
       )}
     </div>

@@ -46,5 +46,14 @@
 @keyframes lensIn { from { opacity: 0; transform: translateY(4px); } }
 
 @media (max-width: 760px) {
-  .root { left: 10px; bottom: 72px; }
+  .root { left: 10px; bottom: 72px; max-width: calc(100vw - 150px); }
+  .legend { display: none; }
+  .menu { max-width: calc(100vw - 20px); }
+  .swatch { width: 56px; }
 }
+@media (pointer: coarse) {
+  .pill { height: 40px; }
+  .swatch { min-height: 56px; }
+}
+.pill:focus-visible, .swatch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .menu, .legend { animation: none; } }

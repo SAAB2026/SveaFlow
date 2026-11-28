@@ -4,7 +4,8 @@ import { useStore } from '../core/store';
 import type { Item, DimSource } from '../core/types';
 import * as A from '../core/actions';
 import { stationLoad } from '../analysis/station';
-import { itemStatus, sizeClass, REASON_LABEL, STATUS_COLOR, type Status } from '../analysis/status';
+import { itemStatus, sizeClass, REASON_LABEL, REASON_STATUS, SIZE_HINT, STATUS_COLOR, type Status } from '../analysis/status';
+import { useRadial } from './RadialMenu';
 import s from './Inspector.module.css';
 
 const STATUS_WORD: Record<Status, string> = { ok: 'Ready', tight: 'Tight', blocked: 'Blocked' };
@@ -59,6 +60,9 @@ function Act({ title, onClick, children, danger, on, disabled }: {
 }
 
 function Actions({ items }: { items: Item[] }) {
+  // The radial menu offers the same buttons; show them in one place at a time.
+  const radial = useRadial(st => !!st.open);
+  if (radial) return null;
   const allLocked = items.every(i => i.locked);
   const ids = items.map(i => i.id);
   return (
@@ -96,9 +100,9 @@ function Single({ item }: { item: Item }) {
           <StIcon size={11} strokeWidth={3} aria-hidden />{STATUS_WORD[st.status]}
         </span>
         {st.reasons.map(r => (
-          <span key={r} className={s.tag} style={{ ['--c' as string]: STATUS_COLOR[st.status === 'ok' ? 'tight' : st.status] }}>{REASON_LABEL[r]}</span>
+          <span key={r} className={s.tag} style={{ ['--c' as string]: STATUS_COLOR[REASON_STATUS[r]] }}>{REASON_LABEL[r]}</span>
         ))}
-        <span className={s.size} title="Size class">{sizeClass(item.size)}</span>
+        <span className={s.size} title={SIZE_HINT[sizeClass(item.size)]}>{sizeClass(item.size)}</span>
       </div>
       <Actions items={[item]} />
       <button className={s.more} aria-expanded={open} onClick={() => setOpen(o => !o)}>
@@ -139,10 +143,15 @@ function Single({ item }: { item: Item }) {
   );
 }
 
+const MAX_CHIPS = 8;
+
 function Multi({ items }: { items: Item[] }) {
   return (
     <>
-      <div className={s.head}><span className={s.multi}>{items.length} items</span></div>
+      <div className={s.head + ' ' + s.labels}>
+        {items.slice(0, MAX_CHIPS).map(i => <span key={i.id} className={s.chip}>{i.label}</span>)}
+        {items.length > MAX_CHIPS && <span className={s.src}><span aria-hidden>…</span><span className="sr-only">and {items.length - MAX_CHIPS} more</span></span>}
+      </div>
       <Actions items={items} />
     </>
   );
@@ -152,7 +161,8 @@ export default function Inspector() {
   const selection = useStore(st => st.selection);
   const panel = useStore(st => st.panel);
   const allItems = useStore(st => st.project.items);
-  if (!selection.length || panel !== 'none') return null;
+  const outside = useStore(st => st.view === 'site' || st.view === 'world');
+  if (!selection.length || panel !== 'none' || outside) return null;
   const items = allItems.filter(i => selection.includes(i.id));
   if (!items.length) return null;
   return (

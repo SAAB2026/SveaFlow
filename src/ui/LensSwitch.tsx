@@ -15,7 +15,7 @@ const SWATCH: Record<LensId, string> = {
   blueprint: 'repeating-linear-gradient(0deg, transparent 0 5px, rgba(98,214,255,.75) 5px 6px), repeating-linear-gradient(90deg, #0d1f3c 0 5px, rgba(98,214,255,.75) 5px 6px)',
 };
 
-const BUILDING_VIEWS = new Set(['plan', 'orbit', 'walk']);
+const BUILDING_VIEWS = new Set(['plan', 'orbit']);
 
 const typing = (t: EventTarget | null) => {
   const el = t as HTMLElement | null;

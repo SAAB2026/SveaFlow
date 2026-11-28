@@ -11,7 +11,7 @@
 .hub { fill: var(--panel, #fff); stroke: var(--line, rgba(15, 23, 42, .08)); }
 
 .icon { position: absolute; width: 24px; height: 24px; display: grid; place-items: center; color: var(--ink); pointer-events: none; transition: color 120ms ease-out, transform 120ms ease-out; }
-.iconOn { color: #fff; transform: scale(1.12); }
+.iconOn { color: var(--accent-ink, #fff); transform: scale(1.12); }
 .icon.off { color: var(--muted); opacity: .5; transform: none; }
 
 .label { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: 58px; font-size: 10px; font-weight: 600; line-height: 1.1; text-align: center; color: var(--ink); pointer-events: none; }

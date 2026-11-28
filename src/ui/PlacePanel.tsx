@@ -172,7 +172,7 @@ function Panel() {
             <X size={14} aria-hidden />
           </button>
         )}
-        <button type="button" className={s.use} disabled={!changed} onClick={() => commitLocation(shown)}>Use this location</button>
+        <button type="button" className={s.use} disabled={!changed} onClick={() => commitLocation(shown)}>Use location</button>
       </div>
 
       <label className={s.north}>

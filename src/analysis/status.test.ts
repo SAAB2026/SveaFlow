@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Item, Project } from '../core/types';
 import { sampleWorkshop } from '../data/sampleWorkshop';
 import { findConflicts } from './checks';
-import { allStatuses, clearanceSides, corridorStretches, hallStatus, itemStatus, REASON_LABEL, sizeClass } from './status';
+import { allStatuses, clearanceSides, corridorStretches, hallStatus, itemStatus, REASON_LABEL, SIZE_HINT, sizeClass } from './status';
 
 const byLabel = (p: Project, label: string) => p.items.find(i => i.label === label)!;
 const move = (p: Project, label: string, patch: Partial<Item>): Project => ({
@@ -86,5 +86,9 @@ describe('labels and size classes', () => {
     expect(sizeClass({ w: 2.6, d: 1.8, h: 2 })).toBe('L');
     expect(sizeClass({ w: 4, d: 3 })).toBe('XL');
     expect(sizeClass(byLabel(sampleWorkshop(), 'M1'))).toBe('L');
+  });
+
+  it('explains every size class in its tooltip', () => {
+    for (const c of ['S', 'M', 'L', 'XL'] as const) expect(SIZE_HINT[c]).toMatch(/^Size: footprint .*m²/);
   });
 });

@@ -3,7 +3,7 @@ import { Search, ChevronRight, Upload, FileImage, Loader2, X } from 'lucide-reac
 import { useStore } from '../core/store';
 import type { AssetDef, Category } from '../core/types';
 import { CATALOG, CAD_ASSETS } from '../catalog/catalog';
-import { sizeClass } from '../analysis/status';
+import { sizeClass, SIZE_HINT } from '../analysis/status';
 import { siteGroups, isSiteAsset, moverOf, type SiteGroupId } from '../catalog/siteCatalog';
 import { importCadFile } from '../import/cad';
 import AssetThumb from '../render/AssetThumb';
@@ -44,8 +44,8 @@ const Thumb = ({ asset, size }: { asset: AssetDef; size: number }) =>
 
 export default function Catalog() {
   const library = useStore(st => st.project.library);
-  const onSite = useStore(st => st.view === 'site');
-  const count = useStore(st => (st.view === 'site' ? st.project.buildings.length + st.project.site.elements.length : st.project.items.length));
+  // The world view zooms out past the site, so it offers the site library too.
+  const onSite = useStore(st => st.view === 'site' || st.view === 'world');
   const placing = useStore(st => st.placing);
   const tab = useStore(st => st.sidebarTab);
   const set = useStore(st => st.set);
@@ -113,10 +113,13 @@ export default function Catalog() {
     toast('Click to place');
   };
 
+  /** Site things are placed in the site view, so a pick from the world view flies there. */
+  const toSite = () => (useStore.getState().view === 'world' ? { view: 'site' as const } : {});
+
   const pick = (a: AssetDef) => {
     if (moverOf(a.id)) { set({ panel: 'flow', placing: null }); return; }
     if (useStore.getState().placing?.id === a.id) { set({ placing: null }); return; }
-    set({ placing: a, tool: 'select' });
+    set({ placing: a, tool: 'select', ...toSite() });
     hint(isSiteAsset(a));
   };
 
@@ -128,7 +131,7 @@ export default function Catalog() {
     e.dataTransfer.effectAllowed = 'copy';
     const tile = e.currentTarget.querySelector<HTMLElement>('[data-tile]');
     if (tile) e.dataTransfer.setDragImage(tile, tile.offsetWidth / 2, tile.offsetHeight / 2);
-    set({ placing: a, tool: 'select' });
+    set({ placing: a, tool: 'select', ...toSite() });
   };
 
   const showPeek = (a: AssetDef, el: HTMLElement) => {
@@ -149,7 +152,8 @@ export default function Catalog() {
       apply({ t: 'addAsset', asset }, `Import ${asset.name}`);
       setQ('');
       setClosed(c => { const n = new Set(c); n.delete('cad'); return n; });
-      if (useStore.getState().view === 'site') { toast(`${asset.name} added to the library`); return; }
+      const v = useStore.getState().view;
+      if (v === 'site' || v === 'world') { toast(`${asset.name} added to the library`); return; }
       set({ placing: asset, tool: 'select', sidebarTab: 'library' });
       hint(false);
     } catch (e) {
@@ -174,7 +178,7 @@ export default function Catalog() {
       <div className={s.tabs} data-tab={tab} role="tablist" aria-label="Sidebar view">
         <button role="tab" aria-selected={tab === 'library'} className={`${s.tab} ${tab === 'library' ? s.tabOn : ''}`} onClick={() => set({ sidebarTab: 'library' })}>Library</button>
         <button role="tab" aria-selected={tab === 'hall'} className={`${s.tab} ${tab === 'hall' ? s.tabOn : ''}`} onClick={() => { hidePeek(); set({ sidebarTab: 'hall' }); }}>
-          {onSite ? 'On site' : 'In building'} <span className={s.tabCount}>{count}</span>
+          {onSite ? 'On site' : 'In building'}
         </button>
       </div>
 
@@ -213,13 +217,14 @@ export default function Catalog() {
                         onClick={() => pick(a)}
                         draggable={!mover}
                         onDragStart={e => onDragStart(e, a)}
+                        onDragEnd={e => { if (e.dataTransfer.dropEffect === 'none' && useStore.getState().placing?.id === a.id) set({ placing: null }); }}
                         onMouseEnter={e => showPeek(a, e.currentTarget)}
                         onMouseLeave={hidePeek}
                         aria-pressed={mover ? undefined : placing?.id === a.id}
                       >
                         <span className={s.tile} data-tile><Thumb asset={a} size={36} /></span>
                         <span className={s.name}>{a.name}</span>
-                        {a.category !== ('site' as typeof a.category) && !mover && <span className={s.size} title={`Size ${size}`}>{size}</span>}
+                        {a.category !== ('site' as typeof a.category) && !mover && <span className={s.size} title={SIZE_HINT[size]}>{size}</span>}
                       </button>
                     );
                   })}

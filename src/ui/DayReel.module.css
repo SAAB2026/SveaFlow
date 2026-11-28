@@ -118,9 +118,22 @@
 .toggle[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
 
 @media (max-width: 760px) {
-  .reel { bottom: 70px; grid-template-columns: auto auto minmax(0, 1fr); padding: 8px 10px; column-gap: 8px; }
-  .speed { grid-column: 3; grid-row: 3; justify-self: end; }
-  .foot { grid-column: 1 / 3; grid-row: 3; }
+  .reel { left: 8px; right: 8px; width: auto; transform: none; bottom: 116px; grid-template-columns: auto minmax(0, 1fr) auto; padding: 8px 10px; column-gap: 10px; animation-name: reelInM; }
+  .play { grid-column: 1; grid-row: 1; }
+  .clock { grid-column: 2; grid-row: 1; }
+  .speed { grid-column: 3; grid-row: 1; justify-self: end; }
+  .track { grid-column: 1 / -1; grid-row: 2; }
+  .foot { grid-column: 1 / -1; grid-row: 3; flex-wrap: wrap; }
   .note { display: none; }
-  .toggle { right: 10px; bottom: 74px; }
+  .toggle { right: 10px; bottom: 72px; }
 }
+@keyframes reelInM { from { opacity: 0; transform: translateY(8px); } }
+@media (pointer: coarse) {
+  .chip { height: 32px; padding: 0 12px; }
+  .scen { height: 36px; padding: 0 12px; }
+  .play { width: 44px; height: 44px; }
+  .track { height: 44px; }
+  .toggle { height: 40px; }
+}
+.chip:focus-visible, .scen:focus-visible, .play:focus-visible, .toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .reel { animation: none; } }

@@ -589,6 +589,8 @@ export default function CameraRig() {
 
   useEffect(() => {
     if (firstHall.current) { firstHall.current = false; return; }
+    // While a wall is being dragged the camera holds still; it refits once on release via the committed size.
+    if (useStore.getState().gestureBase) return;
     orbitSaved.current = null;
     planSaved.current = null;
     auto.current = { ...auto.current, orbit: true, plan: true, walk: true };

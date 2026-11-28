@@ -2,7 +2,8 @@ import { useEffect } from 'react';
 import { useStore } from '../core/store';
 import type { Id, ViewMode } from '../core/types';
 import * as A from '../core/actions';
-import { buildingKey, enterBuildingView, hand, turnHeld } from '../render/fx/state';
+import { buildingKey, enterBuildingView, finishSpringBack, hand, turnHeld } from '../render/fx/state';
+import { isSiteAsset } from '../catalog/siteCatalog';
 import { holdRecent } from './Hotbar';
 import { openRadialOnSelection } from './RadialMenu';
 import * as sfx from './sfx';
@@ -35,6 +36,8 @@ export function useShortcuts() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (isTyping(e.target)) return;
+      // A spring-back still gliding settles first, so the next edit starts from where things rest.
+      if (!/^(Shift|Control|Meta|Alt)$/.test(e.key)) finishSpringBack();
       const s = useStore.getState();
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
@@ -49,11 +52,15 @@ export function useShortcuts() {
         return;
       }
 
+      const inside = s.view === 'plan' || s.view === 'orbit' || s.view === 'walk';
+
       if (mod) {
+        // While something is carried, undo puts it back where it was picked up instead.
+        if (hand.cancel && (key === 'z' || key === 'y')) { handled(); hand.cancel(); return; }
         if (key === 'z' && !e.shiftKey) { handled(); if (s.past.length) { s.undo(); sfx.undo(); } }
         else if ((key === 'z' && e.shiftKey) || key === 'y') { handled(); if (s.future.length) { s.redo(); sfx.redo(); } }
-        else if (key === 'a') { handled(); s.select(s.project.items.map(i => i.id)); }
-        else if (key === 'd') { handled(); A.duplicate(ids); }
+        else if (key === 'a' && inside) { handled(); s.select(s.project.items.map(i => i.id)); }
+        else if (key === 'd' && inside) { handled(); A.duplicate(ids); }
         return;
       }
       if (e.altKey) return;
@@ -63,7 +70,10 @@ export function useShortcuts() {
         handled();
         const i = VIEW_CYCLE.indexOf(s.view);
         const next = i < 0 ? VIEW_CYCLE[0] : VIEW_CYCLE[(i + (e.shiftKey ? -1 : 1) + VIEW_CYCLE.length) % VIEW_CYCLE.length];
-        s.set({ view: next, hover: null });
+        // Leaving the building for the site drops the equipment selection and anything held for the hall.
+        const outside = next === 'site';
+        s.set({ view: next, hover: null, ...(outside && s.placing && !isSiteAsset(s.placing) ? { placing: null } : {}) });
+        if (outside && ids.length) s.select([]);
         return;
       }
 
@@ -90,7 +100,7 @@ export function useShortcuts() {
         case 'Backspace': {
           const bid = s.view === 'site' ? s.selection.map(buildingKey).find((x): x is Id => !!x) : null;
           if (bid) { handled(); A.removeBuilding(bid); return; }
-          if (!free.length) return;
+          if (!free.length || !inside) return;
           handled();
           A.remove(ids);
           return;

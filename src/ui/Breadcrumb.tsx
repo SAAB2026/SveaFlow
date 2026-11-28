@@ -10,6 +10,8 @@ import s from './Breadcrumb.module.css';
 // Where am I: Site › Building › Room. Each crumb is also the switcher for its level.
 
 const ROOM_KINDS: ZoneKind[] = ['room', 'work', 'loading', 'storage'];
+const ENTERED_KEY = 'sveaflow:entered';
+const readEntered = () => { try { return localStorage.getItem(ENTERED_KEY) === '1'; } catch { return false; } };
 
 export default function Breadcrumb() {
   const view = useStore(st => st.view);
@@ -29,6 +31,13 @@ export default function Breadcrumb() {
     });
   }, [open]);
   useEffect(() => { if (view === 'site') setOpen('none'); }, [view]);
+  // The double-click hint is only needed until the first time a building is entered.
+  const [entered, setEntered] = useState(readEntered);
+  useEffect(() => {
+    if (entered || (view !== 'plan' && view !== 'orbit' && view !== 'walk')) return;
+    setEntered(true);
+    try { localStorage.setItem(ENTERED_KEY, '1'); } catch { /* storage blocked */ }
+  }, [view, entered]);
 
   const atWorld = view === 'world';
   const atSite = view === 'site' || atWorld;
@@ -40,7 +49,8 @@ export default function Breadcrumb() {
     const st = useStore.getState();
     setOpen('none');
     st.select([]);
-    st.set({ view: 'site', placing: null });
+    // Land framed on the building just left; this also drops a room focus that would outlive the visit.
+    st.set({ view: 'site', placing: null, focus: { kind: 'building', id: st.project.activeBuildingId, t: Date.now() } });
   };
   const enter = (id: string) => {
     const st = useStore.getState();
@@ -59,7 +69,7 @@ export default function Breadcrumb() {
     <nav ref={root} className={s.root} aria-label="Location">
       <ol className={`pill ${s.pill}`}>
         <li className={s.li}>
-          <button className={`${s.crumb} ${atWorld ? s.current : ''}`} onClick={() => { setOpen('none'); useStore.getState().set({ view: 'world', placing: null }); }} aria-current={atWorld ? 'page' : undefined} title="World map">
+          <button className={`${s.crumb} ${atWorld ? s.current : ''}`} onClick={() => { setOpen('none'); useStore.getState().set({ view: 'world', placing: null, focus: null }); }} aria-current={atWorld ? 'page' : undefined} title="World map">
             <Globe2 size={15} aria-hidden className={s.icon} />
           </button>
         </li>
@@ -141,9 +151,9 @@ export default function Breadcrumb() {
         )}
       </ol>
 
-      {view === 'site' && (
+      {view === 'site' && !entered && (
         <span className={s.hint}>
-          <MousePointerClick size={14} aria-hidden />Double-click a building to enter
+          <MousePointerClick size={14} aria-hidden />Double-click to enter
         </span>
       )}
     </nav>

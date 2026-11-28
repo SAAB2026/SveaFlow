@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { MoreHorizontal, History, Waypoints, Moon, Sun, Volume2, VolumeX, Keyboard } from 'lucide-react';
+import { MoreHorizontal, History, Waypoints, Moon, Sun, Volume2, VolumeX, Keyboard, Play, Sparkles, Share, CloudSun, Globe2, PencilRuler } from 'lucide-react';
+import { openHallEditor } from './HallEditor';
 import { useStore } from '../core/store';
 
 const KEYS: [string, string[]][] = [
@@ -23,11 +24,14 @@ const KEYS: [string, string[]][] = [
   ['Ask', ['/']],
 ];
 
-export default function OverflowMenu() {
+type Props = { folded?: { present: boolean; share: boolean; ask: boolean }; onPresent?: () => void; onAsk?: () => void; onShare?: () => void };
+
+export default function OverflowMenu({ folded, onPresent, onAsk, onShare }: Props = {}) {
   const [open, setOpen] = useState<'none' | 'menu' | 'keys'>('none');
   const ref = useRef<HTMLDivElement>(null);
   const btn = useRef<HTMLButtonElement>(null);
   const panel = useStore(s => s.panel);
+  const view = useStore(s => s.view);
   const theme = useStore(s => s.theme);
   const muted = useStore(s => s.muted);
   const set = useStore(s => s.set);
@@ -69,11 +73,38 @@ export default function OverflowMenu() {
 
       {open === 'menu' && (
         <div className="menu" role="menu" aria-label="More" onKeyDown={onMenuKey}>
+          {folded?.ask && (
+            <button role="menuitem" className="menu-item" onClick={act(() => onAsk?.())}>
+              <Sparkles size={16} aria-hidden />Ask<span className="end"><kbd className="kbd">/</kbd></span>
+            </button>
+          )}
+          {folded?.present && (
+            <button role="menuitem" className="menu-item" onClick={act(() => onPresent?.())}>
+              <Play size={16} aria-hidden />Present
+            </button>
+          )}
+          {folded?.share && (
+            <button role="menuitem" className="menu-item" onClick={act(() => onShare?.())}>
+              <Share size={16} aria-hidden />Share
+            </button>
+          )}
+          {(folded?.ask || folded?.present || folded?.share) && <div className="menu-sep" role="separator" />}
           <button role="menuitem" className="menu-item" onClick={act(() => set({ panel: panel === 'proposals' ? 'none' : 'proposals' }))}>
             <History size={16} aria-hidden />Versions
           </button>
           <button role="menuitem" className="menu-item" onClick={act(() => set(panel === 'flow' ? { panel: 'none' } : { panel: 'flow', showFlow: true }))}>
             <Waypoints size={16} aria-hidden />Flow details
+          </button>
+          <button role="menuitem" className="menu-item" onClick={act(() => set(panel === 'env' ? { panel: 'none' } : { panel: 'env', view: 'site' }  /* sun, wind and climate are drawn on the site */))}>
+            <CloudSun size={16} aria-hidden />Sun &amp; climate
+          </button>
+          {(view === 'plan' || view === 'orbit') && (
+            <button role="menuitem" className="menu-item" onClick={act(() => openHallEditor())}>
+              <PencilRuler size={16} aria-hidden />Edit building
+            </button>
+          )}
+          <button role="menuitem" className="menu-item" onClick={act(() => set({ view: 'world', panel: 'none' }))}>
+            <Globe2 size={16} aria-hidden />Place on map
           </button>
           <div className="menu-sep" role="separator" />
           <button role="menuitem" className="menu-item" onClick={act(() => set({ theme: theme === 'dark' ? 'light' : 'dark' }))}>

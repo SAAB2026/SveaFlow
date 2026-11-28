@@ -1,0 +1,25 @@
+/* Sits just left of the Day chip; takes its corner when the chip is hidden (walk view). */
+.btn {
+  position: absolute; right: 96px; bottom: 16px; z-index: 20;
+  display: inline-flex; align-items: center; gap: 6px;
+  height: var(--h-control); padding: 0 14px 0 11px;
+  border: 1px solid var(--line); border-radius: 999px;
+  background: var(--panel); color: var(--ink);
+  font-weight: 600; cursor: pointer;
+  box-shadow: var(--shadow);
+  animation: vrIn var(--fast) var(--ease);
+  transition: transform var(--fast) var(--ease), background var(--fast), color var(--fast);
+}
+.btn[data-solo] { right: 16px; }
+.btn:active { transform: scale(.94); }
+.btn[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+.btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+@keyframes vrIn { from { opacity: 0; transform: translateY(6px); } }
+
+@media (max-width: 760px) {
+  .btn { right: 90px; bottom: 72px; }
+  .btn[data-solo] { right: 10px; }
+}
+@media (pointer: coarse) { .btn { height: 40px; } }
+@media (prefers-reduced-motion: reduce) { .btn { animation: none; } }

@@ -65,7 +65,7 @@
 
 .apply {
   margin-top: auto; align-self: flex-start; font: inherit; font-weight: 600; cursor: pointer;
-  height: 36px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--accent); background: var(--accent); color: #fff;
+  height: 36px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-ink);
 }
 .apply:hover:not(:disabled) { filter: brightness(1.08); }
 .apply:disabled { cursor: not-allowed; background: transparent; border-color: var(--line); color: var(--muted); }

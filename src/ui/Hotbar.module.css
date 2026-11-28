@@ -5,4 +5,5 @@
 .badge { position: absolute; right: 3px; bottom: 3px; min-width: 12px; height: 12px; padding: 0 2px; box-sizing: border-box; display: grid; place-items: center; border-radius: 4px; font-size: 9px; font-weight: 600; line-height: 1; color: var(--muted); background: var(--panel); box-shadow: 0 0 0 1px var(--line); font-variant-numeric: tabular-nums; pointer-events: none; }
 .bar .slot.on .badge { color: var(--accent); }
 @media (max-width: 720px) { .bar, .bar + :global(.sep) { display: none; } }
+@media (pointer: coarse) { .bar .slot { width: 44px; height: 48px; } }
 @media (prefers-reduced-motion: reduce) { .bar { animation: none; } }

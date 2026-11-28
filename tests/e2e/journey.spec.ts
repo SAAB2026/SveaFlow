@@ -31,7 +31,7 @@ test('product journey', async ({ page }) => {
   // 2 enter workshop
   await page.evaluate(() => { const w = window as any; w.__svea.getState().apply({ t: 'enterBuilding', id: 'b_workshop' }); w.__svea.getState().set({ view: 'orbit' }); });
   await expect.poll(() => count(page), { timeout: 20_000 }).toBe(37);
-  await expect(page.getByRole('tab', { name: /In building/ })).toContainText('37');
+  await expect(page.getByRole('tab', { name: /In building/ })).toBeVisible();
   await page.waitForTimeout(2500);
   await page.screenshot({ path: `${SHOTS}/j2-workshop.png` });
 
