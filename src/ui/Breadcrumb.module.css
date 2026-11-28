@@ -2,7 +2,7 @@
   position: absolute; z-index: 25;
   top: 14px; left: calc(var(--stage-left, var(--sidebar-w, 280px)) + 16px);
   display: flex; align-items: center; gap: 8px;
-  max-width: calc((100vw - var(--stage-left, var(--sidebar-w, 280px))) / 2 - 16px - 118px);
+  max-width: calc((100vw - var(--stage-left, var(--sidebar-w, 280px))) / 2 - 16px - 104px);
   pointer-events: none;
 }
 .pill { height: var(--h-control, 36px); margin: 0; padding: 0 3px; list-style: none; gap: 0; min-width: 0; pointer-events: auto; }
@@ -56,3 +56,6 @@
   .hint { display: none; }
   .label { max-width: 110px; }
 }
+
+/* Laptop widths: tighter crumbs so the building name stays whole beside the view switch. */
+@media (max-width: 1365px) { .crumb { padding: 0 7px; gap: 5px; } }

@@ -58,7 +58,7 @@ export default function WalkHud() {
               aria-label={`Walk to ${t.tag ? `${t.tag}, ` : ''}${t.name}`}
               onClick={() => window.dispatchEvent(new CustomEvent(WALK_TO_EVENT, { detail: { id: t.id } }))}>
               <ArrowUpRight size={12} aria-hidden style={{ color: 'var(--accent)', flex: 'none' }} />
-              {t.tag && <span className={css.tag}>{t.tag}</span>}
+              {t.tag && !t.name.startsWith(t.tag) && <span className={css.tag}>{t.tag}</span>}
               <span className={css.name}>{t.name}</span>
             </button>
           ))}
@@ -69,7 +69,7 @@ export default function WalkHud() {
         <div className={`${css.pill} ${css.place}`} aria-live="polite">
           {!place.inside && <span className={css.near}>Near </span>}{place.name}
         </div>
-        <div className={`${css.pill} ${css.hint}`}>WASD · drag to look · Esc</div>
+        <div className={`${css.pill} ${css.hint}`}>WASD · drag to look · Esc to exit</div>
       </div>
     </div>
   );
