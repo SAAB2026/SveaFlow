@@ -9,6 +9,7 @@ import { itemStatus, REASON_LABEL, REASON_STATUS, STATUS_COLOR, type Status } fr
 import { useRadial } from './RadialMenu';
 import { useStory } from './StoryPanel';
 import { useInsights } from './Insights';
+import { useScoreOpen } from './ScoreBadge';
 import s from './Inspector.module.css';
 import CloseButton from './CloseButton';
 
@@ -258,7 +259,6 @@ function Single({ item }: { item: Item }) {
       <div className={s.head}>
         <span className={s.chip}>{item.label}</span>
         <Name value={item.name} onCommit={v => patch({ name: v })} />
-        <span className={s.src} title={item.provenance.note ?? item.provenance.file}>{SOURCE[item.provenance.source]}</span>
         <CloseButton onClick={() => useStore.getState().select([])} />
       </div>
       <div className={s.chips}>
@@ -269,6 +269,7 @@ function Single({ item }: { item: Item }) {
         {st.reasons.map(r => (
           <span key={r} className={s.tag} style={{ ['--c' as string]: STATUS_COLOR[REASON_STATUS[r]] }}>{REASON_LABEL[r]}</span>
         ))}
+        <span className={s.src} title={item.provenance.note ?? item.provenance.file}>{SOURCE[item.provenance.source]}</span>
       </div>
       <Actions items={[item]} />
       <button className={s.more} aria-expanded={open} onClick={() => setOpen(o => !o)}>
@@ -342,7 +343,8 @@ export default function Inspector() {
   const outside = useStore(st => st.view === 'site' || st.view === 'world');
   const story = useStory(st => st.open);
   const insights = useInsights(st => st.open);
-  if (!selection.length || panel !== 'none' || story || insights || outside) return null;
+  const score = useScoreOpen(st => st.open);
+  if (!selection.length || panel !== 'none' || story || insights || score || outside) return null;
   const items = allItems.filter(i => selection.includes(i.id));
   if (!items.length) return null;
   return (

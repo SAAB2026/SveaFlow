@@ -12,6 +12,7 @@
 .name:hover { border-color: var(--line); }
 .name:focus { outline: none; border-color: var(--accent); }
 .src { font-size: 11px; color: var(--muted); flex: none; cursor: default; }
+.chips > .src { margin-left: auto; align-self: center; }
 .labels { flex-wrap: wrap; margin-bottom: 8px; }
 .meta { margin: 4px 0 8px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .acts { display: flex; gap: 4px; margin-bottom: 6px; }

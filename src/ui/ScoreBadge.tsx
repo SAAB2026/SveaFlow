@@ -1,10 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ArrowUp, ArrowDown, Route, Footprints, TriangleAlert, Maximize, DoorOpen, Check, X, type LucideIcon } from 'lucide-react';
+import { create } from 'zustand';
 import { useStore } from '../core/store';
 import { layoutScore, scoreReason, type LayoutScore } from '../analysis/score';
 import { bottleneck } from '../analysis/station';
 import s from './ScoreBadge.module.css';
 import CloseButton from './CloseButton';
+
+/** True while the breakdown is open, so the inspector can step aside. */
+export const useScoreOpen = create<{ open: boolean }>(() => ({ open: false }));
 
 const R = 13;
 const CIRC = 2 * Math.PI * R;
@@ -89,6 +93,10 @@ export default function ScoreBadge() {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    useScoreOpen.setState({ open });
+    return () => useScoreOpen.setState({ open: false });
+  }, [open]);
   useEffect(() => {
     if (!open) return;
     const down = (e: PointerEvent) => { if (!root.current?.contains(e.target as Node)) setOpen(false); };
