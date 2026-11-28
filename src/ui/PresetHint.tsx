@@ -54,7 +54,9 @@ export default function PresetHint() {
     const tick = setInterval(place, 400);
     addEventListener('resize', place);
     // The project menu opening is the goal: watch the button's expanded state.
-    const mo = new MutationObserver(() => {
+    const mo = new MutationObserver(list => {
+      // Folding the library away also means the menu has been found: retire the hint instead of replaying it.
+      if (list.some(m => (m.target as Element).classList?.contains('rail-tab'))) { setPhase('leaving'); return; }
       if (document.querySelector(ANCHOR)?.getAttribute('aria-expanded') === 'true') setPhase('leaving');
     });
     mo.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['aria-expanded'] });
