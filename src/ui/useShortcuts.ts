@@ -164,7 +164,8 @@ export function useShortcuts() {
           sfx.pick();
           return;
         }
-        case 'v': s.set({ tool: 'select' }); return;
+        // A tap selects; holding V also talks to the pilot (bound in jarvis/voice/keys.ts), so repeats are ignored.
+        case 'v': if (!e.repeat) s.set({ tool: 'select' }); return;
         case 'x': s.set({ xray: !s.xray }); return;
         case 'f': { const on = !s.showFlow; s.set({ showFlow: on, animateFlow: on }); return; }
         case 'm': s.set({ tool: s.tool === 'measure' ? 'select' : 'measure', placing: null }); return;

@@ -2,17 +2,17 @@
 //
 // initVoice()      speaker registered and the hold-to-talk key bound; no microphone yet. Safe at app start.
 // startVoice()     also opens the microphone (call from a click), turns on wake-word listening and picks the engine.
-// pushToTalk(d)    for the mic button: true while pressed, false on release. Opens the mic on first use.
+// pushToTalk(d)    hold V or hold the cam: true while pressed, false on release. Opens the mic on first use.
 // setWake(on)      continuous listening for "pilot" / "jarvis".
 // stopVoice()      closes the microphone.
 
 import { registerSpeaker } from '../contract';
 import * as ears from './ears';
-import { bindPushToTalkKey, PTT_KEY } from './keys';
+import { bindPushToTalkKey, PTT_KEY, PTT_LABEL } from './keys';
 import { initMouth, speak, stop } from './mouth';
 
 export { useVoice, type VoiceProvider, type VoiceState } from './store';
-export { PTT_KEY };
+export { PTT_KEY, PTT_LABEL };
 export const stopVoice = ears.stopVoice;
 
 let unbindKey: (() => void) | null = null;

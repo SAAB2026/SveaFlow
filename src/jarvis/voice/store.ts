@@ -11,6 +11,8 @@ export interface VoiceState {
   level: number;
   /** Continuous listening for "pilot" / "jarvis" is on. */
   wake: boolean;
+  /** Hold-to-talk is pressed (key or cam). */
+  held: boolean;
 }
 
-export const useVoice = create<VoiceState>(() => ({ provider: 'none', listening: false, level: 0, wake: false }));
+export const useVoice = create<VoiceState>(() => ({ provider: 'none', listening: false, level: 0, wake: false, held: false }));

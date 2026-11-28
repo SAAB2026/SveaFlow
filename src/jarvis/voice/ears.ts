@@ -304,6 +304,7 @@ export function pushToTalk(down: boolean) {
 async function pttDown() {
   if (pttHeld || !useJarvis.getState().enabled) return;
   pttHeld = true;
+  useVoice.setState({ held: true });
   audioCtx(); // resume audio inside the key or click gesture
   // Pressing to talk takes the floor at once, like the mic button; waiting for the first words leaves the
   // pilot talking over the user (realtime partials only start after about two seconds of audio).
@@ -331,6 +332,7 @@ async function pttDown() {
 function pttUp() {
   if (!pttHeld) return;
   pttHeld = false;
+  useVoice.setState({ held: false });
   void pttSession?.release();
 }
 
@@ -492,6 +494,7 @@ export function stopVoice() {
   pttSession?.cancel();
   pttHeld = false;
   mic.stop();
+  useVoice.setState({ held: false });
   micOk = false;
   started = false;
   starting = null;
