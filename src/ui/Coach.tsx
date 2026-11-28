@@ -6,6 +6,7 @@ import { useAnalysis } from '../analysis/useAnalysis';
 import { useSimStore } from '../sim/simStore';
 import { useNav } from '../nav/navStore';
 import { useRadial } from './RadialMenu';
+import { useScoreOpen } from './ScoreBadge';
 import s from './Coach.module.css';
 import CloseButton from './CloseButton';
 
@@ -60,7 +61,7 @@ export default function Coach() {
     const tick = () => {
       const st = useStore.getState();
       const l = live.current;
-      if (l && st.view !== l.view) hide();
+      if (l && (st.view !== l.view || useScoreOpen.getState().open)) hide();
       if (live.current || !st.started || st.modal !== 'none' || document.body.dataset.presenting === '1') return;
       const v = st.view;
       const want = (id: string) => !seen(id) && (show(id), true);
@@ -82,7 +83,7 @@ export default function Coach() {
       hide();
     };
     const move = (e: PointerEvent) => { ptr.current = { x: e.clientX, y: e.clientY }; };
-    const unsub = [useStore.subscribe(tick), useSimStore.subscribe(tick), useNav.subscribe(tick)];
+    const unsub = [useScoreOpen.subscribe(tick), useStore.subscribe(tick), useSimStore.subscribe(tick), useNav.subscribe(tick)];
     const iv = setInterval(tick, 600);
     window.addEventListener('pointermove', move, { passive: true });
     for (const t of ['pointerdown', 'keydown', 'wheel']) window.addEventListener(t, act, { capture: true, passive: true });
