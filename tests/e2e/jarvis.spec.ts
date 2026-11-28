@@ -77,16 +77,17 @@ async function stubServer(page: Page) {
   });
 }
 
-/** Panel boxes against the other chrome: returns the names of anything they overlap. */
+/** Pilot cam, avatar, bubble and walk pill against the other chrome: returns the names of anything they overlap. */
 async function overlaps(page: Page): Promise<string[]> {
   return page.evaluate(() => {
-    const mine = Array.from(document.querySelectorAll('section[aria-label="Pilot"], section[aria-label="Pilot"] > *, button[aria-label="Show pilot"]'))
+    const mine = Array.from(document.querySelectorAll('[data-pilot], [data-pilot] > *'))
+      .filter(e => !e.classList.contains('sr-only') && getComputedStyle(e).visibility !== 'hidden')
       .map(e => e.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0);
     const vw = innerWidth, vh = innerHeight;
     const named = (el: Element) => el.getAttribute('aria-label') || el.getAttribute('title') || (el.textContent ?? '').trim().slice(0, 24) || el.tagName;
     const others: { name: string; r: DOMRect }[] = [];
     document.querySelectorAll('[data-chrome], .dock, .view-pill, .top-right, aside[aria-label="Sidebar"]').forEach(el => {
-      if (el.closest('section[aria-label="Pilot"]') || el.matches('button[aria-label="Show pilot"]')) return;
+      if (el.closest('[data-pilot]')) return;
       const r = el.getBoundingClientRect();
       if (r.width <= 0 || r.height <= 0 || r.width * r.height > vw * vh * 0.4) return;
       if (getComputedStyle(el).visibility === 'hidden' || getComputedStyle(el).opacity === '0') return;
@@ -165,10 +166,11 @@ test('pilot follows spoken commands', async ({ page }, info) => {
     const panel = page.locator('section[aria-label="Pilot"]');
     let rendered = true;
     if (p.reply) rendered &&= (await panel.getByText(p.reply, { exact: false }).count()) > 0;
-    // Steps that only repeat the reply are folded into it.
+    // Steps that only repeat the reply are folded into it; once the reply lands only failed steps stay up.
     const norm = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-    const own = p.steps.filter(st => !(p.reply && norm(p.reply).startsWith(norm(st.text)))).length;
-    rendered &&= (await panel.locator('[aria-label="Steps"] li').count()) === Math.min(own, after.view === 'walk' ? 3 : 4);
+    const settled = !!p.reply && p.phase !== 'thinking' && p.phase !== 'acting';
+    const own = p.steps.filter(st => !(p.reply && norm(p.reply).startsWith(norm(st.text))) && (!settled || st.status === 'failed')).length;
+    rendered &&= (await panel.locator('[aria-label="Steps"] li').count()) === Math.min(own, 3);
     if (!p.reply && !p.steps.length) rendered = false;
 
     results.push({
@@ -191,7 +193,7 @@ test('pilot follows spoken commands', async ({ page }, info) => {
     }
   }
 
-  // Walk view: the corner figure hides, steps and reply sit above the walk chips.
+  // Walk view: the cam folds to the round avatar (the pilot walks in the world), steps and reply sit above the walk chips.
   await page.waitForTimeout(800);
   await page.screenshot({ path: join(shots, 'walk-1440x900.png') });
   await page.setViewportSize({ width: 1280, height: 720 });
@@ -199,8 +201,8 @@ test('pilot follows spoken commands', async ({ page }, info) => {
   await page.screenshot({ path: join(shots, 'walk-1280x720.png') });
   const walkView = (await probe(page)).view;
   if (walkView === 'walk') {
-    const figure = await page.locator('section[aria-label="Pilot"] canvas, button[aria-label="Show pilot"]').count();
-    expect.soft(figure, 'corner pilot hidden in walk view').toBe(0);
+    expect.soft(await page.locator('[data-pilot] canvas').count(), 'no cam figure in walk view').toBe(0);
+    expect.soft(await page.locator('[data-pilot][data-avatar] button').count(), 'avatar in walk view').toBe(1);
     expect.soft(await overlaps(page), 'walk pill overlaps').toEqual([]);
   }
 

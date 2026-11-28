@@ -177,10 +177,14 @@ export interface PilotInput {
   stride: number;
   /** Reduced motion: no idle drift or breathing. */
   still: boolean;
+  /** Loudness of his speech 0..1, following each syllable. */
+  level: number;
+  /** Slow phrase energy of his speech 0..1. */
+  energy: number;
 }
 
 export function makeInput(): PilotInput {
-  return { gesture: 'idle', phase: 'idle', since: 99, t: 0, aim: null, look: new Vector3(0, 0, 1), walk: 0, stride: 0, still: false };
+  return { gesture: 'idle', phase: 'idle', since: 99, t: 0, aim: null, look: new Vector3(0, 0, 1), walk: 0, stride: 0, still: false, level: 0, energy: 0 };
 }
 
 /** Gesture the body shows: phases fill in when no gesture is set, and one-shot gestures fall back once done. */
@@ -222,7 +226,7 @@ export function targetPose(inp: PilotInput, out: Pose): Pose {
     out.headYaw = clamp(lookYaw * 0.9, -1, 1);
     out.headPitch = clamp(lookPitch * 0.6, -0.4, 0.4) + 0.06;
     out.headRoll = -0.18;
-    out.spinePitch += 0.04;
+    out.spinePitch += 0.08; // lean in
     vEar.set(0.16, 0.1, 0).applyEuler(E.set(out.headPitch, out.headYaw, out.headRoll, 'YXZ'));
     vH.set(vEar.x + 0.03, vEar.y + DIM.neckY - 0.12, vEar.z + 0.09);
     solveArm(1, vH, vPole.set(0.25, -1, 0.55), vPalm.set(-1, 0, -0.1), tmpA);
@@ -231,8 +235,8 @@ export function targetPose(inp: PilotInput, out: Pose): Pose {
     out.lWristFlex = 0.1;
   } else if (g === 'think') {
     // Right fist under the mask chin, left forearm across the waist, head turned up and aside.
-    out.headYaw = 0.28;
-    out.headPitch = -0.12;
+    out.headYaw = 0.3;
+    out.headPitch = -0.16;
     out.headRoll = 0.06;
     out.spinePitch += 0.03;
     vEar.set(0, 0.03, 0.15).applyEuler(E.set(out.headPitch, out.headYaw, out.headRoll, 'YXZ'));
@@ -306,18 +310,13 @@ export function addMotion(inp: PilotInput, p: Pose, freeL = 1, freeR = 1): Pose 
     const b = 0.5 + 0.5 * Math.sin((TAU * t) / 4.2);
     p.breath += b;
     p.spinePitch += 0.012 * (b - 0.5);
-    p.headYaw += 0.04 * Math.sin((TAU * t) / 9.3);
-    p.headPitch += 0.025 * Math.sin((TAU * t) / 6.1);
+    p.headYaw += 0.05 * Math.sin((TAU * t) / 9.3) + 0.02 * Math.sin((TAU * t) / 3.7 + 1);
+    p.headPitch += 0.03 * Math.sin((TAU * t) / 6.1);
+    p.headRoll += 0.02 * Math.sin((TAU * t) / 7.7 + 2);
     if (g === 'think') p.headYaw += 0.08 * Math.sin((TAU * t) / 5);
   } else p.breath += 0.5;
 
-  if (g === 'talk' || inp.phase === 'speaking') {
-    p.headPitch += 0.055 * Math.sin(TAU * 1.8 * t) + 0.025 * Math.sin(TAU * 2.9 * t + 1);
-    if (g === 'talk') {
-      p.rElbow += 0.1 * Math.sin(TAU * 1.8 * t + 0.5);
-      p.rSwing += 0.05 * Math.sin(TAU * 1.8 * t);
-    }
-  }
+  if (g === 'talk' || inp.phase === 'speaking') talkMotion(inp, p, g === 'talk');
   if (inp.gesture === 'nod' && since < NOD_S) {
     p.headPitch += 0.3 * Math.sin((Math.PI * since) / NOD_S) * Math.sin(TAU * 2.2 * since);
   }
@@ -332,6 +331,26 @@ export function addMotion(inp: PilotInput, p: Pose, freeL = 1, freeR = 1): Pose 
   }
   gait(inp.walk, inp.stride, p, freeL, freeR);
   return plantFeet(p);
+}
+
+/**
+ * Head and hand motion while he talks, from his speech loudness: a nod with each phrase, a small bob on stressed
+ * syllables, and a slow sway so he never looks frozen between words.
+ */
+export function talkMotion(inp: Pick<PilotInput, 't' | 'level' | 'energy' | 'still'>, p: Pose, hands = true): Pose {
+  const { t, level, energy } = inp;
+  const sway = inp.still ? 0 : 1;
+  p.headPitch += 0.1 * energy + 0.07 * (level - energy) - 0.02;
+  p.headRoll += sway * 0.035 * Math.sin(TAU * 0.37 * t + 0.8) * (0.5 + energy);
+  p.headYaw += sway * 0.05 * Math.sin(TAU * 0.23 * t + 2);
+  p.spinePitch += 0.02 * energy;
+  p.breath += 0.5 * energy;
+  if (hands) {
+    p.rElbow += 0.16 * energy + 0.1 * (level - energy);
+    p.rSwing += 0.08 * energy;
+    p.rWristFlex += 0.15 * (level - energy);
+  }
+  return p;
 }
 
 /** Ankle height above the floor for one leg of a pose (pelvis tilt and leg angles; small spine effects ignored). */

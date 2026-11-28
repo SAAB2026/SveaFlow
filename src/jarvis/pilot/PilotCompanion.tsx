@@ -7,7 +7,8 @@ import { useStore } from '../../core/store';
 import { walkState } from '../../render/WalkMode';
 import { useWorld } from '../../render/scene/world';
 import { useJarvis, type PlanPoint } from '../contract';
-import { applyPose, fingertip } from './model';
+import { applyFace, applyPose, fingertip } from './model';
+import { stepFace } from './face';
 import {
   HEAD_H, SHOULDER_R, beamLevel, effectiveGesture, followBusy, headingToRotY, makeFollow, pickSpot, restHeading,
   snapFollow, stepFollow, stepRig, towardLocal,
@@ -49,6 +50,8 @@ function Projector() {
 }
 
 const HEAD = { x: 0, y: HEAD_H, z: 0 };
+/** The world is lit far brighter than his cam; this keeps his colours the same. */
+const WORLD_EXPOSURE = 0.66;
 /** Seconds between searches for a free spot. */
 const SEARCH_S = 0.12;
 const noRaycast = () => {};
@@ -92,7 +95,7 @@ function makeBeam() {
 }
 
 function Companion() {
-  const { model, rig, inp } = useFigure(true);
+  const { model, rig, inp, face: mood } = useFigure(true, WORLD_EXPOSURE);
   const invalidate = useThree(s => s.invalidate);
   const follow = useMemo(makeFollow, []);
   const beam = useMemo(makeBeam, []);
@@ -106,6 +109,10 @@ function Companion() {
   useFrame(({ camera }, delta) => {
     const s = useJarvis.getState();
     readJarvis(inp, s);
+    // Standing idle he renders only on demand, so glints start on their own only while he talks, listens or walks.
+    const faceActive = stepFace(mood, { phase: s.phase, t: inp.t, still: inp.still, glints: s.phase !== 'idle' || followBusy(follow) }, delta);
+    inp.level = mood.level;
+    inp.energy = mood.energy;
     const cam = { x: walkState.x, y: walkState.y, yaw: walkState.yaw };
     const project = useStore.getState().project, site = walkState.site;
     const free = (x: number, y: number) => spotFree(project, site, cam, { x, y });
@@ -139,7 +146,8 @@ function Companion() {
     inp.aim = aiming ? towardLocal(follow.x, follow.y, rotY, SHOULDER_R, v.target.x, v.target.y, v.target.z, v.aim) : null;
     inp.walk = follow.walk;
     inp.stride = follow.stride;
-    let active = stepRig(rig, inp, delta);
+    let active = stepRig(rig, inp, delta) || faceActive;
+    applyFace(model, mood);
     applyPose(model, rig.shown);
 
     const level = s.target && follow.opacity > 0.5 ? beamLevel(s.gesture, inp.since) : 0;

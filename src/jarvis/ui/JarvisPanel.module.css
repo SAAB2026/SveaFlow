@@ -1,77 +1,139 @@
-/* Pilot corner: bottom-left of the stage, above the mini-map. `bottom` is set inline from the map's position. */
-.corner, .helmet {
+/* Pilot cam, bottom-right of the stage. right, bottom and --cam (its size) are set inline from place.ts. */
+.cam {
   position: absolute; z-index: 19;
-  left: calc(var(--stage-left, var(--sidebar-w, 280px)) + 16px);
-  transition: bottom var(--med) var(--ease), opacity 300ms var(--ease);
-}
-.corner {
-  display: flex; align-items: flex-end; gap: 8px;
-  pointer-events: none;
-  animation: jIn 200ms var(--ease); transform-origin: bottom left;
-}
-
-.figure { flex: none; position: relative; pointer-events: none; }
-.placeholder {
-  display: grid; place-items: end center; padding-bottom: 18px; box-sizing: border-box;
-  color: var(--muted); opacity: .45;
+  width: var(--cam); height: var(--cam);
+  transition: right var(--med) var(--ease), bottom var(--med) var(--ease), opacity 300ms var(--ease);
 }
 
 .glass {
-  background: color-mix(in srgb, var(--panel) 84%, transparent);
+  background: color-mix(in srgb, var(--panel) 80%, transparent);
   -webkit-backdrop-filter: blur(14px) saturate(1.2); backdrop-filter: blur(14px) saturate(1.2);
-  border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow);
+  border: 1px solid var(--line); box-shadow: var(--shadow);
 }
 
-.strip {
+.card {
   composes: glass;
-  position: relative; pointer-events: auto;
-  width: 248px; padding: 6px 6px 6px 6px; box-sizing: border-box;
-  display: grid; grid-template-columns: 30px minmax(0, 1fr); column-gap: 8px; align-items: start;
+  position: relative; width: 100%; height: 100%; box-sizing: border-box;
+  border-radius: 16px; overflow: hidden;
+  background-image: radial-gradient(110% 80% at 50% 22%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 72%);
+  animation: jIn 200ms var(--ease); transform-origin: bottom right;
+  transition: border-color 160ms var(--ease), box-shadow 160ms var(--ease);
 }
-.micCol { position: relative; width: 30px; height: 30px; }
-.body { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.bar { display: flex; align-items: center; gap: 2px; min-width: 0; height: 30px; }
+.card[data-state='listen'] { border-color: var(--ok); box-shadow: 0 0 0 1px var(--ok), var(--shadow); }
+.card[data-state='speak'] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), var(--shadow); }
 
-.mic {
-  --lvl: 0;
-  flex: none; position: relative; display: grid; place-items: center;
-  width: 30px; height: 30px; padding: 0; border: 1px solid var(--line); border-radius: 50%;
-  background: var(--panel); color: var(--accent); cursor: pointer; touch-action: none;
-  box-shadow: 0 0 0 calc(var(--lvl) * 7px) var(--accent-soft);
-  transition: background var(--fast) var(--ease), color var(--fast), box-shadow 90ms linear;
+.bust { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+.placeholder { display: grid; place-items: center; color: var(--muted); opacity: .5; }
+
+/* The whole card is the talk button. */
+.talk {
+  position: absolute; inset: 0; z-index: 1;
+  padding: 0; border: 0; border-radius: inherit;
+  background: transparent; color: var(--ink); font: inherit;
+  cursor: pointer; touch-action: none; -webkit-user-select: none; user-select: none;
 }
-.mic:hover:not(:disabled) { border-color: var(--accent); }
-.mic[data-on] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
-.mic:disabled { color: var(--muted); cursor: default; opacity: .6; }
+.talk:disabled { cursor: default; }
+.talk:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+
+.chip {
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, .14);
+}
+
+/* Mic badge, top left: filled while listening; a grey dot marks basic mode. */
+.badge {
+  composes: chip;
+  position: absolute; left: 8px; top: 8px;
+  display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%;
+  color: var(--accent);
+  transition: background var(--fast) var(--ease), color var(--fast);
+}
+.badge[data-on] { background: var(--ok); color: var(--accent-ink); }
+.badge[data-off] { color: var(--muted); }
+.status {
+  position: absolute; right: -1px; bottom: -1px; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--muted); box-shadow: 0 0 0 1.5px var(--panel);
+}
+
+/* Name tag, bottom left: live dot, name, level bars. */
+.tag {
+  composes: chip;
+  position: absolute; left: 8px; bottom: 8px;
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 22px; padding: 0 8px 0 7px; border-radius: 999px;
+  font-size: 12px; font-weight: 600; line-height: 1; color: var(--ink);
+}
+.live { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); transition: background 160ms; }
+.live[data-state='listen'] { background: var(--ok); }
+.live[data-state='speak'] { background: var(--accent); }
+.live[data-state='busy'] { background: var(--accent); animation: pulse 900ms var(--ease) infinite alternate; }
+
+.meter { display: inline-flex; align-items: center; gap: 2px; height: 12px; color: var(--muted); }
+.meter i { width: 2px; height: 12px; border-radius: 1px; background: currentColor; transform: scaleY(.18); animation: fadeIn 160ms var(--ease); }
+.card[data-state='listen'] .meter { color: var(--ok); }
+.card[data-state='speak'] .meter { color: var(--accent); }
+
+/* Voice and hide, top right. */
+.tools { position: absolute; right: 6px; top: 6px; z-index: 2; display: flex; gap: 2px; }
+.tool {
+  composes: chip;
+  display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 8px;
+  color: var(--muted); cursor: pointer;
+}
+.tool:hover { background: var(--panel); color: var(--ink); }
+.tool[aria-pressed='true'] { color: var(--accent); }
+
+/* Folded: a round helmet avatar. */
+.avatar {
+  composes: glass;
+  position: relative; display: grid; place-items: center;
+  width: 100%; height: 100%; padding: 0; border-radius: 50%;
+  color: var(--accent); cursor: pointer; touch-action: none; -webkit-user-select: none; user-select: none;
+  animation: jIn 160ms var(--ease);
+  transition: border-color 160ms var(--ease), color 160ms, box-shadow var(--fast);
+}
+.avatar:hover:not(:disabled) { box-shadow: var(--shadow-lg); }
+.avatar:disabled { cursor: default; color: var(--muted); }
+.avatar[data-state='listen'] { border-color: var(--ok); color: var(--ok); box-shadow: 0 0 0 1px var(--ok), var(--shadow); }
+.avatar[data-state='speak'] { border-color: var(--accent); }
+.avatar[data-state='speak']::after {
+  content: ''; position: absolute; inset: -2px; border-radius: 50%; pointer-events: none;
+  border: 2px solid var(--accent); animation: ring 1.1s var(--ease) infinite;
+}
+
+/* Speech bubble, left of the cam, tail toward it. */
+.bubble {
+  position: absolute; right: calc(100% + 12px); bottom: calc(var(--cam) * .4);
+  width: max-content; min-width: 72px; max-width: min(280px, calc(100vw - var(--cam) - 60px));
+  box-sizing: border-box; padding: 8px 12px 9px;
+  display: flex; flex-direction: column; gap: 3px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow);
+  transition: opacity 200ms var(--ease), transform 200ms var(--ease), visibility 0s;
+}
+.cam[data-avatar] .bubble { bottom: 8px; }
+.bubble::after {
+  content: ''; position: absolute; right: -6px; bottom: 12px; width: 10px; height: 10px;
+  background: var(--panel); border-top: 1px solid var(--line); border-right: 1px solid var(--line);
+  border-top-right-radius: 2px; transform: rotate(45deg);
+}
+.bubble[data-hidden] {
+  opacity: 0; visibility: hidden; transform: translateX(6px); pointer-events: none;
+  transition: opacity 400ms var(--ease), transform 400ms var(--ease), visibility 0s 400ms;
+}
 
 .words {
-  flex: 1; min-width: 0; height: 18px;
-  font-size: 12px; line-height: 18px; color: var(--muted);
+  display: block; min-width: 0; max-width: 100%;
+  font-size: 12px; line-height: 17px; color: var(--muted);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-/* Live words keep the newest words visible and fade out at the start. */
-.words[data-live] {
-  direction: rtl; text-align: left; text-overflow: clip;
-  -webkit-mask-image: linear-gradient(to right, transparent, #000 48px); mask-image: linear-gradient(to right, transparent, #000 48px);
+/* Live words keep the newest words visible; a line too long to fit fades out at the start. */
+.words[data-live] { direction: rtl; text-align: left; text-overflow: clip; }
+.words[data-live][data-over] {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 40px); mask-image: linear-gradient(to right, transparent, #000 40px);
 }
 .wordsIn { direction: ltr; unicode-bidi: isolate; animation: fadeIn 180ms var(--ease); }
 
-/* Smart/basic badge on the mic's lower right. */
-.dot {
-  position: absolute; right: -1px; bottom: -1px; width: 8px; height: 8px; border-radius: 50%;
-  background: var(--muted); box-shadow: 0 0 0 2px var(--panel); pointer-events: auto;
-}
-.dot[data-smart] { background: var(--ok); }
-
-.icon {
-  flex: none; display: grid; place-items: center;
-  width: 24px; height: 24px; padding: 0; border: 0; border-radius: 8px;
-  background: transparent; color: var(--muted); cursor: pointer;
-}
-.icon:hover { background: var(--hover); color: var(--ink); }
-.icon[aria-pressed='true'] { color: var(--accent); }
-
-.steps { list-style: none; margin: 0; padding: 0 2px 0 0; display: flex; flex-direction: column; gap: 1px; }
+.steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
 .step {
   display: flex; align-items: center; gap: 6px; min-width: 0;
   font-size: 12px; line-height: 17px; color: var(--ink);
@@ -89,29 +151,18 @@
 }
 
 .reply {
-  margin: 0; padding: 0 4px 2px 0;
+  margin: 0;
   font-size: 13px; line-height: 18px; color: var(--ink); font-weight: 500;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
   animation: fadeIn 180ms var(--ease);
 }
-.reply:empty { display: none; }
 .reply[data-error] { color: var(--warn); }
 
 .lat {
-  position: absolute; right: 8px; top: -9px;
-  height: 18px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--line);
-  background: var(--panel); color: var(--muted);
-  font: 500 10px/16px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-variant-numeric: tabular-nums; white-space: nowrap;
+  align-self: flex-end;
+  font: 500 10px/13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap;
 }
-
-.helmet {
-  composes: glass;
-  display: grid; place-items: center; width: 36px; height: 36px; padding: 0;
-  border-radius: 50%; color: var(--accent); cursor: pointer;
-  animation: jIn 160ms var(--ease);
-}
-.helmet:hover { box-shadow: var(--shadow-lg); }
 
 /* Walk view: steps and reply above the walk chips, bottom centre. */
 .walk {
@@ -130,8 +181,13 @@
 @keyframes jIn { from { opacity: 0; transform: scale(.96); } }
 @keyframes fadeIn { from { opacity: 0; } }
 @keyframes pulse { from { opacity: .35; } }
+@keyframes ring { from { transform: scale(1); opacity: .9; } to { transform: scale(1.35); opacity: 0; } }
 
 @media (max-width: 760px) {
-  .corner, .helmet { left: 10px; }
-  .figure { display: none; }
+  .bubble { max-width: calc(100vw - var(--cam) - 44px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card, .avatar, .walk, .wordsIn, .step, .reply { animation: none; }
+  .avatar[data-state='speak']::after { animation: none; opacity: .6; }
+  .live[data-state='busy'], .doing { animation: none; }
 }

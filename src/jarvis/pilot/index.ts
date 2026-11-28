@@ -3,6 +3,7 @@ import { useStore } from '../../core/store';
 import { activeBuilding, fromSite } from '../../core/site';
 import { walkState } from '../../render/WalkMode';
 
+export { default as PilotCam, type PilotCamProps, type PilotCamFacing } from './PilotCam';
 export { default as PilotCorner } from './PilotCorner';
 export { default as PilotCompanion } from './PilotCompanion';
 

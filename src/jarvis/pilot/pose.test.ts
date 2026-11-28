@@ -3,7 +3,7 @@ import { Quaternion, Vector3 } from 'three';
 import {
   BEAM_TO_S, DIM, FOLLOW, NOD_S, PLACE_RETURN_S, SPOTS, armQuat, beamLevel, chestQuat, createRig, damp,
   effectiveGesture, followBusy, followGoal, gait, handQuat, headingToRotY, makeFollow, makeInput, pickSpot,
-  snapFollow, solveArm, spotWorld, stepFollow, stepRig, targetPose, towardLocal, wristOf, zeroPose,
+  snapFollow, solveArm, spotWorld, stepFollow, stepRig, talkMotion, targetPose, towardLocal, wristOf, zeroPose,
   type ArmAngles, type PilotInput, type Pose,
 } from './pose';
 
@@ -344,5 +344,49 @@ describe('companion', () => {
     expect(v.z).toBeCloseTo(1, 6);
     const r = towardLocal(0, 0, rotY, { x: 0, y: 0, z: 0 }, 0, 0, 5, new Vector3()); // plan +y is the right side
     expect(r.x).toBeCloseTo(-1, 6);
+  });
+});
+
+describe('talking and listening', () => {
+  it('nods with the phrase and bobs on stressed syllables', () => {
+    const base = { t: 0, level: 0, energy: 0, still: true };
+    const quiet = talkMotion(base, zeroPose());
+    const phrase = talkMotion({ ...base, level: 0.6, energy: 0.6 }, zeroPose());
+    const stress = talkMotion({ ...base, level: 1, energy: 0.6 }, zeroPose());
+    expect(phrase.headPitch - quiet.headPitch).toBeGreaterThan(0.05);
+    expect(stress.headPitch).toBeGreaterThan(phrase.headPitch + 0.02);
+    expect(stress.headPitch).toBeLessThan(0.15);
+    expect(talkMotion({ ...base, level: 1, energy: 1 }, zeroPose(), false).rElbow).toBe(0);
+  });
+
+  it('moves the head smoothly while he talks, without jitter', () => {
+    const inp = makeInput();
+    inp.phase = 'speaking';
+    inp.gesture = 'talk';
+    inp.level = 0.5;
+    inp.energy = 0.5;
+    const rig = createRig(inp);
+    let last = rig.shown.headPitch, maxStep = 0;
+    for (let i = 0; i < 240; i++) {
+      inp.t += 1 / 60;
+      inp.since += 1 / 60;
+      // A smoothed level, as the face provides it.
+      inp.level = 0.5 + 0.4 * Math.sin(inp.t * 9);
+      inp.energy = 0.5 + 0.1 * Math.sin(inp.t * 1.5);
+      stepRig(rig, inp, 1 / 60);
+      maxStep = Math.max(maxStep, Math.abs(rig.shown.headPitch - last));
+      last = rig.shown.headPitch;
+    }
+    expect(maxStep).toBeLessThan(0.02);
+  });
+
+  it('leans in toward the viewer to listen', () => {
+    const inp = makeInput();
+    inp.still = true;
+    const idle = targetPose(inp, zeroPose());
+    inp.phase = 'listening';
+    const listen = targetPose(inp, zeroPose());
+    expect(listen.spinePitch - idle.spinePitch).toBeGreaterThan(0.05);
+    expect(Math.abs(listen.headRoll)).toBeGreaterThan(0.1);
   });
 });

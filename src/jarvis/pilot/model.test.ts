@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { Box3, Vector3, type Mesh } from 'three';
-import { applyPose, createPilot, fingertip } from './model';
+import { BackSide, Box3, Vector3, type InstancedMesh, type Material, type Mesh } from 'three';
+import { HELMET_SCALE, HOSE_RINGS, applyFace, applyPose, createPilot, fingertip, hoseEnds, pilotStats } from './model';
+import { makeFace } from './face';
 import type { PilotGesture } from '../contract';
 import { HEAD_H, SHOULDER_R, createRig, makeInput, stepRig, targetPose, zeroPose } from './pose';
 
@@ -28,20 +29,79 @@ describe('pilot model', () => {
     expect(b.max.x - b.min.x).toBeLessThan(0.8);
   });
 
-  it('stays cheap: one shared body material and a few thousand vertices', () => {
+  it('stays cheap: a handful of draw calls and a modest triangle count', () => {
     const m = createPilot();
-    const mats = new Set<unknown>();
-    let verts = 0, meshes = 0;
+    const mats = new Set<Material>();
+    let tris = 0, meshes = 0;
     m.root.traverse(o => {
       const mesh = o as Mesh;
       if (!mesh.isMesh) return;
       meshes++;
-      mats.add(mesh.material);
-      verts += mesh.geometry.attributes.position.count;
+      mats.add(mesh.material as Material);
+      const g = mesh.geometry, n = g.index ? g.index.count / 3 : g.attributes.position.count / 3;
+      tris += n * ((mesh as InstancedMesh).isInstancedMesh ? (mesh as InstancedMesh).count : 1);
     });
-    expect(mats.size).toBeLessThanOrEqual(3);
-    expect(meshes).toBeLessThanOrEqual(24);
-    expect(verts).toBeLessThan(8000);
+    expect(meshes).toBeLessThanOrEqual(9);
+    expect(mats.size).toBeLessThanOrEqual(7);
+    expect(tris).toBeLessThan(24000);
+  });
+
+  it('inks the silhouette with one inside-out hull and keeps small details clean', () => {
+    const m = createPilot();
+    const hulls: Mesh[] = [];
+    m.root.traverse(o => { const mesh = o as Mesh; if (mesh.isMesh && (mesh.material as Material).side === BackSide) hulls.push(mesh); });
+    expect(hulls.length).toBe(2); // body and hose rings
+    const st = pilotStats();
+    expect(st.inked).toBeGreaterThan(30);
+    expect(st.inked).toBeLessThan(st.parts);
+    for (const b of ['hips', 'spine', 'torso', 'head', 'armL', 'foreR', 'handL', 'thighR', 'shinL', 'footR', 'indexR'] as const) {
+      expect(st.perBone[b]).toBeGreaterThan(0);
+    }
+  });
+
+  it('wears a big friendly helmet', () => {
+    const m = createPilot();
+    applyPose(m, zeroPose());
+    m.root.updateMatrixWorld(true);
+    const b = new Box3().setFromObject(m.root);
+    const head = m.bones.head.getWorldPosition(new Vector3());
+    // Helmet reaches about 0.3 m above the neck and is clearly wider than the neck and narrower than the shoulders.
+    expect(b.max.y - head.y).toBeGreaterThan(0.28);
+    expect(b.max.y - head.y).toBeLessThan(0.34);
+    expect(HELMET_SCALE).toBeGreaterThan(1.1);
+  });
+
+  it('runs the hose from under the mask down to the chest, also when the head turns', () => {
+    for (const [pitch, yaw] of [[0, 0], [0.3, 0.6], [-0.2, -0.8]]) {
+      const m = createPilot();
+      const p = zeroPose();
+      p.headPitch = pitch; p.headYaw = yaw;
+      applyPose(m, p);
+      m.root.updateMatrixWorld(true);
+      const a = new Vector3(), z = new Vector3();
+      hoseEnds(m, a, z);
+      const head = m.bones.head.getWorldPosition(new Vector3());
+      const chest = m.bones.chest.getWorldPosition(new Vector3());
+      expect(a.distanceTo(head)).toBeLessThan(0.26);
+      expect(a.y).toBeGreaterThan(z.y + 0.1);
+      expect(z.distanceTo(chest)).toBeLessThan(0.25);
+      expect(z.z).toBeGreaterThan(chest.z + 0.12);
+      expect(m.gear.hose.count).toBe(HOSE_RINGS);
+    }
+  });
+
+  it('pulses the valve and lights the status light from the face state', () => {
+    const m = createPilot();
+    const f = makeFace();
+    applyFace(m, f);
+    const rest = m.gear.valve.scale.y, glow = m.gear.valveMat.emissiveIntensity;
+    f.level = 1;
+    f.mode = 'think';
+    f.led = 1;
+    applyFace(m, f);
+    expect(m.gear.valve.scale.y).toBeGreaterThan(rest * 1.5);
+    expect(m.gear.valveMat.emissiveIntensity).toBeGreaterThan(glow + 1);
+    expect(m.gear.ledMat.color.r).toBeGreaterThan(m.gear.ledMat.color.b);
   });
 
   it('puts the head where the pose math expects it', () => {
