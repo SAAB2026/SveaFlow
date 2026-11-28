@@ -10,7 +10,8 @@
 .overlay { position: fixed; inset: 0; z-index: 1000; pointer-events: none; color: var(--ink); font-size: 13px; }
 .exit { pointer-events: auto; position: absolute; top: 16px; right: 16px; display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 14px 0 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel, #fff); box-shadow: var(--shadow); color: var(--ink); font: inherit; font-weight: 500; cursor: pointer; animation: fadeIn 300ms ease-out; }
 .exit:hover { box-shadow: var(--shadow-lg); }
-.caption { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); display: flex; align-items: center; gap: 2px; min-width: 240px; max-width: min(640px, calc(100vw - 32px)); padding: 6px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel, #fff); box-shadow: var(--shadow-lg); animation: rise 320ms var(--ease, ease-out); }
+.lower { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 10px; width: max-content; max-width: calc(100vw - 32px); }
+.caption { position: relative; display: flex; align-items: center; gap: 2px; min-width: 240px; max-width: min(640px, calc(100vw - 32px)); padding: 6px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel, #fff); box-shadow: var(--shadow-lg); animation: rise 320ms var(--ease, ease-out); }
 .body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 6px 16px 7px; text-align: center; }
 .label { overflow: hidden; font-size: 15px; font-weight: 600; letter-spacing: -.005em; white-space: nowrap; text-overflow: ellipsis; animation: fadeIn 360ms ease-out; }
 .segments { display: flex; gap: 4px; height: 3px; }
@@ -23,4 +24,13 @@
 
 @keyframes fill { to { width: 100%; } }
 @keyframes fadeIn { from { opacity: 0; } }
-@keyframes rise { from { opacity: 0; transform: translate(-50%, 10px); } }
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+
+/* Card above the caption: live weather, or the pilot's request and reply. */
+.card { display: flex; align-items: center; gap: 8px; max-width: min(560px, calc(100vw - 32px)); height: 36px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel, #fff); box-shadow: var(--shadow); color: var(--ink); white-space: nowrap; animation: rise 320ms var(--ease, ease-out); }
+.card b { font-weight: 600; }
+.card > span { overflow: hidden; text-overflow: ellipsis; }
+.sep { width: 1px; height: 14px; background: var(--line); }
+.dot { width: 8px; height: 8px; border-radius: 50%; }
+.helmet { display: grid; place-items: center; width: 24px; height: 24px; margin-left: -6px; border-radius: 50%; background: var(--accent); color: #fff; }
+.ask { font-weight: 500; }
