@@ -1,5 +1,5 @@
 import { Component, Suspense, lazy, useEffect, useId, useRef, useState, type ComponentType, type ReactNode, type PointerEvent as ReactPointerEvent, type MouseEvent as ReactMouseEvent } from 'react';
-import { ChevronDown, Mic, MicOff, Volume2, VolumeX } from 'lucide-react';
+import { Mic, MicOff, Volume2, VolumeX, X } from 'lucide-react';
 import { useStore } from '../../core/store';
 import { stopSpeaking, useJarvis } from '../contract';
 import { currentVoice, loadVoice, onVoice, startJarvis, startVoiceNow, type VoiceModule } from '../index';
@@ -10,8 +10,9 @@ import { useSpot } from './place';
 import s from './JarvisPanel.module.css';
 
 // The pilot's cam: a talking bust in the bottom-right corner of the stage, with his speech bubble to its left.
-// Hold the cam to talk. It folds to a round avatar on request, when there is no room, and in walk view (where the
-// pilot walks in the world and his words show as a pill above the walk chips).
+// Hold V (or hold the cam) to talk. The X folds it to a round avatar; a tap on the avatar or holding V brings it
+// back. It also folds when there is no room, and in walk view (where the pilot walks in the world and his words
+// show as a pill above the walk chips). A small "Hold V" hint shows until the first time he is spoken to.
 
 type CamProps = { width: number; height: number };
 type PilotModule = { PilotCam?: ComponentType<CamProps>; PilotCorner?: ComponentType<CamProps> };
@@ -41,13 +42,19 @@ class Guard extends Component<{ fallback: ReactNode; children: ReactNode }, { fa
 }
 
 const PREF = 'sveaflow.jarvis.panel';
+const HINT_PREF = 'sveaflow.jarvis.hint';
 const HOLD_MS = 350;
+const KEY = 'V';
 
 function readOpen(): boolean {
   try { return localStorage.getItem(PREF) !== 'closed'; } catch { return true; }
 }
 function writeOpen(open: boolean) {
   try { localStorage.setItem(PREF, open ? 'open' : 'closed'); } catch { /* storage unavailable */ }
+}
+
+function readHint(): boolean {
+  try { return localStorage.getItem(HINT_PREF) !== 'done'; } catch { return true; }
 }
 
 function useNarrow(): boolean {
@@ -70,7 +77,7 @@ function useVoiceModule(): VoiceModule | null {
   return mod;
 }
 
-type VoiceSnapshot = { listening?: unknown; level?: unknown };
+type VoiceSnapshot = { listening?: unknown; level?: unknown; held?: unknown };
 type VoiceStore = { getState?: () => VoiceSnapshot; subscribe?: (f: (st: VoiceSnapshot) => void) => () => void };
 const voiceStore = (voice: VoiceModule | null) => voice?.useVoice as unknown as VoiceStore | undefined;
 
@@ -85,6 +92,22 @@ function useListening(voice: VoiceModule | null): boolean {
     return st.subscribe(read);
   }, [voice]);
   return on;
+}
+
+/** Runs `f` each time hold-to-talk goes down (V or a press on the cam). */
+function useOnHold(voice: VoiceModule | null, f: () => void) {
+  const cb = useRef(f);
+  cb.current = f;
+  useEffect(() => {
+    const st = voiceStore(voice);
+    if (!st?.subscribe) return;
+    let was = st.getState?.()?.held === true;
+    return st.subscribe(v => {
+      const now = v?.held === true;
+      if (now && !was) cb.current();
+      was = now;
+    });
+  }, [voice]);
 }
 
 const micLevel = (voice: VoiceModule | null) => () => {
@@ -159,8 +182,11 @@ export default function JarvisPanel() {
 
 type Live = 'listen' | 'speak' | 'busy' | undefined;
 
+const LIVE_LABEL: Record<NonNullable<Live>, string> = { listen: 'Listening', speak: 'Speaking', busy: 'Thinking' };
+
 function Cam({ walk }: { walk: boolean }) {
   const [open, setOpen] = useState(readOpen);
+  const [hint, setHint] = useState(readHint);
   const narrow = useNarrow();
   const spot = useSpot(walk || narrow || !open, !walk);
   const voice = useVoiceModule();
@@ -170,13 +196,19 @@ function Cam({ walk }: { walk: boolean }) {
   const live: Live = listening ? 'listen' : phase === 'speaking' ? 'speak' : phase === 'idle' ? undefined : 'busy';
   const usable = !!voice?.pushToTalk;
   const toggle = (next: boolean) => { setOpen(next); writeOpen(next); };
+  // Talking to him brings the cam back and retires the key hint.
+  useOnHold(voice, () => {
+    if (!open) toggle(true);
+    if (hint) { setHint(false); try { localStorage.setItem(HINT_PREF, 'done'); } catch { /* storage unavailable */ } }
+  });
   const style = { right: spot.right, bottom: spot.bottom, ['--cam' as string]: `${spot.size}px` };
+  const showHint = hint && usable && !live;
 
   if (spot.avatar) {
     const Tag = walk ? 'div' : 'section';
     return (
       <Tag className={s.cam} style={style} data-avatar="" data-chrome data-pilot aria-label={walk ? undefined : 'Pilot'}>
-        <Avatar usable={usable} listening={listening} live={live} expand={!walk && !narrow && !open ? () => toggle(true) : undefined} />
+        <Avatar usable={usable} listening={listening} live={live} hint={showHint} expand={!walk && !narrow && !open ? () => toggle(true) : undefined} />
         {!walk && <Bubble />}
         <Announcer />
       </Tag>
@@ -194,11 +226,11 @@ function Cam({ walk }: { walk: boolean }) {
             </Suspense>
           </Guard>
         </div>
-        <TalkSurface usable={usable} listening={listening} live={live} mode={listening ? 'mic' : phase === 'speaking' ? 'speech' : 'off'} level={micLevel(voice)} />
+        <TalkSurface usable={usable} listening={listening} live={live} hint={showHint} mode={listening ? 'mic' : phase === 'speaking' ? 'speech' : 'off'} level={micLevel(voice)} />
         <div className={s.tools}>
           <VoiceOut />
           <button type="button" className={s.tool} onClick={() => toggle(false)} title="Hide" aria-label="Hide pilot">
-            <ChevronDown size={15} aria-hidden />
+            <X size={15} strokeWidth={2.2} aria-hidden />
           </button>
         </div>
       </div>
@@ -209,8 +241,8 @@ function Cam({ walk }: { walk: boolean }) {
 }
 
 /** The whole cam is the talk button: mic badge top left, name tag with level bars bottom left. */
-function TalkSurface({ usable, listening, live, mode, level }: {
-  usable: boolean; listening: boolean; live: Live; mode: 'off' | 'mic' | 'speech'; level: () => number;
+function TalkSurface({ usable, listening, live, hint, mode, level }: {
+  usable: boolean; listening: boolean; live: Live; hint: boolean; mode: 'off' | 'mic' | 'speech'; level: () => number;
 }) {
   const press = usePress(usable, listening);
   const smart = useJarvis(j => j.smart);
@@ -218,29 +250,31 @@ function TalkSurface({ usable, listening, live, mode, level }: {
   return (
     <button type="button" className={s.talk} disabled={!usable} {...press}
       aria-pressed={listening} aria-label={listening ? 'Stop listening' : 'Talk'} aria-describedby={statusId}
-      title={usable ? 'Hold T' : 'No mic'}>
+      title={usable ? `Hold ${KEY}` : 'No mic'}>
       <span className={s.badge} data-on={listening || undefined} data-off={usable ? undefined : ''} title={smart ? 'Smart' : 'Basic'}>
         {usable ? <Mic size={13} aria-hidden /> : <MicOff size={13} aria-hidden />}
         {!smart && <i className={s.status} />}
       </span>
       <span id={statusId} className="sr-only">{smart ? 'Smart' : 'Basic'}</span>
-      <span className={s.tag}>
-        <i className={s.live} data-state={live} />
-        Pilot
+      <span className={s.tag} data-state={live}>
+        {!live && <i className={s.live} />}
+        {live ? LIVE_LABEL[live] : 'Pilot'}
         {mode !== 'off' && <Meter mode={mode} mic={level} />}
+        {hint && <span className={s.hint} aria-hidden>Hold <kbd className="kbd">{KEY}</kbd></span>}
       </span>
     </button>
   );
 }
 
 /** Folded cam: tap to unfold (when it can), hold to talk; pulses while he speaks. */
-function Avatar({ usable, listening, live, expand }: { usable: boolean; listening: boolean; live: Live; expand?: () => void }) {
+function Avatar({ usable, listening, live, hint, expand }: { usable: boolean; listening: boolean; live: Live; hint: boolean; expand?: () => void }) {
   const press = usePress(usable, listening, expand);
   const label = expand ? 'Show pilot' : listening ? 'Stop listening' : 'Talk';
   return (
     <button type="button" className={s.avatar} data-state={live} disabled={!expand && !usable} {...press}
-      aria-pressed={expand ? undefined : listening} aria-label={label} title={expand ? 'Pilot' : 'Hold T'}>
+      aria-pressed={expand ? undefined : listening} aria-label={label} title={`Hold ${KEY}`}>
       <Helmet size={26} />
+      {hint && <kbd className={`kbd ${s.avatarKey}`} aria-hidden>{KEY}</kbd>}
     </button>
   );
 }

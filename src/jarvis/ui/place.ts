@@ -11,11 +11,13 @@ export const EDGE = 16;
 export const BASE = 64;
 export const AVATAR = 56;
 const GAP = 10;
+/** The avatar's speaking ring and key badge reach past its circle: keep it further from what sits below. */
+const AVATAR_GAP = 18;
 const MIN_CARD = 150;
 /** Room kept free left of the cam for the speech bubble. It grows upward from BUBBLE_AT of the card's height,
  *  or AVATAR_BUBBLE px above the avatar's bottom (same as the CSS). */
 const BUBBLE_W = 280;
-const BUBBLE_H = 150;
+const BUBBLE_H = 170;
 const BUBBLE_AT = 0.4;
 const AVATAR_BUBBLE = 8;
 
@@ -53,17 +55,18 @@ function obstacles(): Box[] {
  */
 function fit(vw: number, vh: number, obs: Box[], right: number, size: number, min: number, bubble: boolean): { spot: Spot | null; blocker: Box | null } {
   let bottom = BASE, ceil = EDGE, s = size, blocker: Box | null = null;
+  const gap = size === AVATAR ? AVATAR_GAP : GAP;
   for (let i = 0; i < 8; i++) {
     const r = vw - right, l = r - s, b = vh - bottom, t = b - s;
     const bb = b - (size === AVATAR ? AVATAR_BUBBLE : s * BUBBLE_AT), bt = bb - BUBBLE_H, bl = l - GAP - BUBBLE_W;
     let lifted = false;
     for (const o of obs) {
-      const onCam = o.l < r + GAP && o.r > l - GAP && o.t < b + GAP && o.b > t - GAP;
+      const onCam = o.l < r + GAP && o.r > l - GAP && o.t < b + gap && o.b > t - GAP;
       const onBubble = bubble && o.l < l && o.r > bl - GAP && o.t < bb + GAP && o.b > bt - GAP;
       if (!onCam && !onBubble) continue;
       const below = onCam ? (o.t + o.b) / 2 > (t + b) / 2 : (o.t + o.b) / 2 > (bt + bb) / 2;
       if (below) {
-        const nb = Math.ceil(vh - o.t + GAP);
+        const nb = Math.ceil(vh - o.t + gap);
         if (nb > bottom) { bottom = nb; lifted = true; }
       } else if (onCam && o.b + GAP > ceil) {
         ceil = o.b + GAP;

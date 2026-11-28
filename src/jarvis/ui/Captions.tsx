@@ -1,13 +1,54 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Check, X } from 'lucide-react';
+import { create } from 'zustand';
 import { useJarvis, type ReasonStep } from '../contract';
 import s from './JarvisPanel.module.css';
 
 // What the pilot hears and says: a speech bubble beside his cam, or a pill above the walk chips in walk view.
-// Both fade out a few seconds after he finishes.
+// Both fade out a few seconds after he finishes; the X or Esc closes them at once, until he has something new.
 
 const QUIET_MS = 4000;
 const GAP = 10;
+
+/** Captions closed by hand, and whether one is on screen (so Esc knows there is something to close). */
+const useCaption = create<{ closed: boolean; shown: boolean }>(() => ({ closed: false, shown: false }));
+
+// Closed captions stay closed for the rest of the turn; the next thing said (by either side) opens them again.
+useJarvis.subscribe((j, prev) => {
+  const next = (!!j.partial && !prev.partial) || (!!j.reply && j.reply !== prev.reply) || (!!j.error && j.error !== prev.error);
+  if (next && useCaption.getState().closed) useCaption.setState({ closed: false });
+});
+
+const closeCaptions = () => useCaption.setState({ closed: true, shown: false });
+
+const isTyping = (t: EventTarget | null) => {
+  const el = t as HTMLElement | null;
+  return !!el?.tagName && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+};
+
+/** Esc closes the captions first (before it leaves the walk or clears the selection). */
+function useEscCloses(shown: boolean) {
+  useEffect(() => {
+    useCaption.setState({ shown });
+    if (!shown) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || isTyping(e.target) || !useCaption.getState().shown) return;
+      e.preventDefault();
+      e.stopPropagation();
+      closeCaptions();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => { window.removeEventListener('keydown', onKey, true); useCaption.setState({ shown: false }); };
+  }, [shown]);
+}
+
+function Close() {
+  return (
+    <button type="button" className={s.capClose} onClick={closeCaptions} aria-label="Close captions" title="Close">
+      <X size={13} strokeWidth={2.2} aria-hidden />
+    </button>
+  );
+}
 
 /** True once the pilot has been idle for QUIET_MS since anything last changed. */
 function useQuiet(): boolean {
@@ -83,13 +124,13 @@ function Latency() {
   return <span className={s.lat} data-testid="jarvis-latency">{route} · {total != null ? `${Math.round(total)} ms` : '…'}</span>;
 }
 
-/** Live words keep the newest words in view; the start fades only when the line is too long to fit. */
+/** Live words wrap over up to three lines with the newest at the bottom; older lines fade out at the top. */
 function Words({ text, live }: { text: string; live: boolean }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [over, setOver] = useState(false);
   useLayoutEffect(() => {
     const el = ref.current;
-    if (el) setOver(el.scrollWidth > el.clientWidth + 1);
+    if (el) setOver(el.scrollHeight > el.clientHeight + 1);
   }, [text]);
   return (
     <span ref={ref} className={s.words} data-live={live ? '' : undefined} data-over={over ? '' : undefined} title={text}>
@@ -109,9 +150,12 @@ export function Bubble() {
   const quiet = useQuiet();
   // What was heard stays up, muted, until the reply replaces it.
   const words = partial || (!reply && !error && phase !== 'idle' ? heardText : '');
-  const shown = !quiet && !!(words || reply || error || steps.length);
+  const closed = useCaption(c => c.closed);
+  const shown = !quiet && !closed && !!(words || reply || error || steps.length);
+  useEscCloses(shown);
   return (
     <div className={s.bubble} data-hidden={shown ? undefined : ''}>
+      {shown && <Close />}
       {words && <Words text={words} live={!!partial} />}
       <Steps steps={steps} />
       <Reply />
@@ -149,16 +193,25 @@ const pickWalk = () => [
   document.querySelector('section[aria-label="Working day"]'),
 ];
 
-/** Walk view: steps and reply in a compact pill above the walk chips. */
+/** Walk view: live words, steps and reply in a compact pill above the walk chips. */
 export function WalkPill() {
+  const phase = useJarvis(j => j.phase);
+  const partial = useJarvis(j => j.partial);
+  const heardText = useJarvis(j => j.heard);
   const reply = useJarvis(j => j.reply);
   const error = useJarvis(j => j.error);
   const steps = useShownSteps(3);
   const quiet = useQuiet();
+  const closed = useCaption(c => c.closed);
   const bottom = useAnchor(pickWalk, 16);
-  if (quiet || (!reply && !error && !steps.length)) return null;
+  const words = partial || (!reply && !error && phase !== 'idle' ? heardText : '');
+  const shown = !quiet && !closed && !!(words || reply || error || steps.length);
+  useEscCloses(shown);
+  if (!shown) return null;
   return (
     <section className={s.walk} style={{ bottom }} data-chrome data-pilot aria-label="Pilot">
+      <Close />
+      {words && <Words text={words} live={!!partial} />}
       <Steps steps={steps} />
       <Reply />
     </section>

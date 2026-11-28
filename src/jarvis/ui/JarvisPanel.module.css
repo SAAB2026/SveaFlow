@@ -19,8 +19,9 @@
   animation: jIn 200ms var(--ease); transform-origin: bottom right;
   transition: border-color 160ms var(--ease), box-shadow 160ms var(--ease);
 }
-.card[data-state='listen'] { border-color: var(--ok); box-shadow: 0 0 0 1px var(--ok), var(--shadow); }
-.card[data-state='speak'] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), var(--shadow); }
+.card[data-state='listen'] { border-color: var(--ok); box-shadow: 0 0 0 2px var(--ok), var(--shadow); }
+.card[data-state='speak'] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent), var(--shadow); }
+.card[data-state='busy'] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), var(--shadow); }
 
 .bust { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
 .placeholder { display: grid; place-items: center; color: var(--muted); opacity: .5; }
@@ -55,18 +56,28 @@
   background: var(--muted); box-shadow: 0 0 0 1.5px var(--panel);
 }
 
-/* Name tag, bottom left: live dot, name, level bars. */
+/* Name tag, bottom left: a grey dot and his name at rest, else what he is doing and the level bars. */
 .tag {
   composes: chip;
   position: absolute; left: 8px; bottom: 8px;
   display: inline-flex; align-items: center; gap: 6px;
   height: 22px; padding: 0 8px 0 7px; border-radius: 999px;
-  font-size: 12px; font-weight: 600; line-height: 1; color: var(--ink);
+  font-size: 12px; font-weight: 600; line-height: 1; color: var(--ink); white-space: nowrap;
+  transition: background var(--fast) var(--ease), color var(--fast);
 }
+.tag[data-state='listen'] { background: var(--ok); color: #fff; }
+.card .tag[data-state='listen'] .meter { color: #fff; }
+.tag[data-state='speak'], .tag[data-state='busy'] { color: var(--accent); }
+
+/* Key hint inside the name tag (clear of his face), until he is first spoken to. */
+.hint {
+  display: inline-flex; align-items: center; gap: 4px;
+  margin: 0 -4px 0 1px; padding-left: 7px; border-left: 1px solid var(--line);
+  font-size: 11px; font-weight: 500; color: var(--muted);
+  animation: fadeIn 200ms var(--ease);
+}
+.hint :global(.kbd) { min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px; font-weight: 700; color: var(--ink); border-radius: 4px; }
 .live { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); transition: background 160ms; }
-.live[data-state='listen'] { background: var(--ok); }
-.live[data-state='speak'] { background: var(--accent); }
-.live[data-state='busy'] { background: var(--accent); animation: pulse 900ms var(--ease) infinite alternate; }
 
 .meter { display: inline-flex; align-items: center; gap: 2px; height: 12px; color: var(--muted); }
 .meter i { width: 2px; height: 12px; border-radius: 1px; background: currentColor; transform: scaleY(.18); animation: fadeIn 160ms var(--ease); }
@@ -81,6 +92,7 @@
   color: var(--muted); cursor: pointer;
 }
 .tool:hover { background: var(--panel); color: var(--ink); }
+.tool:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .tool[aria-pressed='true'] { color: var(--accent); }
 
 /* Folded: a round helmet avatar. */
@@ -96,6 +108,13 @@
 .avatar:disabled { cursor: default; color: var(--muted); }
 .avatar[data-state='listen'] { border-color: var(--ok); color: var(--ok); box-shadow: 0 0 0 1px var(--ok), var(--shadow); }
 .avatar[data-state='speak'] { border-color: var(--accent); }
+.avatar[data-state='busy'] { border-color: var(--accent); color: var(--accent); }
+.avatarKey {
+  position: absolute; right: -4px; bottom: -4px;
+  min-width: 18px !important; height: 18px !important; padding: 0 4px !important;
+  font-size: 10px !important; font-weight: 700 !important; color: var(--ink) !important; border-radius: 5px !important;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, .18);
+}
 .avatar[data-state='speak']::after {
   content: ''; position: absolute; inset: -2px; border-radius: 50%; pointer-events: none;
   border: 2px solid var(--accent); animation: ring 1.1s var(--ease) infinite;
@@ -105,8 +124,8 @@
 .bubble {
   position: absolute; right: calc(100% + 12px); bottom: calc(var(--cam) * .4);
   width: max-content; min-width: 72px; max-width: min(280px, calc(100vw - var(--cam) - 60px));
-  box-sizing: border-box; padding: 8px 12px 9px;
-  display: flex; flex-direction: column; gap: 3px;
+  box-sizing: border-box; padding: 8px 30px 9px 12px;
+  display: flex; flex-direction: column; gap: 4px;
   background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow);
   transition: opacity 200ms var(--ease), transform 200ms var(--ease), visibility 0s;
 }
@@ -121,32 +140,48 @@
   transition: opacity 400ms var(--ease), transform 400ms var(--ease), visibility 0s 400ms;
 }
 
+/* Close, top right of the bubble and the walk pill. */
+.capClose {
+  position: absolute; right: 5px; top: 5px;
+  display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 999px;
+  background: transparent; color: var(--muted); cursor: pointer;
+}
+.capClose:hover { background: var(--hover); color: var(--ink); }
+.capClose:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* What was heard: two muted lines. Live words: up to three lines in ink, newest at the bottom, older ones fade out. */
 .words {
-  display: block; min-width: 0; max-width: 100%;
-  font-size: 12px; line-height: 17px; color: var(--muted);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  min-width: 0; max-width: 100%;
+  font-size: 12px; line-height: 17px; color: var(--muted); overflow-wrap: anywhere;
 }
-/* Live words keep the newest words visible; a line too long to fit fades out at the start. */
-.words[data-live] { direction: rtl; text-align: left; text-overflow: clip; }
+.words[data-live] {
+  display: flex; flex-direction: column; justify-content: flex-end;
+  max-height: 57px; font-size: 13.5px; line-height: 19px; font-weight: 500; color: var(--ink);
+}
 .words[data-live][data-over] {
-  -webkit-mask-image: linear-gradient(to right, transparent, #000 40px); mask-image: linear-gradient(to right, transparent, #000 40px);
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 16px); mask-image: linear-gradient(to bottom, transparent, #000 16px);
 }
-.wordsIn { direction: ltr; unicode-bidi: isolate; animation: fadeIn 180ms var(--ease); }
+.wordsIn { flex: none; animation: fadeIn 180ms var(--ease); }
 
 .steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
 .step {
-  display: flex; align-items: center; gap: 6px; min-width: 0;
+  display: flex; align-items: flex-start; gap: 6px; min-width: 0;
   font-size: 12px; line-height: 17px; color: var(--ink);
   animation: fadeIn 160ms var(--ease);
 }
 .step[data-status='done'] { color: var(--muted); }
 .step[data-status='failed'] { color: var(--warn); }
-.stepText { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.step > svg, .doing { flex: none; }
+.stepText {
+  min-width: 0; overflow: hidden; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+}
+.step[data-status='done'] .stepText { -webkit-line-clamp: 1; }
+.step > svg, .doing { flex: none; margin-top: 2.5px; }
 .ok { color: var(--ok); }
 .bad { color: var(--warn); }
 .doing {
-  width: 6px; height: 6px; margin: 0 3px; border-radius: 50%; background: var(--accent);
+  width: 6px; height: 6px; margin: 5.5px 3px 0; border-radius: 50%; background: var(--accent);
   animation: pulse 900ms var(--ease) infinite alternate;
 }
 
@@ -170,12 +205,11 @@
   position: absolute; z-index: 21;
   left: var(--stage-mid); transform: translateX(-50%);
   width: max-content; min-width: 120px; max-width: min(440px, calc(100vw - var(--stage-left, 0px) - 32px));
-  padding: 7px 12px; box-sizing: border-box; border-radius: 16px;
-  display: flex; flex-direction: column; gap: 3px;
+  padding: 7px 32px 8px 12px; box-sizing: border-box; border-radius: 16px;
+  display: flex; flex-direction: column; gap: 4px;
   transition: bottom var(--med) var(--ease);
   animation: walkIn 180ms var(--ease);
 }
-.walk .stepText { white-space: normal; }
 
 @keyframes walkIn { from { opacity: 0; transform: translate(-50%, 8px); } }
 @keyframes jIn { from { opacity: 0; transform: scale(.96); } }
@@ -187,7 +221,7 @@
   .bubble { max-width: calc(100vw - var(--cam) - 44px); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .card, .avatar, .walk, .wordsIn, .step, .reply { animation: none; }
+  .card, .avatar, .walk, .wordsIn, .step, .reply, .hint { animation: none; }
   .avatar[data-state='speak']::after { animation: none; opacity: .6; }
-  .live[data-state='busy'], .doing { animation: none; }
+  .doing { animation: none; }
 }
