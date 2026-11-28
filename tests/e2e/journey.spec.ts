@@ -135,8 +135,8 @@ test('product journey', async ({ page }) => {
 
   // 10 presets
   await page.getByRole('button', { name: /^Project menu/ }).click();
-  await page.getByRole('menuitem', { name: /Presets/ }).click();
-  const dlg = page.getByRole('dialog', { name: 'Presets' });
+  await page.getByRole('menuitem', { name: /Select Presets/ }).click();
+  const dlg = page.getByRole('dialog', { name: 'Select Presets' });
   await expect(dlg).toBeVisible();
   await dlg.locator('button[data-card="airfield"]').click();
   await expect(dlg).toHaveCount(0);
@@ -145,13 +145,11 @@ test('product journey', async ({ page }) => {
   await page.waitForTimeout(1500);
   await page.screenshot({ path: `${SHOTS}/j10-airfield.png` });
 
-  // 11 reload
-  await page.waitForTimeout(2500);
+  // 11 reload: every visit starts fresh at the start screen
   await page.reload();
   await page.waitForTimeout(3000);
-  expect(await S(page, 's => s.started')).toBe(true);
-  expect(await S(page, 's => s.project.buildings.length')).toBeGreaterThan(0);
-  expect(await S(page, 's => JSON.stringify(s.project.site.elements).toLowerCase().includes("runway")')).toBe(true);
+  expect(await S(page, 's => s.started')).toBe(false);
+  expect(await S(page, 's => JSON.stringify(s.project.site.elements).toLowerCase().includes("runway")')).toBe(false);
   await page.screenshot({ path: `${SHOTS}/j11-reload.png` });
 
   console.log('BENIGN CONSOLE:', JSON.stringify(consoleErrors.filter(e => BENIGN.test(e))));

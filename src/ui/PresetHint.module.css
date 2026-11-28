@@ -1,0 +1,33 @@
+/* Never blocks the workspace: only the close button takes pointer input. */
+.hint {
+  position: fixed; z-index: 40; pointer-events: none;
+  animation: hintIn 260ms var(--ease, ease-out) both;
+}
+.hint[data-leaving] { animation: hintOut 200ms ease-in both; }
+.nudge { position: relative; animation: nudge 1.6s ease-in-out 300ms infinite; }
+/* Hold still while the pointer is on the close button. */
+.hint:has(.close:hover) .nudge { animation-play-state: paused; }
+.arrow { display: block; stroke: var(--accent); stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; }
+.pill {
+  /* Clear of the tool rail that runs down the left of the stage. */
+  position: absolute; left: 112px; top: 15px;
+  display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 4px 0 12px;
+  border-radius: 999px; background: var(--accent); color: var(--accent-ink);
+  box-shadow: var(--shadow); font-size: 12.5px; font-weight: 600; white-space: nowrap;
+}
+.close {
+  pointer-events: auto; display: grid; place-items: center; width: 22px; height: 22px; padding: 0;
+  border: 0; border-radius: 999px; background: transparent; color: inherit; opacity: .8; cursor: pointer;
+}
+.close:hover { opacity: 1; background: rgba(255, 255, 255, .18); }
+.close:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; opacity: 1; }
+
+@keyframes hintIn { from { opacity: 0; transform: translate(6px, 6px); } }
+@keyframes hintOut { to { opacity: 0; } }
+@keyframes nudge { 0%, 100% { transform: none; } 50% { transform: translate(-3px, -3px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .hint, .hint[data-leaving] { animation-duration: 1ms; }
+  .nudge { animation: none; }
+}
+:global(body[data-presenting='1']) .hint { display: none; }

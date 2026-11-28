@@ -50,7 +50,3 @@ export class LocalRepository implements ProjectRepository {
 }
 
 export const repository: ProjectRepository = new LocalRepository();
-
-const LAST = 'sveaflow:last';
-export const getLastId = async () => (await get<string>(LAST)) ?? null;
-export const setLastId = (id: string) => set(LAST, id);

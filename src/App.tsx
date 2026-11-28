@@ -30,7 +30,8 @@ import SiteTools from './ui/SiteTools';
 import HelpSheet from './ui/HelpSheet';
 import BuildingCard from './ui/BuildingCard';
 import { useShortcuts } from './ui/useShortcuts';
-import { useAutosave } from './services/useAutosave';
+import { useShareLink } from './services/useShareLink';
+import PresetHint from './ui/PresetHint';
 const ImportPlan = lazy(() => import('./ui/ImportPlan'));
 const PresetGallery = lazy(() => import('./ui/PresetGallery'));
 const TemplateGallery = lazy(() => import('./ui/TemplateGallery'));
@@ -47,7 +48,7 @@ export default function App() {
   const toast = useStore(s => s.toast);
   const [nav, setNav] = useState(false);
   useShortcuts();
-  useAutosave();
+  useShareLink();
   return (
     <div className="app" data-theme={theme} data-nav={nav ? 'open' : undefined}>
       <div className="stage"><Safe name="Scene"><Scene /></Safe></div>
@@ -80,6 +81,7 @@ export default function App() {
       <Safe name="VRButton"><VRButton /></Safe>
       <Safe name="JigFocus"><JigFocus /></Safe>
       <Safe name="Coach"><Coach /></Safe>
+      <Safe name="PresetHint"><PresetHint /></Safe>
       <Safe name="Insights"><Insights /></Safe>
       <Safe name="ViewCube"><ViewCube /></Safe>
       <Safe name="MiniMap"><MiniMap /></Safe>

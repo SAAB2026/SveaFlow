@@ -165,17 +165,11 @@ test('CAD import: STEP and GLB become placeable assets with measured size', asyn
   expect(await page.evaluate(() => 1 + 1)).toBe(2);
   await page.screenshot({ path: `${SHOTS}/imp3-weld.png` });
 
-  // Imported models survive a reload
+  // A reload starts fresh at the start screen
   await page.keyboard.press('Escape');
-  await page.waitForTimeout(1500); // autosave
-  const ids = (await library(page)).map(a => a.id);
   await page.reload();
-  await expect.poll(async () => (await library(page)).map(a => a.id).join(), { timeout: 20_000 }).toBe(ids.join());
-  await expect.poll(async () => page.evaluate(async () => {
-    const lib = (window as any).__svea.getState().project.library as { model: { url?: string } }[];
-    const ok = await Promise.all(lib.map(a => a.model.url ? fetch(a.model.url).then(r => r.ok, () => false) : true));
-    return ok.every(Boolean);
-  }), { timeout: 20_000, message: 'imported models load after reload' }).toBe(true);
+  await page.waitForFunction(() => (window as any).__svea, null, { timeout: 60_000 });
+  expect(await page.evaluate(() => (window as any).__svea.getState().started)).toBe(false);
 
   expect(pageErrors).toEqual([]);
 });

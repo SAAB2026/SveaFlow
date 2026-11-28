@@ -163,7 +163,7 @@ export default function PresetGallery() {
     <div className={s.backdrop} onMouseDown={e => { if (e.target === e.currentTarget) close(); }}>
       <div ref={dialog} className={s.dialog} role="dialog" aria-modal="true" aria-labelledby="pg-title">
         <header className={s.head}>
-          <h2 id="pg-title" className={s.title}>Presets</h2>
+          <h2 id="pg-title" className={s.title}>Select Presets</h2>
           <button className={s.close} onClick={close} aria-label="Close"><X size={18} aria-hidden /></button>
         </header>
         <div className={s.grid}>

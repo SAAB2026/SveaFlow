@@ -136,6 +136,7 @@ export default function ProjectMenu() {
           className={s.trigger}
           aria-haspopup="menu"
           aria-expanded={open}
+          data-preset-anchor
           aria-label={`Project menu, ${name}`}
           onClick={() => setOpen(o => !o)}
           onKeyDown={e => { if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); } }}
@@ -151,7 +152,7 @@ export default function ProjectMenu() {
 
       {open && (
         <div ref={menu} className={`menu ${s.menu}`} role="menu" aria-label="Project" onKeyDown={onMenuKey}>
-          <button role="menuitem" className="menu-item" onClick={run(openPresets)}><Shapes size={16} aria-hidden />Presets…</button>
+          <button role="menuitem" className="menu-item" onClick={run(openPresets)}><Shapes size={16} aria-hidden />Select Presets…</button>
           <div className="menu-sep" role="separator" />
           <button role="menuitem" className="menu-item" onClick={run(() => openGallery('site'))}><FilePlus size={16} aria-hidden />New site</button>
           <button role="menuitem" className="menu-item" onClick={run(() => openGallery('building'))}><Building size={16} aria-hidden />New building…</button>
