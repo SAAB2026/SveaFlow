@@ -133,7 +133,7 @@ export function sampleSite(): Project {
     ...rest,
     id: 'site-aerostructures', name: 'Aerostructures plant',
     underlay: ws.underlay,
-    site: { width: 160, depth: 139, elements, flows, location: { lat: 58.3600, lon: 15.6400, name: 'Linköping', northDeg: 0 } },
+    site: { width: 160, depth: 139, elements, flows, location: { lat: 58.3150, lon: 15.5000, name: 'Linköping', northDeg: 0 } },
     buildings: [workshop, assembly, warehouse, paint, office],
     activeBuildingId: 'b_workshop',
   };

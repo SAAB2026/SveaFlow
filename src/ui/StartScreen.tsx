@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react';
-import { FileUp, LayoutGrid, Workflow } from 'lucide-react';
 import { LogoGlyph } from './catalogIcons';
 import { useStore } from '../core/store';
 import { asSiteProject } from '../core/site';
@@ -81,7 +80,7 @@ export default function StartScreen() {
       <div className={s.card}>
         <span className={s.logo}><LogoGlyph size={36} /></span>
         <h1 id="ss-title" className={s.title}>Plan your factory.</h1>
-        <p className={s.sub}>Open a drawing, place real equipment and see space and material flow instantly.</p>
+        <p className={s.sub}>Place real equipment. See the flow instantly.</p>
 
         <button className={s.primary} onClick={openSample}>Start building</button>
 
@@ -110,11 +109,6 @@ export default function StartScreen() {
           </form>
         )}
 
-        <ol className={s.steps}>
-          <li><FileUp size={16} strokeWidth={1.6} aria-hidden="true" />Import a plan</li>
-          <li><LayoutGrid size={16} strokeWidth={1.6} aria-hidden="true" />Place equipment</li>
-          <li><Workflow size={16} strokeWidth={1.6} aria-hidden="true" />See the flow</li>
-        </ol>
       </div>
     </div>
   );

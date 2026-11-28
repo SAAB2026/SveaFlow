@@ -2,7 +2,6 @@ import { useEffect } from 'react';
 import { Check, DoorOpen, Scaling, SquareDashedMousePointer, Warehouse, type LucideIcon } from 'lucide-react';
 import { useStore } from '../core/store';
 import { activeBuilding } from '../core/site';
-import { sizeClassOf } from '../core/hallEdit';
 import { closeHallEditor, setHallTool, useHallEdit, type HallTool } from '../render/hall/store';
 import css from './HallEditor.module.css';
 
@@ -51,7 +50,6 @@ export default function HallEditor() {
     <section className={css.card} aria-label="Edit building">
       <div className={css.head}>
         <span className={css.name} title={name}>{name}</span>
-        <span className={css.chip} title="Size class">{sizeClassOf(W, D)}</span>
       </div>
       <div className={css.tools} role="toolbar" aria-label="Building tools">
         {TOOLS.map(t => (

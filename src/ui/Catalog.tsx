@@ -5,7 +5,8 @@ import type { AssetDef, Category } from '../core/types';
 import { CATALOG, CAD_ASSETS } from '../catalog/catalog';
 import { sizeClass, SIZE_HINT } from '../analysis/status';
 import { siteGroups, isSiteAsset, moverOf, type SiteGroupId } from '../catalog/siteCatalog';
-import { importCadFile } from '../import/cad';
+import { importCadFile, type CadStage } from '../import/cad';
+import { needsRehydrate, rehydrateImportedAssets } from '../import/assetStore';
 import AssetThumb from '../render/AssetThumb';
 import ProjectMenu from './ProjectMenu';
 import Outliner, { SiteTile } from './Outliner';
@@ -22,6 +23,7 @@ const GROUP_OF: Record<Category, Exclude<GroupId, 'cad' | SiteGroupId>> = {
   generic: 'storage', robot: 'robots', safety: 'robots', transport: 'logistics', product: 'products',
 };
 const SIDEBAR_W = '280px';
+const STAGE_TEXT: Record<CadStage, string> = { read: 'Opening', mesh: 'Reading geometry', pack: 'Preparing' };
 const hinted = { hall: false, site: false };
 
 const trim = (n: number) => String(Math.round(n * 100) / 100);
@@ -53,7 +55,8 @@ export default function Catalog() {
 
   const [q, setQ] = useState('');
   const [closed, setClosed] = useState<Set<GroupId>>(() => new Set());
-  const [busy, setBusy] = useState(false);
+  const [stage, setStage] = useState<CadStage | null>(null);
+  const busy = stage !== null;
   const [err, setErr] = useState('');
   const [peek, setPeek] = useState<Peek | null>(null);
   const file = useRef<HTMLInputElement>(null);
@@ -81,6 +84,28 @@ export default function Catalog() {
   }, []);
 
   useEffect(() => () => window.clearTimeout(peekTimer.current), []);
+
+  // Imported models are stored by asset id; a loaded project gets live URLs for them again.
+  useEffect(() => {
+    let running = false;
+    const check = async () => {
+      const p = useStore.getState().project;
+      if (running || !needsRehydrate(p.library)) return;
+      running = true;
+      try {
+        const next = await rehydrateImportedAssets(p);
+        if (next !== p) {
+          const urls = new Map(next.library.map(a => [a.id, a.model]));
+          // Not an edit, so it bypasses history; only the model URLs change.
+          useStore.setState(st => ({ project: { ...st.project, library: st.project.library.map(a => (urls.has(a.id) ? { ...a, model: urls.get(a.id)! } : a)) } }));
+        }
+      } finally {
+        running = false;
+      }
+    };
+    void check();
+    return useStore.subscribe((st, prev) => { if (st.project.library !== prev.project.library) void check(); });
+  }, []);
 
   // Keep the picked-up row in view (e.g. right after a CAD import).
   useEffect(() => {
@@ -146,9 +171,9 @@ export default function Catalog() {
 
   const onFile = async (f?: File) => {
     if (!f) return;
-    setBusy(true); setErr('');
+    setStage('read'); setErr('');
     try {
-      const asset = await importCadFile(f);
+      const asset = await importCadFile(f, setStage);
       apply({ t: 'addAsset', asset }, `Import ${asset.name}`);
       setQ('');
       setClosed(c => { const n = new Set(c); n.delete('cad'); return n; });
@@ -159,7 +184,7 @@ export default function Catalog() {
     } catch (e) {
       setErr(e instanceof Error && e.message ? e.message : 'That file could not be opened. Try exporting it again as STEP or GLB.');
     } finally {
-      setBusy(false);
+      setStage(null);
       if (file.current) file.current.value = '';
     }
   };
@@ -241,15 +266,15 @@ export default function Catalog() {
         {err && (
           <button className={s.error} role="alert" onClick={() => setErr('')} title="Dismiss">{err}</button>
         )}
-        <button className={s.footRow} disabled={busy} onClick={() => file.current?.click()}>
+        <button className={s.footRow} disabled={busy} onClick={() => file.current?.click()} data-cad-status={stage ?? undefined} aria-busy={busy || undefined}>
           {busy ? <Loader2 size={15} className={s.spin} /> : <Upload size={15} />}
-          <span>Import CAD</span>
+          <span aria-live="polite">{stage ? `${STAGE_TEXT[stage]}…` : 'Import CAD'}</span>
         </button>
         <button className={s.footRow} onClick={() => set({ modal: 'import' })}>
           <FileImage size={15} />
           <span>Import drawing</span>
         </button>
-        <input ref={file} type="file" accept=".step,.stp,.glb,.gltf,.stl,.obj" hidden onChange={e => onFile(e.target.files?.[0])} />
+        <input ref={file} type="file" accept=".step,.stp,.igs,.iges,.glb,.gltf,.stl,.obj" hidden onChange={e => onFile(e.target.files?.[0])} />
       </footer>
 
       {peek && tab === 'library' && (

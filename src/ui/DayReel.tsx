@@ -2,14 +2,19 @@ import { useEffect, useMemo, useRef, type KeyboardEvent, type PointerEvent } fro
 import { Clock3, Coffee, Pause, Play, Truck, Users } from 'lucide-react';
 import { useStore } from '../core/store';
 import { DAY, dayMarks, pressureRuns, useSimStore } from '../render/sim/bridge';
+import { cameraTouch } from '../render/scene/pose';
 import type { Scenario } from '../sim/engine';
 import css from './DayReel.module.css';
 
-// The working day as a reel: shift band, breaks, deliveries and shift changes on a 24 h track, the worst
-// station pressure underneath, and a playhead that scrubs the hall and the site instantly.
+// The working day as a reel: shift band, breaks, deliveries and shift changes on a track spanning the working
+// day, the worst station pressure underneath, and a playhead that scrubs the hall and the site instantly.
 
 const SPEEDS = [{ v: 1, label: 'Slow' }, { v: 10, label: 'Normal' }, { v: 60, label: 'Fast' }] as const;
 const ICON_GAP = 45; // minutes; closer marks collapse into plain ticks
+const MARGIN = 30;   // minutes of track shown before the first shift and after the last
+const GRID_H = 6;    // hours between grid lines
+const HANDS_OFF = 5000; // ms after the user steers the camera before the reel may move it
+const RANK = { idle: 0, flowing: 1, backing: 2, overflow: 3 } as const;
 const DEMAND = [2, 3] as const;
 /** The engine reads demand as a plain multiplier. */
 const demand = (k: number) => k as number as Scenario['demandFactor'];
@@ -18,7 +23,6 @@ const hhmm = (t: number) => {
   const m = ((Math.floor(t) % DAY) + DAY) % DAY;
   return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 };
-const pct = (t: number) => `${(Math.max(0, Math.min(DAY, t)) / DAY) * 100}%`;
 
 function DayToggle() {
   const on = useSimStore(s => s.on);
@@ -48,6 +52,42 @@ function Reel() {
   const runs = useMemo(() => pressureRuns(result), [result]);
   const names = useMemo(() => new Map(project.items.map(i => [i.id, i.label || i.name])), [project.items]);
 
+  // The track spans the working day plus a margin, not the whole 24 hours.
+  const [lo, hi] = useMemo(() => {
+    const s0 = Math.min(...day.shifts.map(s => s.start)), s1 = Math.max(...day.shifts.map(s => s.end));
+    if (!Number.isFinite(s0) || !Number.isFinite(s1)) return [0, DAY];
+    const a = Math.max(0, Math.min(s0 - MARGIN, result?.start ?? Infinity));
+    return [a, Math.max(a + 60, s1 + MARGIN, result?.end ?? 0)];
+  }, [day, result]);
+  const span = hi - lo;
+  const pct = (at: number) => `${((Math.max(lo, Math.min(hi, at)) - lo) / span) * 100}%`;
+  const len = (a: number, b: number) => `${(Math.max(0, Math.min(hi, b) - Math.max(lo, a)) / span) * 100}%`;
+  const grid = useMemo(() => {
+    const out: number[] = [];
+    for (let h = Math.ceil(lo / 60 / GRID_H) * GRID_H; h * 60 < hi; h += GRID_H) if (h * 60 > lo) out.push(h);
+    return out;
+  }, [lo, hi]);
+
+  // Once per opening: when a station starts backing up, ease the camera toward the busiest one,
+  // unless the user has steered the camera in the last few seconds.
+  const eased = useRef(false);
+  useEffect(() => useSimStore.subscribe((s, prev) => {
+    if (eased.current || !s.playing || !s.result || Math.floor(s.t / 5) === Math.floor(prev.t / 5)) return;
+    let best: { id: string; rank: number; queue: number } | null = null;
+    for (const [id, st] of s.stationStateAt(s.t)) {
+      const rank = RANK[st.pressure];
+      if (rank < RANK.backing) continue;
+      if (!best || rank > best.rank || (rank === best.rank && st.queue > best.queue)) best = { id, rank, queue: st.queue };
+    }
+    if (!best) return;
+    const core = useStore.getState();
+    if (performance.now() - cameraTouch.at < HANDS_OFF || core.placing || core.gestureBase || core.view === 'walk') return;
+    if (!core.project.items.some(i => i.id === best!.id)) return;
+    eased.current = true;
+    // On the site the station sits inside the active building: glide to that building instead of diving in.
+    core.set({ focus: core.view === 'site' ? { kind: 'building', id: core.project.activeBuildingId, t: Date.now() } : { kind: 'item', id: best.id, t: Date.now() } });
+  }), []);
+
   const marks = useMemo<Mark[]>(() => {
     const all: Omit<Mark, 'icon'>[] = [
       ...day.changes.map(t => ({ t, kind: 'people' as const })),
@@ -67,7 +107,7 @@ function Reel() {
 
   const timeAt = (clientX: number) => {
     const r = track.current!.getBoundingClientRect();
-    return Math.round(Math.max(0, Math.min(1, (clientX - r.left) / r.width)) * (DAY - 1));
+    return Math.round(lo + Math.max(0, Math.min(1, (clientX - r.left) / r.width)) * span);
   };
   const down = (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
@@ -83,11 +123,11 @@ function Reel() {
   };
   const key = (e: KeyboardEvent<HTMLDivElement>) => {
     const step = e.shiftKey ? 60 : 10;
-    const to = e.key === 'ArrowRight' ? t + step : e.key === 'ArrowLeft' ? t - step : e.key === 'Home' ? 0 : e.key === 'End' ? DAY - 1 : null;
+    const to = e.key === 'ArrowRight' ? t + step : e.key === 'ArrowLeft' ? t - step : e.key === 'Home' ? lo : e.key === 'End' ? hi : null;
     if (to === null) return;
     e.preventDefault();
     e.stopPropagation();
-    sim.setT(Math.max(0, Math.min(DAY - 1, to)));
+    sim.setT(Math.max(lo, Math.min(hi, to)));
   };
   const jump = (at: number, itemId: string) => {
     sim.pause();
@@ -108,8 +148,8 @@ function Reel() {
         role="slider"
         tabIndex={0}
         aria-label="Time of day"
-        aria-valuemin={0}
-        aria-valuemax={DAY - 1}
+        aria-valuemin={lo}
+        aria-valuemax={hi}
         aria-valuenow={Math.floor(t)}
         aria-valuetext={hhmm(t)}
         onPointerDown={down}
@@ -119,27 +159,27 @@ function Reel() {
         onKeyDown={key}
       >
         <div className={css.base} />
-        {day.shifts.map((s, i) => <div key={`s${i}`} className={css.shift} style={{ left: pct(s.start), width: pct(s.end - s.start) }} />)}
-        {day.breaks.map((b, i) => <div key={`b${i}`} className={css.break} style={{ left: pct(b.start), width: pct(b.end - b.start) }} />)}
-        {marks.map((m, i) => (
+        {day.shifts.map((s, i) => <div key={`s${i}`} className={css.shift} style={{ left: pct(s.start), width: len(s.start, s.end) }} />)}
+        {day.breaks.map((b, i) => <div key={`b${i}`} className={css.break} style={{ left: pct(b.start), width: len(b.start, b.end) }} />)}
+        {marks.filter(m => m.t >= lo && m.t <= hi).map((m, i) => (
           <span key={`m${i}`} className={`${css.mark} ${css[m.kind]} ${m.icon ? '' : css.dot}`} style={{ left: pct(m.t) }}>
             {m.kind === 'truck' ? <Truck size={13} aria-hidden /> : m.kind === 'coffee' ? <Coffee size={13} aria-hidden /> : <Users size={13} aria-hidden />}
           </span>
         ))}
         <div className={css.strip}>
-          {runs.map((r, i) => r.pressure === 'overflow' && r.itemId ? (
+          {runs.filter(r => r.end > lo && r.start < hi).map((r, i) => r.pressure === 'overflow' && r.itemId ? (
             <button
               key={i}
               className={`${css.seg} ${css.overflow}`}
-              style={{ width: pct(r.end - r.start) }}
+              style={{ width: len(r.start, r.end) }}
               aria-label={`Overflow at ${hhmm(r.start)}, ${names.get(r.itemId) ?? 'station'}`}
               title={`${hhmm(r.start)} · ${names.get(r.itemId) ?? ''}`}
               onPointerDown={e => e.stopPropagation()}
               onClick={() => jump(r.start, r.itemId!)}
             />
-          ) : <span key={i} className={`${css.seg} ${css[r.pressure]}`} style={{ width: pct(r.end - r.start) }} />)}
+          ) : <span key={i} className={`${css.seg} ${css[r.pressure]}`} style={{ width: len(r.start, r.end) }} />)}
         </div>
-        {[6, 12, 18].map(h => <div key={h} className={css.grid} style={{ left: pct(h * 60) }} aria-hidden />)}
+        {grid.map(h => <div key={h} className={css.grid} style={{ left: pct(h * 60) }} aria-hidden />)}
         <div className={css.head} style={{ left: pct(t) }} />
       </div>
 
@@ -171,6 +211,11 @@ export default function DayReel() {
   useEffect(() => {
     if (on) useSimStore.getState().setSpeed(inSite ? 10 : 1);
   }, [on, inSite]);
+
+  // Opening the reel starts the day straight away.
+  useEffect(() => {
+    if (on) useSimStore.getState().play();
+  }, [on]);
 
   // Esc closes the reel once nothing else is waiting for it (a carried item, a selection, an open dialog).
   useEffect(() => {

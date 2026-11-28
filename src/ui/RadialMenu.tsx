@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import { create } from 'zustand';
 import * as THREE from 'three';
-import { AlignHorizontalSpaceAround, Copy, Lock, LogIn, Replace, RotateCcw, Trash2, Unlock } from 'lucide-react';
+import { AlignHorizontalSpaceAround, Combine, Copy, Ungroup, Lock, LogIn, Replace, RotateCcw, Trash2, Unlock } from 'lucide-react';
 import { useStore } from '../core/store';
 import type { Id } from '../core/types';
 import { resolvedBuildings } from '../core/site';
@@ -180,6 +180,12 @@ function Menu({ open }: { open: Open }) {
       { id: 'delete', label: 'Delete', Icon: Trash2, danger: true, disabled: !free.length, preview: () => A.removeAction(P(), ids), run: done(() => A.remove(ids)) },
     ];
     if (free.length > 1) list.splice(2, 0, { id: 'lineup', label: 'Line up', Icon: AlignHorizontalSpaceAround, preview: () => A.lineUpAction(P(), ids), run: done(() => A.lineUp(ids)) });
+    if (items.length > 1) {
+      const grouped = items.every(i => i.groupId && i.groupId === items[0].groupId);
+      list.splice(list.length - 1, 0, grouped
+        ? { id: 'group', label: 'Ungroup', Icon: Ungroup, run: done(() => A.group(ids, true)) }
+        : { id: 'group', label: 'Group', Icon: Combine, run: done(() => A.group(ids)) });
+    }
     return list;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

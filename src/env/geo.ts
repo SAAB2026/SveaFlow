@@ -11,8 +11,9 @@ import type { SiteLocation, Vec2 } from '../core/types';
 export interface LatLon { lat: number; lon: number }
 export interface GeoResult { name: string; lat: number; lon: number; detail?: string; kind?: string }
 
-export const OSM_CREDIT = '© OpenStreetMap contributors';
-export const OSM_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+export const OSM_CREDIT = '© OpenStreetMap contributors © CARTO';
+// Label-free light basemap (OpenStreetMap data, CARTO style): street and place names never show through the site.
+export const OSM_TILE_URL = 'https://a.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}.png';
 
 const RAD = Math.PI / 180;
 const EARTH_RADIUS = 6371008.8; // mean radius, m

@@ -4,9 +4,9 @@ import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { Html, Line } from '@react-three/drei';
 import { applyOp, useStore, uid } from '../core/store';
 import type { Id, Item, Project, Vec2 } from '../core/types';
-import { bounds, footprint, rad, rect } from '../core/geometry';
+import { bounds, footprint, pointInPoly, rad, rect } from '../core/geometry';
 import {
-  firstIssue, labelPrefix, moveIssues, nextLabel, placementIssues, snapBox, snapMove,
+  canSupport, firstIssue, labelPrefix, moveIssues, nextLabel, placementIssues, ridersOf, snapBox, snapMove, stackMove, surfaceUnder,
   type Gap, type Guide, type Issue, type MoveIssues, type SnapOpts,
 } from '../core/snap';
 import { isSiteAsset } from '../catalog/siteCatalog';
@@ -40,6 +40,32 @@ function itemIdOf(o: THREE.Object3D | null): Id | null {
 
 const hitFloor = (ray: THREE.Ray): Vec2 | null => (ray.intersectPlane(floorPlane, tmp) ? { x: tmp.x, y: tmp.z } : null);
 
+/** What is held, so the pointer can land on a top it may rest on. */
+type Holding = { size: Item['size']; exclude: Id[] } | null;
+const topPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+
+/** Where the ray first meets the top of an item the held thing could stand on, else the floor (seen at an angle, a bench top is not where the floor is). */
+function hitTop(ray: THREE.Ray, held: Holding): Vec2 | null {
+  if (!held) return hitFloor(ray);
+  let best: { t: number; p: Vec2 } | null = null;
+  for (const o of useStore.getState().project.items) {
+    if (held.exclude.includes(o.id) || !canSupport(o, held)) continue;
+    topPlane.constant = -(o.elevation + o.size.h);
+    if (!ray.intersectPlane(topPlane, tmp)) continue;
+    const t = tmp.distanceTo(ray.origin), p = { x: tmp.x, y: tmp.z };
+    if ((!best || t < best.t) && pointInPoly(p, footprint(o))) best = { t, p };
+  }
+  return best?.p ?? hitFloor(ray);
+}
+
+/** The placing asset, as held. */
+const heldAsset = (): Holding => { const a = useStore.getState().placing; return a && !isSiteAsset(a) ? { size: a.size, exclude: [] } : null; };
+/** A single carried item, as held; a carried group stays on the floor plane. */
+const heldItems = (project: Project, ids: Id[]): Holding => {
+  const one = ids.length === 1 ? project.items.find(i => i.id === ids[0]) : undefined;
+  return one ? { size: one.size, exclude: ids } : null;
+};
+
 const snapOpts = (alt: boolean): SnapOpts => (useStore.getState().snap && !alt ? {} : { grid: 0, align: false });
 const angleOf = (c: Vec2, p: Vec2) => (Math.atan2(-(p.y - c.y), p.x - c.x) * 180) / Math.PI;
 const norm = (deg: number) => +(((deg % 360) + 360) % 360).toFixed(3);
@@ -60,10 +86,19 @@ type Drag = { cx: number; cy: number; active: boolean; shift: boolean; mod: bool
 );
 type ItemDrag = Extract<Drag, { kind: 'item' }>;
 
-interface Feedback { guides: Guide[]; gaps: Gap[]; plates: Plate[]; issue: string | null }
-interface GhostState extends Feedback { pos: Vec2; rot: number }
+/** A footprint hint at height `z` (the floor, or the top the item rests on). */
+type Held = Plate & { z: number };
+/** A top the held items rest on. */
+type Surface = Pick<Item, 'id' | 'position' | 'rotation' | 'size' | 'elevation'>;
+interface Feedback { guides: Guide[]; gaps: Gap[]; plates: Held[]; surfaces: Surface[]; issue: string | null }
+interface GhostState extends Feedback { pos: Vec2; rot: number; elev: number }
 
 const loop = (poly: Vec2[], y = Y) => [...poly, poly[0]].map(p => [p.x, y, p.y] as [number, number, number]);
+
+/** Soft outline round the top a held item will rest on. */
+function SurfaceGlow({ t }: { t: Surface }) {
+  return <Line points={loop(footprint(t), t.elevation + t.size.h + 0.004)} color={ACCENT} lineWidth={1.5} transparent opacity={0.7} />;
+}
 
 const issueText = (issue: Issue | null, i: MoveIssues): string | null =>
   issue === 'outside' ? 'Outside hall' : issue === 'overlap' ? 'Overlaps' : issue === 'zone' ? i.zoneName ?? 'Blocked zone' : null;
@@ -74,6 +109,7 @@ export default function Interaction({ children }: { children?: ReactNode }) {
   const root = useRef<THREE.Group>(null);
   const shakeRef = useRef<THREE.Group>(null);
   const lastGuides = useRef('');
+  const lastSurface = useRef('');
   const lastBad = useRef(false);
   const lastAngle = useRef<number | null>(null);
   const lastPt = useRef<{ p: Vec2; alt: boolean } | null>(null);
@@ -107,18 +143,20 @@ export default function Interaction({ children }: { children?: ReactNode }) {
   };
   const cursor = (c: string) => { get().gl.domElement.style.cursor = c; };
 
-  const floorAt = (cx: number, cy: number): Vec2 | null => {
+  const floorAt = (cx: number, cy: number, held: Holding = null): Vec2 | null => {
     const { camera, gl } = get();
     const r = gl.domElement.getBoundingClientRect();
     ndc.set(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
     caster.setFromCamera(ndc, camera);
-    return hitFloor(caster.ray);
+    return hitTop(caster.ray, held);
   };
 
-  const tick = (guides: Guide[]) => {
+  const tick = (guides: Guide[], surfaces: Surface[] = []) => {
     const key = guideKey(guides);
-    if (key && key !== lastGuides.current) sfx.snap();
+    const top = surfaces.map(x => x.id).sort().join('|');
+    if ((key && key !== lastGuides.current) || (top && top !== lastSurface.current)) sfx.snap();
     lastGuides.current = key;
+    lastSurface.current = top;
   };
 
   const updateGhost = (p: Vec2, alt: boolean) => {
@@ -130,11 +168,15 @@ export default function Interaction({ children }: { children?: ReactNode }) {
     const local = bounds(footprint({ position: { x: 0, y: 0 }, rotation: rot, size: a.size }));
     const r = snapBox(s.project, [], local, p, snapOpts(alt));
     const pos = { x: r.delta.x, y: r.delta.y };
-    const issues = placementIssues(s.project, [{ position: pos, rotation: rot, size: a.size, elevation: 0 }]);
+    // Over a bench, table or cart it can stand on, the ghost lands on its top; elsewhere on the floor.
+    const top = surfaceUnder(s.project, pos, a);
+    const elev = top ? +(top.elevation + top.size.h).toFixed(4) : 0;
+    const surfaces = top ? [top] : [];
+    const issues = placementIssues(s.project, [{ position: pos, rotation: rot, size: a.size, elevation: elev }]);
     const issue = issueText(firstIssue(issues), issues);
-    tick(r.guides);
+    tick(r.guides, surfaces);
     cursor(issue ? 'not-allowed' : 'copy');
-    setGhost({ pos, rot, guides: r.guides, gaps: r.gaps, plates: [{ x: 0, y: 0, rot: 0, w: a.size.w, d: a.size.d }], issue });
+    setGhost({ pos, rot, elev, guides: r.guides, gaps: r.gaps, plates: [{ x: 0, y: 0, rot: 0, w: a.size.w, d: a.size.d, z: 0 }], surfaces, issue });
   };
 
   const placeAt = (keep: boolean) => {
@@ -145,7 +187,7 @@ export default function Interaction({ children }: { children?: ReactNode }) {
     if (g.issue) { sfx.invalid(); shakeFx(); return; }
     const item: Item = {
       id: uid('it'), assetId: a.id, label: nextLabel(s.project.items, labelPrefix(a.category)), name: a.name,
-      position: { x: +g.pos.x.toFixed(4), y: +g.pos.y.toFixed(4) }, rotation: g.rot, elevation: 0,
+      position: { x: +g.pos.x.toFixed(4), y: +g.pos.y.toFixed(4) }, rotation: g.rot, elevation: g.elev,
       size: { ...a.size }, color: a.color, props: {}, provenance: { ...a.provenance },
     };
     s.apply({ t: 'addItems', items: [item] }, `Place ${a.name}`);
@@ -162,22 +204,25 @@ export default function Interaction({ children }: { children?: ReactNode }) {
     d.last = { p, alt };
     const s = useStore.getState();
     const r = snapMove(d.base, d.ids, { x: p.x - d.start.x, y: p.y - d.start.y }, snapOpts(alt));
+    // Resting items climb onto a surface under them or step back down to the floor.
+    const st = stackMove(d.base, d.ids, r.delta);
     const byId = new Map(d.base.items.map(i => [i.id, i]));
+    const elevOf = (id: Id) => st.elevation.get(id) ?? byId.get(id)!.elevation;
     s.preview({ t: 'updateItems', patches: d.ids.map(id => {
       const o = byId.get(id)!;
-      return { id, patch: { rotation: o.rotation, position: { x: +(o.position.x + r.delta.x).toFixed(4), y: +(o.position.y + r.delta.y).toFixed(4) } } };
+      return { id, patch: { rotation: o.rotation, elevation: elevOf(id), position: { x: +(o.position.x + r.delta.x).toFixed(4), y: +(o.position.y + r.delta.y).toFixed(4) } } };
     }) });
-    const issues = moveIssues(d.base, d.ids, r.delta);
+    const issues = moveIssues(d.base, d.ids, r.delta, st.elevation);
     const issue = issueText(firstIssue(issues), issues);
     lastBad.current = !!issue;
-    tick(r.guides);
+    tick(r.guides, st.surfaces);
     cursor(issue ? 'not-allowed' : 'grabbing');
     const plates = d.ids.map(id => {
       const i = byId.get(id)!;
-      return { x: i.position.x + r.delta.x, y: i.position.y + r.delta.y, rot: i.rotation, w: i.size.w, d: i.size.d };
+      return { x: i.position.x + r.delta.x, y: i.position.y + r.delta.y, rot: i.rotation, w: i.size.w, d: i.size.d, z: elevOf(id) };
     });
     // A single item's gaps are already labelled by the selection overlay.
-    setFb({ guides: r.guides, gaps: d.ids.length > 1 ? r.gaps : [], plates, issue });
+    setFb({ guides: r.guides, gaps: d.ids.length > 1 ? r.gaps : [], plates, surfaces: st.surfaces, issue });
   };
 
   /** Turn the carried items about their common centre and keep them under the pointer. */
@@ -193,12 +238,12 @@ export default function Interaction({ children }: { children?: ReactNode }) {
     const s = useStore.getState();
     const base = s.gestureBase;
     if (!base) return;
-    const from = new Map(s.project.items.filter(i => ids.includes(i.id)).map(i => [i.id, i.position]));
+    const from = new Map(s.project.items.filter(i => ids.includes(i.id)).map(i => [i.id, i]));
     const to = new Map(base.items.filter(i => ids.includes(i.id)).map(i => [i.id, i]));
     const live = ids.filter(id => from.has(id) && to.has(id));
     springBack(e => ({ t: 'updateItems', patches: live.map(id => {
-      const a = from.get(id)!, b = to.get(id)!;
-      return { id, patch: { rotation: b.rotation, position: { x: a.x + (b.position.x - a.x) * e, y: a.y + (b.position.y - a.y) * e } } };
+      const { position: a, elevation: z } = from.get(id)!, b = to.get(id)!;
+      return { id, patch: { rotation: b.rotation, elevation: z + (b.elevation - z) * e, position: { x: a.x + (b.position.x - a.x) * e, y: a.y + (b.position.y - a.y) * e } } };
     }) }), () => dropFx(base.items.filter(i => live.includes(i.id))));
   };
 
@@ -208,6 +253,7 @@ export default function Interaction({ children }: { children?: ReactNode }) {
 
   useEffect(() => {
     lastGuides.current = '';
+    lastSurface.current = '';
     usePlaceFx.getState().reset();
     if (!placing) { setGhost(null); lastPt.current = null; return; }
     sfx.pick();
@@ -226,13 +272,13 @@ export default function Interaction({ children }: { children?: ReactNode }) {
       if (!holdsEquipment() || !inHall()) return;
       e.preventDefault();
       if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
-      const p = latest.current.floorAt(e.clientX, e.clientY);
+      const p = latest.current.floorAt(e.clientX, e.clientY, heldAsset());
       if (p) latest.current.updateGhost(p, e.altKey);
     };
     const drop = (e: DragEvent) => {
       if (!holdsEquipment() || !inHall()) return;
       e.preventDefault();
-      const p = latest.current.floorAt(e.clientX, e.clientY);
+      const p = latest.current.floorAt(e.clientX, e.clientY, heldAsset());
       if (p) latest.current.updateGhost(p, e.altKey);
       latest.current.placeAt(e.shiftKey);
     };
@@ -271,6 +317,7 @@ export default function Interaction({ children }: { children?: ReactNode }) {
     cursor('auto');
     setFb(null); setBox(null);
     lastGuides.current = '';
+    lastSurface.current = '';
     return d;
   };
 
@@ -333,6 +380,7 @@ export default function Interaction({ children }: { children?: ReactNode }) {
       if (d.kind === 'item' && d.ids.length) {
         fx.carried = d.ids;
         lastGuides.current = '';
+        lastSurface.current = '';
         hand.rotate = rotateCarried;
         hand.secondary = removeCarried;
         hand.cancel = cancelCarried;
@@ -340,7 +388,7 @@ export default function Interaction({ children }: { children?: ReactNode }) {
       } else if (d.kind === 'rotate') hand.cancel = cancelCarried;
       else if (d.kind === 'box') hand.secondary = hand.cancel = () => { release(); };
     }
-    const p = latest.current.floorAt(ev.clientX, ev.clientY);
+    const p = latest.current.floorAt(ev.clientX, ev.clientY, d.kind === 'item' ? heldItems(d.base, d.ids) : null);
     if (!p) return;
     const s = useStore.getState();
     if (d.kind === 'item') {
@@ -422,7 +470,7 @@ export default function Interaction({ children }: { children?: ReactNode }) {
     const base = { cx: e.clientX, cy: e.clientY, active: false, shift: e.shiftKey || mod, mod, pointerId: e.pointerId };
     if (s.placing) {
       if (isSiteAsset(s.placing)) return;
-      const p = hitFloor(e.ray);
+      const p = hitTop(e.ray, heldAsset());
       if (p) updateGhost(p, e.altKey);
       begin({ ...base, kind: 'place' }, false);
       return;
@@ -440,9 +488,13 @@ export default function Interaction({ children }: { children?: ReactNode }) {
       } else if (!was) s.select(group);
       else if (s.selection.length > group.length) onClick = group;
       const sel = useStore.getState().selection;
-      const ids = s.project.items.filter(i => sel.includes(i.id) && !i.locked).map(i => i.id);
+      const picked = s.project.items.filter(i => sel.includes(i.id) && !i.locked).map(i => i.id);
+      // Whatever stands on a carried bench or cart travels with it.
+      const ids = [...picked, ...ridersOf(s.project, picked)];
       const movable = s.view !== 'walk';
-      begin({ ...base, kind: 'item', start, base: useStore.getState().project, ids: movable ? ids : [], onClick, last: null }, movable);
+      // Grab on the same plane the pointer will move on, so a held vise does not jump when it starts moving.
+      const grab = hitTop(e.ray, heldItems(s.project, ids)) ?? start;
+      begin({ ...base, kind: 'item', start: grab, base: useStore.getState().project, ids: movable ? ids : [], onClick, last: null }, movable);
       if (movable && e.nativeEvent.pointerType === 'touch') {
         // Long-press without moving: the radial menu, with the finger still down to slide onto a wedge.
         const d = drag.current as Drag | null; // set by begin() just above
@@ -467,7 +519,7 @@ export default function Interaction({ children }: { children?: ReactNode }) {
     if (drag.current) return;
     if (s.placing) {
       if (isSiteAsset(s.placing)) return;
-      const p = hitFloor(e.ray);
+      const p = hitTop(e.ray, heldAsset());
       if (p) updateGhost(p, e.altKey);
       return;
     }
@@ -533,7 +585,7 @@ export default function Interaction({ children }: { children?: ReactNode }) {
 
       {placing && ghost && ghostItem && (
         <>
-          <group position={[ghost.pos.x, 0, ghost.pos.y]} rotation-y={rad(ghost.rot)}>
+          <group position={[ghost.pos.x, ghost.elev, ghost.pos.y]} rotation-y={rad(ghost.rot)}>
             <group ref={shakeRef}>
               <group position-y={CARRY}>
                 <ItemModel item={ghostItem} ghost selected={false} hovered={false} />
@@ -546,12 +598,16 @@ export default function Interaction({ children }: { children?: ReactNode }) {
               </Html>
             )}
           </group>
-          <RotateHint x={ghost.pos.x} y={ghost.pos.y} r={ghostR} />
+          <group position-y={ghost.elev}><RotateHint x={ghost.pos.x} y={ghost.pos.y} r={ghostR} /></group>
         </>
       )}
 
-      {fb && fb.plates.map((p, k) => <CarryShadow key={`s${k}`} p={p} spread={0.12} />)}
-      {fb && fb.plates.map((p, k) => <FootPlate key={k} p={p} bad={!!fb.issue} />)}
+      {fb && fb.plates.map((p, k) => (
+        <group key={k} position-y={p.z}>
+          <CarryShadow p={p} spread={0.12} />
+          <FootPlate p={p} bad={!!fb.issue} />
+        </group>
+      ))}
       {fb && carriedBox && (
         <RotateHint x={(carriedBox.x0 + carriedBox.x1) / 2} y={(carriedBox.y0 + carriedBox.y1) / 2}
           r={Math.hypot(carriedBox.x1 - carriedBox.x0, carriedBox.y1 - carriedBox.y0) / 2 + 0.35} color={fb.issue ? WARN : ACCENT} />
@@ -561,6 +617,8 @@ export default function Interaction({ children }: { children?: ReactNode }) {
           <div style={{ ...tag(WARN), transform: 'translateY(-28px)' }}>{fb.issue}</div>
         </Html>
       )}
+
+      {feedback?.surfaces.map(t => <SurfaceGlow key={t.id} t={t} />)}
 
       {feedback && (
         <group>

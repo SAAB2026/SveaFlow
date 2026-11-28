@@ -7,3 +7,9 @@ export const poseSource: { read: (() => CameraPose) | null } = { read: null };
 export function getCameraPose(): CameraPose {
   return poseSource.read?.() ?? { position: [0, 40, 40], target: [0, 0, 0] };
 }
+
+/** When the user last steered the camera themselves (performance.now() ms), so automatic moves can keep out of the way. */
+export const cameraTouch = { at: -Infinity };
+
+/** Ask the rig to present the whole site again (fly in, then a slow turn). The rig registers the handler. */
+export const siteShowcase: { request: () => void } = { request: () => {} };

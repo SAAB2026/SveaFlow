@@ -5,6 +5,8 @@ import { Billboard, Html, Text } from '@react-three/drei';
 import { useStore } from '../core/store';
 import { footprint, bounds, rad, toPlan } from '../core/geometry';
 import type { Hall, Item, Vec2, Zone } from '../core/types';
+import { patchLookFlat } from './look/patchLook';
+import { useLens } from './look/lensStore';
 import { zoneNameRect } from './scene/Zones';
 import { useAnalysis } from '../analysis/useAnalysis';
 import { allStatuses, clearanceSides, corridorStretches, STATUS_COLOR, type Status } from '../analysis/status';
@@ -27,7 +29,7 @@ function outlineSegs(polys: Vec2[][], y: number) {
   return out;
 }
 
-function Lines({ segs, color, opacity = 1, onTop = false }: { segs: number[]; color: string; opacity?: number; onTop?: boolean }) {
+function Lines({ segs, color, opacity = 1, onTop = false, lens = false }: { segs: number[]; color: string; opacity?: number; onTop?: boolean; lens?: boolean }) {
   const g = useMemo(() => {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(segs), 3));
@@ -37,7 +39,8 @@ function Lines({ segs, color, opacity = 1, onTop = false }: { segs: number[]; co
   if (!segs.length) return null;
   return (
     <lineSegments geometry={g} renderOrder={onTop ? 10 : 4} raycast={noRaycast}>
-      <lineBasicMaterial color={color} transparent opacity={opacity} depthTest={!onTop} depthWrite={false} toneMapped={false} />
+      <lineBasicMaterial color={color} transparent opacity={opacity} depthTest={!onTop} depthWrite={false} toneMapped={false}
+        ref={(m: THREE.LineBasicMaterial | null) => { if (m && lens) patchLookFlat(m); }} />
     </lineSegments>
   );
 }
@@ -231,6 +234,7 @@ const tmpColor = new THREE.Color();
 
 /** All plan pills: one merged background mesh (hairline + fill via vertex colours) and a text per label. */
 function PlanLabels({ labels, mpp, dark }: { labels: PlanLabel[]; mpp: number; dark: boolean }) {
+  const blueprint = useLens(s => s.lens) === 'blueprint';
   const geo = useMemo(() => {
     const pos: number[] = [], col: number[] = [];
     const push = (poly: Vec2[], c: string) => {
@@ -254,11 +258,12 @@ function PlanLabels({ labels, mpp, dark }: { labels: PlanLabel[]; mpp: number; d
   return (
     <group>
       <mesh geometry={geo} renderOrder={20} raycast={noRaycast}>
-        <meshBasicMaterial vertexColors transparent depthTest={false} depthWrite={false} side={THREE.DoubleSide} toneMapped={false} />
+        <meshBasicMaterial vertexColors transparent depthTest={false} depthWrite={false} side={THREE.DoubleSide} toneMapped={false}
+          ref={(m: THREE.MeshBasicMaterial | null) => { if (m) patchLookFlat(m); }} />
       </mesh>
       {labels.map(l => (
         <Text key={l.id} position={[l.x, LABEL_Y + 0.01, l.y + mpp * 0.5]} rotation={[-Math.PI / 2, 0, 0]} scale={mpp} fontSize={LBL.font}
-          color={dark ? '#e6e9ef' : '#0f172a'} anchorX="center" anchorY="middle" renderOrder={21} raycast={noRaycast}
+          color={blueprint ? '#0d1f3c' : dark ? '#e6e9ef' : '#0f172a'} anchorX="center" anchorY="middle" renderOrder={21} raycast={noRaycast}
           material-depthTest={false} material-depthWrite={false} material-toneMapped={false}>
           {l.text}
         </Text>
@@ -423,7 +428,7 @@ export default function Overlays() {
       {view !== 'walk' && pills.map(p => <Pill key={p.item.id} item={p.item} selected={p.selected} named={p.named} dark={dark} plan={plan} />)}
       {view !== 'walk' && badges.map(b => <Badge key={b.item.id} item={b.item} status={b.status} dark={dark} />)}
 
-      <Lines segs={selSegs} color={ACCENT} opacity={0.75} onTop />
+      <Lines segs={selSegs} color={ACCENT} opacity={0.75} onTop lens />
 
       <Halos items={halos.tight} color={STATUS_COLOR.tight} opacity={0.95} />
       <Halos items={halos.blocked} color={STATUS_COLOR.blocked} opacity={0.95} />
@@ -448,10 +453,11 @@ export default function Overlays() {
           {reach.circles.map((c, k) => (
             <mesh key={k} position={[c.c.x, 0.035, c.c.y]} rotation-x={-Math.PI / 2} renderOrder={1} raycast={noRaycast}>
               <circleGeometry args={[c.r, 48]} />
-              <meshBasicMaterial color={ACCENT} transparent opacity={0.08} depthWrite={false} toneMapped={false} />
+              <meshBasicMaterial color={ACCENT} transparent opacity={0.08} depthWrite={false} toneMapped={false}
+                ref={(m: THREE.MeshBasicMaterial | null) => { if (m) patchLookFlat(m); }} />
             </mesh>
           ))}
-          <Lines segs={reach.segs} color={ACCENT} opacity={0.7} />
+          <Lines segs={reach.segs} color={ACCENT} opacity={0.7} lens />
         </>
       )}
     </group>

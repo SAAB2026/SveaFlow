@@ -1,3 +1,4 @@
+import { patchLookFlat } from '../look/patchLook';
 import { useLayoutEffect, useMemo, useRef, type RefObject } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
@@ -45,8 +46,8 @@ export default function Movers({ flows, coins, clock }: { flows: MoverFlow[]; co
   const ringRef = useRef<THREE.InstancedMesh>(null);
 
   const mats = useMemo(() => ({
-    body: new THREE.MeshLambertMaterial({ vertexColors: true }),
-    load: new THREE.MeshLambertMaterial({ emissive: '#ffffff', emissiveIntensity: 0.08 }),
+    body: patchLookFlat(new THREE.MeshLambertMaterial({ vertexColors: true })),
+    load: patchLookFlat(new THREE.MeshLambertMaterial({ emissive: '#ffffff', emissiveIntensity: 0.08 })),
     blob: new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false }),
     ring: ringMaterial(),
   }), []);

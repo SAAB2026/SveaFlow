@@ -1,5 +1,6 @@
 import type { AssetDef, Clearance, Item, Project, Vec2, Wall, Zone } from '../core/types';
 import { bounds, footprint, polygonArea, polysOverlap, rad, rect, toPlan } from '../core/geometry';
+import { shareHeight } from '../core/snap';
 
 // Layout checks. Pure functions of the project so every view and the planner agree.
 
@@ -238,14 +239,18 @@ export function findConflicts(p: Project): Conflict[] {
   const items = p.items;
   const fps = items.map(i => footprint(i));
   const boxes = fps.map(bounds);
+  // Pairs already reported as overlapping, or stacked one on the other: neither blocks the other's access.
   const overlapping = new Set<string>();
 
-  // Footprint overlaps (only when the items share height, so stacked parts are fine).
+  // Footprint overlaps, only when the items share height: one resting on the other's top (within 1 cm) is stacked, not clashing.
   for (let i = 0; i < items.length; i++) {
     for (let j = i + 1; j < items.length; j++) {
       const a = items[i], b = items[j];
       if (!boxesTouch(boxes[i], boxes[j])) continue;
-      if (a.elevation >= b.elevation + b.size.h - 1e-6 || b.elevation >= a.elevation + a.size.h - 1e-6) continue;
+      if (!shareHeight(a, b)) {
+        if (polysOverlap(fps[i], fps[j])) overlapping.add(`${a.id}|${b.id}`).add(`${b.id}|${a.id}`);
+        continue;
+      }
       if (!polysOverlap(fps[i], fps[j])) continue;
       const clip = clipConvex(fps[i], fps[j]);
       const area = clip.length >= 3 ? polygonArea(clip) : 0;

@@ -107,6 +107,6 @@ describe('tile math', () => {
     const ll = tileToLonLat(t.x, t.y, 10);
     expect(ll.lon).toBeCloseTo(-74.006, 6);
     expect(ll.lat).toBeCloseTo(40.7128, 6);
-    expect(tileUrl(2225, 1224, 12)).toBe('https://tile.openstreetmap.org/12/2225/1224.png');
+    expect(tileUrl(2225, 1224, 12)).toBe('https://a.basemaps.cartocdn.com/light_nolabels/12/2225/1224.png');
   });
 });

@@ -1,0 +1,37 @@
+.drawer {
+  position: fixed; top: 66px; right: 16px; width: 300px; max-height: calc(100vh - 82px); z-index: 60;
+  display: flex; flex-direction: column;
+  background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 14px;
+  box-shadow: var(--shadow-lg); overflow: hidden; font-size: 13px;
+  animation: slide var(--med, 220ms) var(--ease, cubic-bezier(.2, .8, .2, 1));
+}
+.head { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 12px 12px 4px 16px; }
+.title { margin: 0; font-size: 15px; font-weight: 700; }
+.close {
+  display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 8px;
+  background: transparent; color: var(--muted); cursor: pointer;
+}
+.close:hover { background: var(--hover); color: var(--ink); }
+
+.list { flex: 1; min-height: 0; overflow-y: auto; margin: 0; padding: 4px 8px 8px; list-style: none; }
+.card { position: relative; display: flex; align-items: flex-start; gap: 12px; padding: 10px 8px; border-radius: 12px; }
+.card:hover { background: var(--hover); }
+.tile { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; }
+.body { flex: 1; min-width: 0; padding-right: 22px; }
+.headline { font-weight: 700; line-height: 1.25; }
+.detail { margin-top: 2px; color: var(--muted); line-height: 1.4; }
+.assume {
+  margin-top: 6px; padding: 6px 8px; border-radius: 8px; background: var(--hover);
+  color: var(--muted); font-size: 12px; line-height: 1.4;
+}
+.info {
+  position: absolute; top: 8px; right: 6px; display: grid; place-items: center; width: 24px; height: 24px;
+  border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; opacity: .6;
+}
+.info:hover, .info[aria-expanded='true'] { opacity: 1; background: var(--hover); color: var(--ink); }
+.empty { padding: 16px 8px; color: var(--muted); }
+
+.foot { flex: none; padding: 9px 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
+
+@keyframes slide { from { opacity: 0; transform: translateX(10px); } }
+@media (prefers-reduced-motion: reduce) { .drawer { animation: none; } }

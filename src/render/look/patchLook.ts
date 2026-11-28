@@ -1,4 +1,4 @@
-import { ShaderMaterial, Vector4, type Material, type WebGLRenderer } from 'three';
+import { MeshBasicMaterial, ShaderMaterial, Vector4, type Material, type WebGLRenderer } from 'three';
 import { U, lookBeforeRender } from './uniforms';
 
 // Lens shading for every standard material in the hall. Patched once at compile time with a fixed
@@ -152,6 +152,75 @@ export function patchLook<M extends Material>(m: M): M {
     prevRender.call(this, renderer, ...rest);
   };
   return m;
+}
+
+// ---- flat tint for unlit / simple materials (flow ribbons, overlays, wall caps) ----
+
+const FLAT_PARS = /* glsl */ `
+vec3 sfFlatTint(vec3 c, float bp, float data) {
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  vec3 t = mix(c, vec3(l), 0.4 * data);
+  return mix(t, uSfCyan * (0.45 + 0.75 * l), 0.85 * bp);
+}
+`;
+
+const FLAT_COLOR = /* glsl */ `
+float sfFNew = sfSide();
+float sfFBp = mix(step(1.5, uSfModeA), step(1.5, uSfModeB), sfFNew) * uSfOn;
+float sfFData = mix(step(0.5, uSfModeA) - step(1.5, uSfModeA), step(0.5, uSfModeB) - step(1.5, uSfModeB), sfFNew) * uSfOn;
+diffuseColor.rgb = sfFlatTint(diffuseColor.rgb, sfFBp, sfFData);
+`;
+
+const FLAT_EMISSIVE = /* glsl */ `
+totalEmissiveRadiance = sfFlatTint(totalEmissiveRadiance, sfFBp, sfFData);
+`;
+
+const FLAT_LIGHT = /* glsl */ `
+if (uSfOn > 0.5 && uSfWipeOn > 0.5 && uSfSoft < 0.5) {
+  outgoingLight += uSfBand * exp(-abs(sfDist() - uSfWipe) * 70.0) * 1.4;
+}
+`;
+
+function compileFlat(shader: Shader) {
+  Object.assign(shader.uniforms, U);
+  let v = shader.vertexShader;
+  v = inject(v, '#include <common>', 'varying vec3 vSfWorld;');
+  v = inject(v, '#include <project_vertex>', VERT_WORLD);
+  shader.vertexShader = v;
+  let f = shader.fragmentShader;
+  f = inject(f, '#include <common>', PARS + FLAT_PARS);
+  f = inject(f, '#include <color_fragment>', FLAT_COLOR);
+  f = inject(f, '#include <emissivemap_fragment>', FLAT_EMISSIVE);
+  f = inject(f, '#include <opaque_fragment>', FLAT_LIGHT, true);
+  shader.fragmentShader = f;
+}
+
+/**
+ * Lens tint for unlit and Lambert materials: cyan in Blueprint, softened colour in the data lenses,
+ * and the scan curtain sweeps across them like every other surface. Status colours should not use it.
+ */
+export function patchLookFlat<M extends Material>(m: M): M {
+  const tagged = m as M & { [PATCHED]?: true };
+  if (tagged[PATCHED]) return m;
+  tagged[PATCHED] = true;
+  const prevCompile = m.onBeforeCompile;
+  const hasPrev = prevCompile !== Object.getPrototypeOf(m).onBeforeCompile;
+  m.onBeforeCompile = (shader, renderer) => {
+    if (hasPrev) prevCompile.call(m, shader, renderer);
+    compileFlat(shader);
+  };
+  m.customProgramCacheKey = () => 'sf-look-flat';
+  const prevRender = m.onBeforeRender;
+  m.onBeforeRender = function (renderer, ...rest) {
+    lookBeforeRender(renderer as WebGLRenderer);
+    prevRender.call(this, renderer, ...rest);
+  };
+  return m;
+}
+
+/** An unlit material that follows the lens (for scene caps, ground lines and the like). */
+export function lensBasic(color: string | number, params: ConstructorParameters<typeof MeshBasicMaterial>[0] = {}): MeshBasicMaterial {
+  return patchLookFlat(new MeshBasicMaterial({ toneMapped: false, ...params, color }));
 }
 
 // ---- the lens floor and the blueprint sky (drawn by LensDriver) ----

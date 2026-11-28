@@ -183,10 +183,7 @@ export function placementIssues(project: Project, placed: Placed[], exclude: Id[
   const polys = placed.map(i => footprint(i));
   const { width: W, depth: D } = project.hall;
   const outside = polys.some(poly => poly.some(p => p.x < -EPS || p.y < -EPS || p.x > W + EPS || p.y > D + EPS));
-  const overlap = placed.some((m, k) => others.some(o => {
-    const vz = Math.min(m.elevation + m.size.h, o.elevation + o.size.h) - Math.max(m.elevation, o.elevation);
-    return vz > EPS && polysOverlap(polys[k], footprint(o));
-  }));
+  const overlap = placed.some((m, k) => others.some(o => shareHeight(m, o) && polysOverlap(polys[k], footprint(o))));
   const zones = blockingZones(project);
   let hit: Zone | undefined;
   placed.some((m, k) => m.elevation < EPS && (hit = zones.find(z => entersZone(polys[k], z.polygon))));
@@ -197,11 +194,119 @@ export function placementIssues(project: Project, placed: Placed[], exclude: Id[
 export const firstIssue = (i: Pick<MoveIssues, 'overlap' | 'outside' | 'zone'>): Issue | null =>
   i.outside ? 'outside' : i.overlap ? 'overlap' : i.zone ? 'zone' : null;
 
-/** Footprints of the moved items and whether they collide with other items, leave the hall or enter a blocked zone. */
-export function moveIssues(project: Project, movingIds: Id[], delta: Vec2): MoveIssues {
+/**
+ * Footprints of the moved items and whether they collide with other items, leave the hall or enter a blocked zone.
+ * `elevations` gives new heights for items that land on (or come off) a surface.
+ */
+export function moveIssues(project: Project, movingIds: Id[], delta: Vec2, elevations?: Map<Id, number>): MoveIssues {
   const ids = new Set(movingIds);
-  const moved = project.items.filter(i => ids.has(i.id)).map(i => ({ ...i, position: { x: i.position.x + delta.x, y: i.position.y + delta.y } }));
+  const moved = project.items.filter(i => ids.has(i.id)).map(i => ({
+    ...i, position: { x: i.position.x + delta.x, y: i.position.y + delta.y }, elevation: elevations?.get(i.id) ?? i.elevation,
+  }));
   return placementIssues(project, moved, movingIds);
+}
+
+// ---- Stacking ----
+
+/** Vertical slack in metres: an item resting within this of another item's top stands on it, not in it. */
+export const STACK_TOL = 0.01;
+/** Surfaces higher than this only take tiny items. */
+const SURFACE_MAX = 1.3;
+/** Items taller than this stand on the floor. */
+const CARRY_MAX_H = 1.2;
+const SURFACES = /bench|table|desk|\bcart\b|trolley|pallet|platform|stand|stillage|plinth/;
+const NEVER = /robot|fence|guard|barrier|column|pillar|forklift|agv|tank|receiver|\bbin\b|container|skip|crane|rack|shel/;
+
+type Body = Pick<Item, 'position' | 'rotation' | 'size' | 'elevation'>;
+type Tagged = Body & Pick<Item, 'id' | 'assetId' | 'name'>;
+
+const top = (i: Body) => i.elevation + i.size.h;
+const tiny = (s: Item['size']) => Math.max(s.w, s.d) <= 0.4 && s.h <= 0.4;
+
+/** Whether two items share height. One resting on the other's top, within STACK_TOL, does not. */
+export function shareHeight(a: Pick<Item, 'elevation' | 'size'>, b: Pick<Item, 'elevation' | 'size'>): boolean {
+  const [lo, hi] = a.elevation <= b.elevation ? [a, b] : [b, a];
+  const t = lo.elevation + lo.size.h;
+  if (hi.elevation >= t - EPS) return false;
+  return !(hi.elevation > lo.elevation + EPS && hi.elevation >= t - STACK_TOL);
+}
+
+/** Whether `support` has a top that `moving` can stand on: a bench, table, cart or platform, or a low item, and bigger than `moving`. */
+export function canSupport(support: Tagged, moving: Pick<Item, 'size'>): boolean {
+  const m = moving.size, s = support.size;
+  if (m.h > CARRY_MAX_H) return false;
+  const key = `${support.assetId} ${support.name}`.toLowerCase();
+  if (NEVER.test(key)) return false;
+  if (!SURFACES.test(key) && top(support) > SURFACE_MAX + EPS && !tiny(m)) return false;
+  return Math.min(m.w, m.d) < Math.min(s.w, s.d) - EPS && Math.max(m.w, m.d) < Math.max(s.w, s.d) - EPS;
+}
+
+/** The item whose top an item centred at `at` would rest on (the highest one that can carry it), or null for the floor. */
+export function surfaceUnder(project: Project, at: Vec2, moving: Pick<Item, 'size'>, exclude: Id[] = []): Item | null {
+  const ex = new Set(exclude);
+  let best: Item | null = null;
+  for (const o of project.items) {
+    if (ex.has(o.id) || !pointInPoly(at, footprint(o)) || !canSupport(o, moving)) continue;
+    if (!best || top(o) > top(best)) best = o;
+  }
+  return best;
+}
+
+/** Whether the item stands on the floor or on another item's top (not mounted at some other height). */
+export function isResting(project: Project, item: Body & Pick<Item, 'id'>, exclude: Id[] = []): boolean {
+  if (item.elevation < STACK_TOL) return true;
+  const ex = new Set(exclude);
+  return project.items.some(o => o.id !== item.id && !ex.has(o.id) && Math.abs(top(o) - item.elevation) <= STACK_TOL && pointInPoly(item.position, footprint(o)));
+}
+
+const restsOn = (rider: Body, carrier: Body) =>
+  rider.elevation > carrier.elevation + EPS && Math.abs(top(carrier) - rider.elevation) <= STACK_TOL && pointInPoly(rider.position, footprint(carrier));
+
+/** Unlocked items resting (directly or in a stack) on any of `ids`, so they travel with their support. */
+export function ridersOf(project: Project, ids: Id[]): Id[] {
+  const carried = project.items.filter(i => ids.includes(i.id));
+  const out: Id[] = [];
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const i of project.items) {
+      if (i.locked || ids.includes(i.id) || out.includes(i.id) || !carried.some(c => restsOn(i, c))) continue;
+      out.push(i.id); carried.push(i); grew = true;
+    }
+  }
+  return out;
+}
+
+export interface StackResult {
+  /** New elevation of every moved item. */
+  elevation: Map<Id, number>;
+  /** Items whose tops the moved items now rest on. */
+  surfaces: Item[];
+}
+
+/**
+ * Heights for items moved by `delta`: a resting item lands on the surface under its centre, or the floor when there is none;
+ * an item riding on another moved item keeps its place on it; mounted items keep their height.
+ */
+export function stackMove(project: Project, movingIds: Id[], delta: Vec2): StackResult {
+  const moving = project.items.filter(i => movingIds.includes(i.id));
+  const dz = new Map<Id, number>();
+  const surfaces: Item[] = [];
+  const lift = (i: Item, depth: number): number => {
+    const known = dz.get(i.id);
+    if (known !== undefined) return known;
+    let v = 0;
+    const carrier = depth < 8 ? moving.find(c => c !== i && restsOn(i, c)) : undefined;
+    if (carrier) v = lift(carrier, depth + 1);
+    else if (isResting(project, i, movingIds)) {
+      const s = surfaceUnder(project, { x: i.position.x + delta.x, y: i.position.y + delta.y }, i, movingIds);
+      if (s && !surfaces.includes(s)) surfaces.push(s);
+      v = (s ? top(s) : 0) - i.elevation;
+    }
+    dz.set(i.id, v);
+    return v;
+  };
+  const elevation = new Map(moving.map(i => [i.id, +Math.max(0, i.elevation + lift(i, 0)).toFixed(4)]));
+  return { elevation, surfaces };
 }
 
 const PREFIX: Record<Category, string> = {

@@ -1,9 +1,9 @@
 import { useMemo, useRef, type CSSProperties } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
-import { Html, Line } from '@react-three/drei';
+import { Line } from '@react-three/drei';
 import { rad } from '../../core/geometry';
-import { reducedMotion, usePlaceFx } from './state';
+import { reducedMotion } from './state';
 
 // Small in-world hints shared by the hall and site interaction layers.
 
@@ -74,9 +74,8 @@ export function CarryShadow({ p, spread = 0.5 }: { p: Plate; spread?: number }) 
   );
 }
 
-/** Curved arrow beside the held object saying it can be turned; a one-time label teaches the wheel. */
+/** Curved arrow beside the held object saying it can be turned. */
 export function RotateHint({ x, y, r, color = ACCENT }: { x: number; y: number; r: number; color?: string }) {
-  const taught = usePlaceFx(s => s.taught);
   const { arc, head, mid } = useMemo(() => {
     const a0 = rad(28), a1 = rad(118), n = 24;
     // CCW from above: plan angle a maps to world (cos a, -sin a) on X/Z.
@@ -94,11 +93,6 @@ export function RotateHint({ x, y, r, color = ACCENT }: { x: number; y: number; 
       <mesh geometry={head} raycast={noRaycast} renderOrder={3}>
         <meshBasicMaterial color={color} transparent opacity={0.85} side={THREE.DoubleSide} depthTest={false} />
       </mesh>
-      {!taught && (
-        <Html position={mid} center style={{ pointerEvents: 'none' }} zIndexRange={[20, 0]}>
-          <div style={tag(color)}>Scroll to rotate</div>
-        </Html>
-      )}
     </group>
   );
 }

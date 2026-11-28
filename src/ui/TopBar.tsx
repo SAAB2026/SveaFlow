@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Sparkles, TriangleAlert } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ChevronDown, Sparkles, TriangleAlert } from 'lucide-react';
 import { useStore } from '../core/store';
 import type { ViewMode } from '../core/types';
 import { siteStatus } from '../analysis/siteRoute';
@@ -8,6 +8,7 @@ import ScoreBadge from './ScoreBadge';
 import OverflowMenu from './OverflowMenu';
 import PresentButton from './PresentButton';
 import { startTour } from '../render/Tour';
+import { setLook, useElevation, type Look } from '../render/scene/elevation';
 
 /** Viewport width, so the top-right cluster can fold its secondary actions into the overflow menu. */
 function useViewportWidth() {
@@ -25,6 +26,13 @@ const views: { id: ViewMode; label: string; key: string }[] = [
   { id: 'orbit', label: '3D', key: 'Tab' },
   { id: 'walk', label: 'Walk', key: 'Tab' },
 ];
+
+const LOOKS: { id: Look; label: string }[] = [
+  { id: 'persp', label: '3D' },
+  { id: 'front', label: 'Front' },
+  { id: 'side', label: 'Side' },
+];
+const ITEM = { width: '100%', height: 32, borderRadius: 8, color: 'var(--ink)', fontWeight: 500 } as const;
 
 const dot = { ok: 'var(--ok)', tight: 'var(--amber)', blocked: 'var(--warn)' } as const;
 const word = { ok: 'clear', tight: 'tight', blocked: 'blocked' } as const;
@@ -62,6 +70,19 @@ export default function TopBar() {
   const view = useStore(s => s.view);
   const set = useStore(s => s.set);
   const idx = views.findIndex(v => v.id === view);
+  const look = useElevation(s => s.look);
+  const [lookOpen, setLookOpen] = useState(false);
+  const pill = useRef<HTMLDivElement>(null);
+  // The 3D segment's menu closes on any outside press, on Esc and when the view moves on.
+  useEffect(() => {
+    if (!lookOpen) return;
+    const down = (e: PointerEvent) => { if (!pill.current?.contains(e.target as Node)) setLookOpen(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setLookOpen(false); } };
+    window.addEventListener('pointerdown', down, true);
+    window.addEventListener('keydown', key, true);
+    return () => { window.removeEventListener('pointerdown', down, true); window.removeEventListener('keydown', key, true); };
+  }, [lookOpen]);
+  useEffect(() => { if (view !== 'orbit') setLookOpen(false); }, [view]);
   const w = useViewportWidth();
   // Wide: everything shows. Narrower: Present, then Share, then Ask move into the overflow menu.
   const showPresent = w >= 1480;
@@ -74,8 +95,8 @@ export default function TopBar() {
 
   return (
     <>
-      {view !== 'world' && (
-      <div className="view-pill pill" data-chrome role="tablist" aria-label="View">
+      {view !== 'world' && view !== 'site' && (
+      <div ref={pill} className="view-pill pill" data-chrome role="tablist" aria-label="View">
         {idx >= 0 && <span className="thumb" style={{ transform: `translateX(calc(var(--seg-w) * ${idx}))` }} aria-hidden />}
         {views.map(v => (
           <button
@@ -85,11 +106,26 @@ export default function TopBar() {
             aria-keyshortcuts={v.key}
             className={view === v.id ? 'on' : ''}
             title={`${v.label} (Tab cycles views)`}
-            onClick={() => set({ view: v.id })}
+            aria-haspopup={v.id === 'orbit' ? 'menu' : undefined}
+            aria-expanded={v.id === 'orbit' && view === 'orbit' ? lookOpen : undefined}
+            onClick={() => (v.id === 'orbit' && view === 'orbit' ? setLookOpen(o => !o) : set({ view: v.id }))}
           >
-            {v.label}
+            {v.id === 'orbit' && look !== 'persp' ? LOOKS.find(l => l.id === look)!.label : v.label}
+            {v.id === 'orbit' && view === 'orbit' && <ChevronDown size={11} aria-hidden style={{ marginLeft: 2, verticalAlign: -1 }} />}
           </button>
         ))}
+        {lookOpen && (
+          <div style={{ position: 'absolute', top: 'calc(100% + 6px)', left: '50%', transform: 'translateX(-50%)' }}>
+            <div className="menu" role="menu" aria-label="3D view" style={{ position: 'relative', minWidth: 140, transformOrigin: 'top center' }}>
+              {LOOKS.map(l => (
+                <button key={l.id} role="menuitemradio" aria-checked={look === l.id} className="menu-item" style={{ ...ITEM, color: look === l.id ? 'var(--accent)' : ITEM.color }}
+                  onClick={() => { setLook(l.id); setLookOpen(false); }}>
+                  {l.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
       )}
 

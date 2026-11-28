@@ -40,7 +40,7 @@ function ItemModel({ item, selected, hovered, ghost = false }: Props) {
       {glbUrl ? (
         <GlbBoundary key={glbUrl} fallback={box}>
           <Suspense fallback={box}>
-            <GlbModel url={glbUrl} w={w} d={d} h={h} color={color} look={look} />
+            <GlbModel url={glbUrl} w={w} d={d} h={h} color={color} tint={item.color} look={look} />
           </Suspense>
         </GlbBoundary>
       ) : (
@@ -94,7 +94,7 @@ function Outline({ w, d, h }: { w: number; d: number; h: number }) {
 
 // ---- imported models (GLB, e.g. converted CAD) ----
 
-function GlbModel({ url, w, d, h, color, look }: { url: string; w: number; d: number; h: number; color: string; look: Look }) {
+function GlbModel({ url, w, d, h, color, tint, look }: { url: string; w: number; d: number; h: number; color: string; tint?: string; look: Look }) {
   const gltf = useGLTF(url);
   const fit = useMemo(() => {
     const obj = gltf.scene.clone(true);
@@ -125,14 +125,27 @@ function GlbModel({ url, w, d, h, color, look }: { url: string; w: number; d: nu
     return { obj, size, centre, minY, originals };
   }, [gltf.scene]);
 
+  // A colour chosen by the user tints the CAD model while keeping its shading and finish.
+  const tinted = useMemo(() => {
+    if (!tint) return null;
+    const map = new Map<Mesh, Material | Material[]>();
+    const recolour = (mat: Material) => {
+      const c = mat.clone() as Material & { color?: Color };
+      c.color?.set(tint);
+      return c;
+    };
+    fit.originals.forEach((orig, mesh) => map.set(mesh, Array.isArray(orig) ? orig.map(recolour) : recolour(orig)));
+    return map;
+  }, [fit, tint]);
+
   useLayoutEffect(() => {
     const override = look.ghost ? ghostMaterial() : look.xray ? xrayMaterial(color) : null;
     fit.originals.forEach((orig, mesh) => {
-      mesh.material = override ?? orig;
+      mesh.material = override ?? tinted?.get(mesh) ?? orig;
       if (look.ghost) mesh.raycast = noRaycast;
       else delete (mesh as Partial<Mesh>).raycast;
     });
-  }, [fit, look.ghost, look.xray, color]);
+  }, [fit, tinted, look.ghost, look.xray, color]);
 
   const s = (v: number, size: number) => (size > 1e-6 ? v / size : 1);
   return (

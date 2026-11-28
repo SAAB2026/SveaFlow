@@ -12,7 +12,8 @@ import WalkMode from '../WalkMode';
 import { lift, clamp01, easeInOut } from './lift';
 import { itemsRoot } from './Items';
 import { setVeil, useWorld, type World } from './world';
-import { poseSource, type CameraPose } from './pose';
+import { cameraTouch, poseSource, siteShowcase, type CameraPose } from './pose';
+import { setLook, useElevation, type Look } from './elevation';
 
 const PLAN_FOV = 12;      // perspective stand-in for the plan view during transitions
 const ORBIT_FOV = 40;
@@ -37,6 +38,12 @@ const SWAP_OUT = 0.18;    // share of a dive spent inside the building before th
 const SWAP_IN = 0.82;     // share of a dive after which the building takes over
 const VEIL_FADE_MS = 240;
 const PAN_KEYS = new Set(['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']);
+const SHOWCASE_MS = 1400; // fly-in after a project opens on the site
+const DRIFT_MS = 14000;   // then a slow turn around the compound
+const DRIFT = THREE.MathUtils.degToRad(20);
+const BIG_SITE = 500;     // m; larger compounds are framed around their buildings and runway, not the empty field
+const RUNWAY_RUN = 90;    // m of runway either side of its centre kept in frame
+const UP = new THREE.Vector3(0, 1, 0);
 
 type Focus = NonNullable<ReturnType<typeof useStore.getState>['focus']>;
 interface Pose { target: THREE.Vector3; r: number; phi: number; theta: number; fov: number }
@@ -144,6 +151,31 @@ const planFrame = (hall: Hall, size: Size, side: number) => planFit(hallBox(hall
 const planPose = (target: THREE.Vector3, zoom: number, size: Size): Pose =>
   ({ target: target.clone(), r: size.height / zoom / (2 * halfTan(PLAN_FOV)), phi: TOP, theta: 0, fov: PLAN_FOV });
 
+type Elev = Exclude<Look, 'persp'>;
+
+/**
+ * Elevation framing: Front looks north from the south wall, Side looks west from the east wall, the hall's
+ * width (or depth) by its height centred in the safe area.
+ */
+function elevFit(l: Elev, hall: Hall, size: Size, side: number) {
+  const b = hallBox(hall), S = safeRect(size, side);
+  let H = Math.max(hall.height, 1);
+  for (const it of useStore.getState().project.items) H = Math.max(H, it.elevation + it.size.h);
+  const across = l === 'side' ? b.z1 - b.z0 : b.x1 - b.x0;
+  const zoom = THREE.MathUtils.clamp(Math.min(
+    ((S.r - S.l) * (1 - 2 * PAD)) / Math.max(1, across),
+    ((S.b - S.t) * (1 - 2 * PAD)) / H,
+  ), 2, 600);
+  const dx = (S.l + S.r) / 2 - (size.width + side) / 2, dy = (S.t + S.b) / 2 - size.height / 2;
+  const cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2, cy = H / 2 + dy / zoom;
+  const target = l === 'side' ? new THREE.Vector3(cx, cy, cz + dx / zoom) : new THREE.Vector3(cx - dx / zoom, cy, cz);
+  return { target, zoom };
+}
+
+/** Perspective stand-in for an elevation during transitions (a long lens from far away, like the plan's). */
+const elevPose = (l: Elev, target: THREE.Vector3, zoom: number, size: Size): Pose =>
+  ({ target: target.clone(), r: size.height / zoom / (2 * halfTan(PLAN_FOV)), phi: Math.PI / 2 - 1e-3, theta: l === 'side' ? Math.PI / 2 : 0, fov: PLAN_FOV });
+
 const fitCam = new THREE.PerspectiveCamera(ORBIT_FOV, 1, 0.1, 600);
 const fitPt = new THREE.Vector3();
 
@@ -197,13 +229,32 @@ function orbitDefault(hall: Hall, size: Size, side: number): Pose {
   return fitPose(pts, ORBIT_PHI, ORBIT_THETA, ORBIT_FOV, size, side, PAD, 6);
 }
 
-/** The whole compound as a model on a table: site extent on the ground plus every roof. */
-function siteDefault(size: Size, side: number): Pose {
+/**
+ * The whole compound as a model on a table: site extent on the ground plus every roof.
+ * A very large site (an airfield) is mostly open ground, so it frames the buildings and the runway centre instead.
+ */
+function siteDefault(size: Size, side: number, theta = ORBIT_THETA, pad = SITE_PAD): Pose {
   const p = useStore.getState().project;
   const W = p.site?.width ?? p.hall.width, D = p.site?.depth ?? p.hall.depth;
-  const pts = [new THREE.Vector3(0, 0, 0), new THREE.Vector3(W, 0, 0), new THREE.Vector3(0, 0, D), new THREE.Vector3(W, 0, D)];
-  for (const b of resolvedBuildings(p)) for (const c of buildingFootprint(b)) pts.push(new THREE.Vector3(c.x, b.doc.hall.height, c.y));
-  return fitPose(pts, SITE_PHI, ORBIT_THETA, SITE_FOV, size, side, SITE_PAD, 20);
+  const roofs: THREE.Vector3[] = [];
+  for (const b of resolvedBuildings(p)) for (const c of buildingFootprint(b)) roofs.push(new THREE.Vector3(c.x, b.doc.hall.height, c.y));
+  let pts: THREE.Vector3[];
+  if (Math.max(W, D) > BIG_SITE && roofs.length) {
+    pts = [...roofs, ...roofs.map(v => v.clone().setY(0))];
+    const inSite = (q: Vec2) => ({ x: THREE.MathUtils.clamp(q.x, 0, W), y: THREE.MathUtils.clamp(q.y, 0, D) });
+    for (const e of p.site?.elements ?? []) {
+      if (e.kind !== 'runway' || !e.path || e.path.length < 2) continue;
+      const a = inSite(e.path[0]), b = inSite(e.path[e.path.length - 1]);
+      const L = Math.hypot(b.x - a.x, b.y - a.y);
+      if (L < 1) continue;
+      const ux = (b.x - a.x) / L, uy = (b.y - a.y) / L, h = Math.min(L / 2, RUNWAY_RUN);
+      const cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
+      pts.push(new THREE.Vector3(cx - ux * h, 0, cy - uy * h), new THREE.Vector3(cx + ux * h, 0, cy + uy * h));
+    }
+  } else {
+    pts = [new THREE.Vector3(0, 0, 0), new THREE.Vector3(W, 0, 0), new THREE.Vector3(0, 0, D), new THREE.Vector3(W, 0, D), ...roofs];
+  }
+  return fitPose(pts, SITE_PHI, theta, SITE_FOV, size, side, pad, 20);
 }
 
 /** One building on the site, framed with room around it. */
@@ -315,14 +366,43 @@ export default function CameraRig() {
   const lastActive = useRef(useStore.getState().project.activeBuildingId);
   // While a view still shows its automatic framing, resizing the window re-frames it.
   const auto = useRef<Record<ViewMode, boolean>>({ world: true, site: true, orbit: true, plan: true, walk: true });
+  // Slow turn around the site after a project opens; any touch ends it.
+  const drift = useRef<{ t0: number; done: number } | null>(null);
+  const [showTick, setShowTick] = useState(0);
+  // Front or side elevation shown on the orthographic camera (the 3D view's flat looks).
+  const look = useElevation(s => s.look);
+  const elevRef = useRef<Look>('persp');
+  const [elevShown, setElevShown] = useState(false);
 
   const placeOrtho = (target: THREE.Vector3, zoom: number) => {
+    ortho.near = 1;
+    ortho.far = PLAN_HEIGHT * 2;
     ortho.position.set(target.x, PLAN_HEIGHT, target.z + PLAN_HEIGHT * TOP);
     ortho.up.set(0, 1, 0);
     ortho.zoom = zoom;
     ortho.updateProjectionMatrix();
     ortho.lookAt(target.x, 0, target.z);
     goal.current.set(target.x, 0, target.z);
+  };
+
+  /** Orthographic elevation; the near plane sits just inside the near wall, so the view is a section of the hall. */
+  const placeElev = (l: Elev, target: THREE.Vector3, zoom: number) => {
+    const hall = useStore.getState().project.hall, b = hallBox(hall);
+    const half = l === 'side' ? (b.x1 - b.x0) / 2 : (b.z1 - b.z0) / 2;
+    const wall = Math.max(0.2, ...hall.walls.map(w => w.thickness));
+    const dist = Math.max(PLAN_HEIGHT, half + 40);
+    ortho.position.set(target.x + (l === 'side' ? dist : 0), target.y, target.z + (l === 'side' ? 0 : dist));
+    ortho.near = Math.max(0.1, dist - half + wall + 0.02);
+    ortho.far = dist + half + 60;
+    ortho.up.set(0, 1, 0);
+    ortho.zoom = zoom;
+    ortho.updateProjectionMatrix();
+    ortho.lookAt(target);
+    goal.current.copy(target);
+  };
+  const frameElev = (l: Elev) => {
+    const f = elevFit(l, useStore.getState().project.hall, sizeRef.current, sideRef.current);
+    placeElev(l, f.target, f.zoom);
   };
 
   const siteHome = () => {
@@ -354,6 +434,7 @@ export default function CameraRig() {
     if (inited.current && !anim.current) {
       const m = modeRef.current, hall = useStore.getState().project.hall;
       if (m === 'plan' && auto.current.plan) { const f = planFrame(hall, size, sidePx); placeOrtho(f.target, f.zoom); }
+      else if (m === 'orbit' && elevRef.current !== 'persp') frameElev(elevRef.current);
       else if (m === 'orbit' && auto.current.orbit) { const p = orbitDefault(hall, size, sidePx); applyPose(persp, p); goal.current.copy(p.target); }
       else if (siteLevel(m) && auto.current[m]) { const p = siteHome(); applyPose(persp, p); goal.current.copy(p.target); }
       if (ctrl.current && m !== 'walk') { ctrl.current.target.copy(goal.current); ctrl.current.update(); }
@@ -370,7 +451,7 @@ export default function CameraRig() {
     else { const p = orbitDefault(hall, size, sideRef.current); applyPose(persp, p); goal.current.copy(p.target); }
   }, []);
 
-  const active = mode === 'plan' && !animating ? ortho : persp;
+  const active = (mode === 'plan' || (mode === 'orbit' && elevShown)) && !animating ? ortho : persp;
   useLayoutEffect(() => {
     setThree({ camera: active });
     sceneRef.camera = active;
@@ -384,17 +465,25 @@ export default function CameraRig() {
     c.target.copy(goal.current);
     c.update();
     invalidate();
-  }, [mode, animating, invalidate]);
+  }, [mode, animating, elevShown, invalidate]);
 
-  const stopAnim = () => {
+  const clearAnim = () => {
     if (anim.current?.intro) { lift.active = false; lift.t = 1; }
     anim.current = null;
+    drift.current = null;
+  };
+  /** Stop any move; whatever comes next is a perspective view, so an elevation ends here. */
+  const stopAnim = () => {
+    clearAnim();
+    if (elevRef.current !== 'persp') { elevRef.current = 'persp'; setElevShown(false); }
+    setLook('persp');
   };
 
   /** Camera pose in the coordinates of the world currently drawn (site coordinates during a cross move). */
   const currentPose = (): Pose => {
     if (anim.current) return clonePose(live.current);
     const m = modeRef.current;
+    if (m === 'orbit' && elevRef.current !== 'persp') return elevPose(elevRef.current, (ctrl.current?.target ?? goal.current).clone(), ortho.zoom, sizeRef.current);
     if (m === 'plan') {
       const t = ctrl.current ? ctrl.current.target.clone() : new THREE.Vector3(ortho.position.x, 0, ortho.position.z);
       return planPose(t, ortho.zoom, sizeRef.current);
@@ -415,7 +504,7 @@ export default function CameraRig() {
   const remember = () => {
     if (anim.current) return;
     const m = modeRef.current;
-    if (m === 'orbit') orbitSaved.current = auto.current.orbit ? null : poseFromCamera(persp, ctrl.current?.target);
+    if (m === 'orbit' && elevRef.current === 'persp') orbitSaved.current = auto.current.orbit ? null : poseFromCamera(persp, ctrl.current?.target);
     if (m === 'site') siteSaved.current = auto.current.site ? null : poseFromCamera(persp, ctrl.current?.target);
     if (m === 'plan') {
       const t = ctrl.current ? ctrl.current.target.clone() : new THREE.Vector3(ortho.position.x, 0, ortho.position.z);
@@ -424,12 +513,16 @@ export default function CameraRig() {
   };
 
   const finish = (m: ViewMode, to: Pose) => {
+    // A move always settles in the world its mode draws, on the live building, even if a request raced a swap.
+    if (siteLevel(m)) { if (worldRef.current !== 'site') setWorld('site'); }
+    else if (worldRef.current !== 'building' || xfRef.current.id !== useStore.getState().project.activeBuildingId) setWorld('building', activeXf());
     if (m === 'plan') placeOrtho(to.target, sizeRef.current.height / (2 * to.r * halfTan(PLAN_FOV)));
     else { applyPose(persp, to); goal.current.copy(to.target); }
     setAnimating(false);
   };
 
   const start = (from: Pose, to: Pose, dur: number, intro: boolean, done: () => void) => {
+    drift.current = null;
     anim.current = { t0: performance.now(), dur, from, to, intro, done };
     live.current = clonePose(from);
     applyPose(persp, from);
@@ -597,11 +690,109 @@ export default function CameraRig() {
     if (anim.current) return;
     const s = sizeRef.current, hall = useStore.getState().project.hall;
     if (modeRef.current === 'plan') { const f = planFrame(hall, s, sideRef.current); placeOrtho(f.target, f.zoom); }
+    else if (modeRef.current === 'orbit' && elevRef.current !== 'persp') frameElev(elevRef.current);
     else if (modeRef.current === 'orbit') { const p = orbitDefault(hall, s, sideRef.current); applyPose(persp, p); goal.current.copy(p.target); }
     else return;
     if (ctrl.current) { ctrl.current.target.copy(goal.current); ctrl.current.update(); }
     invalidate();
   }, [hallW, hallD]);
+
+  // A project opened (preset, new site, sample, file): forget the old views; on the site, present the new compound.
+  useEffect(() => {
+    const unsub = useStore.subscribe((s, prev) => {
+      if (s.project === prev.project) return;
+      const loaded = s.project.id !== prev.project.id
+        || (!s.past.length && !s.future.length && !s.gestureBase && (prev.past.length > 0 || prev.future.length > 0));
+      if (!loaded) return;
+      siteSaved.current = orbitSaved.current = null;
+      planSaved.current = null;
+      auto.current = { world: true, site: true, orbit: true, plan: true, walk: true };
+      setShowTick(n => n + 1);
+    });
+    siteShowcase.request = () => setShowTick(n => n + 1);
+    return () => { unsub(); siteShowcase.request = () => {}; };
+  }, []);
+
+  const beginDrift = () => {
+    if (reducedMotion() || modeRef.current !== 'site') return;
+    drift.current = { t0: performance.now(), done: 0 };
+    invalidate();
+  };
+
+  // Fly in to frame the compound, then turn slowly through ~20 degrees until the user takes over.
+  useLayoutEffect(() => {
+    if (!showTick || modeRef.current !== 'site' || !useStore.getState().started) return;
+    siteSaved.current = null;
+    auto.current.site = true;
+    const to = siteDefault(sizeRef.current, sideRef.current, ORBIT_THETA - DRIFT / 2, SITE_PAD * 2);
+    siteR.current = Math.max(siteR.current, to.r);
+    const arrive = () => { finish('site', to); flushFocus(); beginDrift(); };
+    const a = anim.current;
+    if (a) {
+      if (a.intro || a.cross?.toXf) return;
+      // Already flying to the site (a view change in the same step): retarget that move.
+      a.to = to;
+      a.dur = Math.max(a.dur, reducedMotion() ? 1 : SHOWCASE_MS);
+      a.done = arrive;
+      return;
+    }
+    const from = currentPose();
+    stopAnim();
+    start(from, to, reducedMotion() ? 1 : SHOWCASE_MS, false, arrive);
+  }, [showTick]);
+
+  // Any touch ends the slow turn at once.
+  useEffect(() => {
+    const halt = () => { drift.current = null; };
+    const kinds = ['pointerdown', 'wheel', 'keydown', 'touchstart'] as const;
+    for (const k of kinds) window.addEventListener(k, halt, { capture: true, passive: true });
+    return () => { for (const k of kinds) window.removeEventListener(k, halt, { capture: true }); };
+  }, []);
+
+  // Front / Side / Perspective from the view switch: fly through a long-lens stand-in, then hand over to the flat camera.
+  useLayoutEffect(() => {
+    const cur = elevRef.current;
+    if (look === cur) return;
+    if (look !== 'persp' && (modeRef.current !== 'orbit' || anim.current?.cross || worldRef.current !== 'building')) { setLook(cur); return; }
+    const s = sizeRef.current, hall = useStore.getState().project.hall;
+    const from = currentPose();
+    if (cur === 'persp') remember();
+    elevRef.current = 'persp';
+    setElevShown(false);
+    clearAnim();
+    const ms = reducedMotion() ? 1 : TRANSITION_MS;
+    if (look === 'persp') {
+      const to = orbitSaved.current ?? orbitDefault(hall, s, sideRef.current);
+      start(from, to, ms, false, () => finish('orbit', to));
+      return;
+    }
+    const l = look, f = elevFit(l, hall, s, sideRef.current);
+    start(from, elevPose(l, f.target, f.zoom, s), ms, false, () => {
+      elevRef.current = l;
+      placeElev(l, f.target, f.zoom);
+      setElevShown(true);
+      setAnimating(false);
+    });
+  }, [look]);
+
+  /** Orbit input on an elevation hands the view back to the perspective camera, right where it is. */
+  const elevInput = () => {
+    const c = ctrl.current, l = elevRef.current;
+    if (!c || l === 'persp') return;
+    const az = c.getAzimuthalAngle(), pol = c.getPolarAngle(), th = l === 'side' ? Math.PI / 2 : 0;
+    if (Math.abs(pol - Math.PI / 2) < 0.02 && Math.abs(Math.atan2(Math.sin(az - th), Math.cos(az - th))) < 0.02) return;
+    const pose: Pose = {
+      target: c.target.clone(), r: sizeRef.current.height / ortho.zoom / (2 * halfTan(ORBIT_FOV)),
+      phi: THREE.MathUtils.clamp(pol, 0.2, Math.PI / 2 - 0.08), theta: az, fov: ORBIT_FOV,
+    };
+    elevRef.current = 'persp';
+    setElevShown(false);
+    setLook('persp');
+    auto.current.orbit = false;
+    applyPose(persp, pose);
+    goal.current.copy(pose.target);
+    invalidate();
+  };
 
   /** Smoothly move the current view (site, plan or 3D) to a new pose in its own world. */
   const glide = (to: Pose) => {
@@ -686,10 +877,11 @@ export default function CameraRig() {
       if (!s.started || s.modal !== 'none' || modeRef.current === 'walk' || modeRef.current === 'world' || anim.current?.cross) return;
       const k = e.key.toLowerCase();
       if (k === 'home') { e.preventDefault(); frameHallRef.current(); return; }
-      if (!PAN_KEYS.has(k)) return;
+      if (!PAN_KEYS.has(k) || elevRef.current !== 'persp') return;
       if (k.startsWith('arrow') && modeRef.current !== 'site' && s.project.items.some(i => !i.locked && s.selection.includes(i.id))) return;
       if (k.startsWith('arrow')) e.preventDefault();
       auto.current[modeRef.current] = false;
+      cameraTouch.at = performance.now();
       keys.current.add(k);
       invalidate();
     };
@@ -718,7 +910,7 @@ export default function CameraRig() {
       caster.setFromCamera(ndc, sceneRef.camera ?? persp);
       for (const h of caster.intersectObject(root, true)) {
         const id = itemIdOf(h.object);
-        if (id) { frameItemRef.current(id); return; }
+        if (id) { cameraTouch.at = performance.now(); frameItemRef.current(id); return; }
       }
     };
     el.addEventListener('dblclick', dbl);
@@ -799,9 +991,24 @@ export default function CameraRig() {
         a.done();
       }
       invalidate();
-    } else if ((modeRef.current === 'orbit' || siteLevel(modeRef.current)) && ctrl.current) {
+    } else if ((modeRef.current === 'orbit' || siteLevel(modeRef.current)) && ctrl.current && elevRef.current === 'persp') {
       const near = THREE.MathUtils.clamp(persp.position.distanceTo(ctrl.current.target) * 0.04, 0.05, 10);
       if (Math.abs(near - persp.near) / persp.near > 0.15) { persp.near = near; persp.updateProjectionMatrix(); }
+    }
+    const dr = drift.current;
+    if (dr && !anim.current) {
+      const oc = ctrl.current;
+      if (modeRef.current !== 'site') drift.current = null;
+      else if (oc && !keys.current.size) {
+        const k = clamp01((performance.now() - dr.t0) / DRIFT_MS);
+        const want = DRIFT * smooth(k);
+        tmp.copy(oc.object.position).sub(oc.target).applyAxisAngle(UP, want - dr.done);
+        oc.object.position.copy(oc.target).add(tmp);
+        dr.done = want;
+        oc.update();
+        if (k >= 1) drift.current = null;
+      }
+      invalidate();
     }
     if (!anim.current?.cross && veilV.current > 0) {
       veilV.current = Math.max(0, veilV.current - (Math.min(delta, 0.05) * 1000) / VEIL_FADE_MS);
@@ -812,14 +1019,18 @@ export default function CameraRig() {
     if (fog instanceof THREE.Fog) {
       let d: number;
       if (anim.current) d = live.current.r;
-      else if (ctrl.current && modeRef.current !== 'plan') d = persp.position.distanceTo(ctrl.current.target);
+      else if (ctrl.current && modeRef.current !== 'plan' && elevRef.current === 'persp') d = persp.position.distanceTo(ctrl.current.target);
       else d = siteLevel(modeRef.current) ? siteR.current : 1e4;
       if (worldRef.current === 'site') { fog.near = d * 1.25 + 40; fog.far = d * 3.6 + 320; }
       else { fog.near = d * 1.4 + 12; fog.far = d * 4.5 + 90; }
     }
   });
 
-  const userMoved = () => { auto.current[modeRef.current] = false; };
+  const userMoved = () => {
+    auto.current[modeRef.current] = false;
+    drift.current = null;
+    cameraTouch.at = performance.now();
+  };
 
   const keepNear = () => {
     const c = ctrl.current;
@@ -851,7 +1062,11 @@ export default function CameraRig() {
           screenSpacePanning={false} minPolarAngle={0.12} maxPolarAngle={1.25} minDistance={10} maxDistance={siteMax} zoomToCursor
           onChange={keepNear} onStart={userMoved} />
       )}
-      {!animating && mode === 'orbit' && (
+      {!animating && mode === 'orbit' && elevShown && (
+        <OrbitControls key="elev" ref={ctrl} camera={ortho} makeDefault enableDamping dampingFactor={0.2} enabled={!dragging}
+          screenSpacePanning minZoom={2} maxZoom={600} zoomToCursor onChange={elevInput} onStart={userMoved} />
+      )}
+      {!animating && mode === 'orbit' && !elevShown && (
         <OrbitControls key="orbit" ref={ctrl} camera={persp} makeDefault enableDamping dampingFactor={0.12} enabled={!dragging}
           screenSpacePanning={false} maxPolarAngle={Math.PI / 2 - 0.08} minDistance={1.5} maxDistance={150} zoomToCursor onChange={keepNear} onStart={userMoved}
           autoRotate={!started} autoRotateSpeed={0.45} />

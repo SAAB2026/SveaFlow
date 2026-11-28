@@ -6,7 +6,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useStore } from '../core/store';
-import type { AssetDef, BuildingKind, Id, Item, SiteElement, SiteElementKind } from '../core/types';
+import type { Zone, AssetDef, BuildingKind, Id, Item, SiteElement, SiteElementKind } from '../core/types';
 import { getAsset, isCadAsset, PLACED_GROUPS, PLACED_GROUP_OF, type PlacedGroupId } from '../catalog/catalog';
 import { buildingKindOf } from '../catalog/siteCatalog';
 import { allStatuses, worst, STATUS_LABEL, type Status } from '../analysis/status';
@@ -15,6 +15,46 @@ import s from './Catalog.module.css';
 
 const byLabel = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 const ROOM_KINDS = new Set(['room', 'work', 'loading', 'storage']);
+
+const ROOM_COLOURS = ['#64748b', '#2563eb', '#0d9488', '#16a34a', '#d97706', '#9333ea'];
+const bare: CSSProperties = { border: 0, background: 'none', padding: 0, font: 'inherit', color: 'inherit', cursor: 'pointer' };
+
+/** A room: double-click the name to rename, the dot picks a colour. Both go through setZones. */
+function RoomRow({ z, on, onFocus }: { z: Zone; on: boolean; onFocus: () => void }) {
+  const [edit, setEdit] = useState(false);
+  const [name, setName] = useState(z.name);
+  const [pick, setPick] = useState(false);
+  useEffect(() => setName(z.name), [z.name]);
+  const change = (patch: Partial<Zone>) => {
+    const st = useStore.getState();
+    st.apply({ t: 'setZones', zones: st.project.zones.map(x => (x.id === z.id ? { ...x, ...patch } : x)) });
+  };
+  const commit = () => { setEdit(false); const v = name.trim(); if (v && v !== z.name) change({ name: v }); else setName(z.name); };
+  return (
+    <div className={`${s.oRow} ${on ? s.oRowOn : ''}`} style={{ position: 'relative' }} onClick={onFocus} onDoubleClick={() => setEdit(true)}>
+      <button style={{ ...bare, display: 'grid', placeItems: 'center' }} aria-label={`Colour of ${z.name}`} aria-expanded={pick}
+        onClick={e => { e.stopPropagation(); setPick(p => !p); }} onDoubleClick={e => e.stopPropagation()}>
+        <span className={s.swatch} style={{ background: z.color }} />
+      </button>
+      {edit ? (
+        <input autoFocus aria-label="Room name" value={name} onChange={e => setName(e.target.value)} onBlur={commit} onClick={e => e.stopPropagation()}
+          onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') commit(); else if (e.key === 'Escape') { setName(z.name); setEdit(false); } }}
+          style={{ flex: 1, minWidth: 0, font: 'inherit', color: 'inherit', background: 'var(--hover)', border: '1px solid var(--accent)', borderRadius: 6, padding: '2px 6px' }} />
+      ) : (
+        <button style={{ ...bare, flex: 1, minWidth: 0, textAlign: 'left' }} className={s.oName} onKeyDown={e => { if (e.key === 'F2') setEdit(true); }}>{z.name}</button>
+      )}
+      {pick && (
+        <div role="group" aria-label="Room colour" onClick={e => e.stopPropagation()}
+          style={{ position: 'absolute', left: 8, top: 34, zIndex: 5, display: 'flex', gap: 6, padding: 6, background: 'var(--panel, var(--bg))', border: '1px solid var(--line)', borderRadius: 10, boxShadow: '0 6px 20px rgba(15,23,42,.18)' }}>
+          {ROOM_COLOURS.map(c => (
+            <button key={c} aria-label={`Colour ${c}`} onClick={() => { change({ color: c }); setPick(false); }}
+              style={{ ...bare, width: 18, height: 18, borderRadius: '50%', background: c, boxShadow: z.color === c ? '0 0 0 2px var(--ink)' : 'inset 0 0 0 1px rgba(0,0,0,.15)' }} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 // ---------- shared pieces ----------
 
@@ -222,15 +262,7 @@ function BuildingList() {
     <div ref={root} className={`${s.scroll} ${s.outliner}`} aria-label="In building" onKeyDown={e => walk(e, visible, lead, root.current, id => select([id]))}>
       {rooms.length > 0 && (
         <Section id="rooms" name="Rooms" count={rooms.length} closed={closed} toggle={toggle}>
-          {rooms.map(z => {
-            const on = focus?.kind === 'zone' && focus.id === z.id;
-            return (
-              <button key={z.id} className={`${s.oRow} ${on ? s.oRowOn : ''}`} onClick={() => set({ focus: { kind: 'zone', id: z.id, t: Date.now() } })}>
-                <span className={s.swatch} style={{ background: z.color }} />
-                <span className={s.oName}>{z.name}</span>
-              </button>
-            );
-          })}
+          {rooms.map(z => <RoomRow key={z.id} z={z} on={focus?.kind === 'zone' && focus.id === z.id} onFocus={() => set({ focus: { kind: 'zone', id: z.id, t: Date.now() } })} />)}
         </Section>
       )}
       {groups.map(g => (

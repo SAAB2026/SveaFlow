@@ -9,6 +9,7 @@ import { obstructionAt, offsetPolyline, ribbonGeometry, roundCorners, sample, tr
 import { RIBBON_W, TILE, blockedTexture, coneGeometry, flowTexture } from './flow/assets';
 import { buildPlan, type LegIn } from './flow/timeline';
 import Stations, { type Coin } from './flow/Stations';
+import { patchLookFlat } from './look/patchLook';
 import Movers, { type MoverFlow } from './flow/Movers';
 
 const Y = 0.028;
@@ -73,11 +74,11 @@ export default function FlowLayer() {
 
       const ok = legs.filter(l => !l.blocked && l.track.total > 0.01).map(l => l.path);
       const color = new THREE.Color(flow.color);
-      const mat = new THREE.MeshLambertMaterial({
+      const mat = patchLookFlat(new THREE.MeshLambertMaterial({
         color, emissive: color, emissiveIntensity: 0.45, map: flowTexture(), emissiveMap: flowTexture(),
         transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false,
         polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
-      });
+      }));
       const blocked = legs.some(l => l.blocked);
       const plan = buildPlan(steps.map(s => s.minutes), legs, stationAt, coinIdx);
       const mover: MoverFlow = {

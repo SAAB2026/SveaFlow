@@ -21,6 +21,7 @@ import HistoryStrip from './ui/HistoryStrip';
 import VRButton from './ui/VRButton';
 import JigFocus from './ui/JigFocus';
 import Coach from './ui/Coach';
+import Insights from './ui/Insights';
 import { useShortcuts } from './ui/useShortcuts';
 import { useAutosave } from './services/useAutosave';
 const ImportPlan = lazy(() => import('./ui/ImportPlan'));
@@ -70,6 +71,7 @@ export default function App() {
       <Safe name="VRButton"><VRButton /></Safe>
       <Safe name="JigFocus"><JigFocus /></Safe>
       <Safe name="Coach"><Coach /></Safe>
+      <Safe name="Insights"><Insights /></Safe>
       <Safe name="Jump"><Suspense fallback={null}><Jump /></Suspense></Safe>
       {!started && <StartScreen />}
       {toast && <div className="toast" role="status" key={toast}>{toast}</div>}

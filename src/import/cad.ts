@@ -1,4 +1,4 @@
-// Turns a user's CAD file into a placeable asset: STEP via a WebAssembly worker,
+// Turns a user's CAD file into a placeable asset: STEP and IGES via a WebAssembly worker,
 // GLB/glTF/STL/OBJ via three.js loaders. Every model is scaled to metres, stood
 // upright (Y up), recentred on its footprint, measured, and re-exported as GLB.
 import * as THREE from 'three';
@@ -8,10 +8,21 @@ import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
 import { nanoid } from 'nanoid';
 import type { AssetDef, Category, Clearance } from '../core/types';
-import type { StepPart, StepReply } from './stepWorker';
+import type { CadFormat, StepPart, StepReply } from './stepWorker';
+import { modelUrl, saveModel } from './assetStore';
+
+/** Honest progress: which step of the import is running (no percentages are invented). */
+export type CadStage = 'read' | 'mesh' | 'pack';
 
 export const MAX_CAD_BYTES = 60 * 1024 * 1024;
-export const CAD_EXTENSIONS = ['.step', '.stp', '.glb', '.gltf', '.stl', '.obj'];
+export const CAD_EXTENSIONS = ['.step', '.stp', '.igs', '.iges', '.glb', '.gltf', '.stl', '.obj'];
+
+const READER: Record<CadFormat, string> = { step: 'STEP', iges: 'IGES' };
+
+/** IGES is fixed 80-column text: the start and global sections carry an S or G in column 73. */
+export function looksLikeIges(head: string): boolean {
+  return head.split(/\r?\n/, 4).some(line => /^.{72}[SG] {0,7}\d+\s*$/.test(line));
+}
 
 type Up = 'y' | 'z';
 
@@ -74,14 +85,15 @@ function makeMaterial(color: THREE.ColorRepresentation): THREE.MeshStandardMater
 
 let stepWorker: Worker | null = null;
 
-function runStepWorker(buffer: ArrayBuffer, fileSize: number): Promise<{ parts: StepPart[]; triangles: number }> {
+function runStepWorker(buffer: ArrayBuffer, fileSize: number, format: CadFormat): Promise<{ parts: StepPart[]; triangles: number }> {
+  const kind = READER[format];
   return new Promise((resolve, reject) => {
     try {
       if (!stepWorker) {
         stepWorker = new Worker(new URL('./stepWorker.ts', import.meta.url), { type: 'module' });
       }
     } catch {
-      reject(new Error('This browser cannot start the STEP reader.'));
+      reject(new Error(`This browser cannot start the ${kind} reader.`));
       return;
     }
     const worker = stepWorker;
@@ -89,7 +101,7 @@ function runStepWorker(buffer: ArrayBuffer, fileSize: number): Promise<{ parts: 
       cleanup();
       worker.terminate();
       stepWorker = null;
-      reject(new Error('Reading the STEP file took too long. Try exporting a simplified model.'));
+      reject(new Error(`Reading the ${kind} file took too long. Export a simpler model.`));
     }, 180_000);
     const cleanup = () => {
       window.clearTimeout(timer);
@@ -98,6 +110,9 @@ function runStepWorker(buffer: ArrayBuffer, fileSize: number): Promise<{ parts: 
     };
     const onMessage = (e: MessageEvent<StepReply>) => {
       cleanup();
+      // WebAssembly memory never shrinks, and a crashed reader cannot be reused:
+      // start a fresh worker after a failure or a very large file.
+      if (!e.data.ok || fileSize > 8e6) { worker.terminate(); stepWorker = null; }
       if (e.data.ok) resolve({ parts: e.data.parts, triangles: e.data.triangles });
       else reject(new Error(e.data.error));
     };
@@ -106,20 +121,22 @@ function runStepWorker(buffer: ArrayBuffer, fileSize: number): Promise<{ parts: 
       cleanup();
       worker.terminate();
       stepWorker = null;
-      reject(new Error('The STEP reader could not load. Check your connection and try again.'));
+      reject(new Error(`The ${kind} reader could not load. Check your connection.`));
     };
     worker.addEventListener('message', onMessage);
     worker.addEventListener('error', onError);
-    worker.postMessage({ buffer, fileSize }, [buffer]);
+    worker.postMessage({ buffer, fileSize, format }, [buffer]);
   });
 }
 
-async function loadStep(file: File): Promise<{ object: THREE.Object3D; scale: number; up: Up | null }> {
+async function loadStep(file: File, format: CadFormat, onStage: (s: CadStage) => void): Promise<{ object: THREE.Object3D; scale: number; up: Up | null }> {
   const buffer = await file.arrayBuffer();
   const head = new TextDecoder('latin1').decode(new Uint8Array(buffer, 0, Math.min(4096, buffer.byteLength)));
-  if (!/ISO-10303-21/.test(head)) throw new Error('This does not look like a STEP file.');
+  const valid = format === 'iges' ? looksLikeIges(head) : /ISO-10303-21/.test(head);
+  if (!valid) throw new Error(`This does not look like ${format === 'iges' ? 'an IGES' : 'a STEP'} file.`);
   const up = headerUp(head);
-  const { parts } = await runStepWorker(buffer, file.size);
+  onStage('mesh');
+  const { parts } = await runStepWorker(buffer, file.size, format);
   const group = new THREE.Group();
   for (const p of parts) {
     const geom = new THREE.BufferGeometry();
@@ -205,11 +222,14 @@ function dispose(root: THREE.Object3D) {
   });
 }
 
-async function exportGlb(root: THREE.Object3D): Promise<string> {
+async function exportGlb(root: THREE.Object3D): Promise<ArrayBuffer> {
   const out = await new GLTFExporter().parseAsync(root, { binary: true });
   if (!(out instanceof ArrayBuffer)) throw new Error('Could not package the model.');
-  return URL.createObjectURL(new Blob([out], { type: 'model/gltf-binary' }));
+  return out;
 }
+
+/** Let the page paint the new progress label before more main-thread work. */
+const nextFrame = () => new Promise<void>(r => { if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => setTimeout(r, 0)); else setTimeout(r, 0); });
 
 const r3 = (v: number) => Math.max(0.001, Math.round(v * 1000) / 1000);
 
@@ -217,10 +237,10 @@ const r3 = (v: number) => Math.max(0.001, Math.round(v * 1000) / 1000);
  * Import a CAD or mesh file as a catalog asset with measured real-world size.
  * Rejects with a plain-language Error on any failure.
  */
-export async function importCadFile(file: File): Promise<AssetDef> {
+export async function importCadFile(file: File, onStage: (s: CadStage) => void = () => {}): Promise<AssetDef> {
   const ext = extOf(file.name);
   if (!CAD_EXTENSIONS.includes(ext)) {
-    throw new Error(`"${file.name}" is not a supported model. Use STEP, STP, GLB, glTF, STL or OBJ.`);
+    throw new Error(`"${file.name}" is not a supported model. Use STEP, IGES, GLB, glTF, STL or OBJ.`);
   }
   if (file.size > MAX_CAD_BYTES) {
     const mb = Math.round(file.size / 1024 / 1024);
@@ -230,18 +250,24 @@ export async function importCadFile(file: File): Promise<AssetDef> {
 
   let root: THREE.Object3D | null = null;
   try {
-    const isStep = ext === '.step' || ext === '.stp';
-    const loaded = isStep ? await loadStep(file) : await loadMesh(file, ext);
+    const format: CadFormat | null = ext === '.step' || ext === '.stp' ? 'step' : ext === '.igs' || ext === '.iges' ? 'iges' : null;
+    onStage('read');
+    const loaded = format ? await loadStep(file, format, onStage) : await loadMesh(file, ext);
+    onStage('pack');
+    await nextFrame();
     const norm = normalise(loaded.object, loaded.scale, loaded.up);
     root = norm.root;
     const { triangles, color } = stats(root);
-    const url = await exportGlb(root);
+    const bytes = await exportGlb(root);
+    const id = `cad-${nanoid(8)}`;
+    const url = modelUrl(id, bytes);
+    await saveModel(id, bytes);
     const mm = (v: number) => Math.round(v * 1000);
     const name = displayName(file.name);
     const category = guessCategory(file.name);
-    const kind = isStep ? 'STEP' : ext.slice(1).toUpperCase();
+    const kind = format ? READER[format] : ext.slice(1).toUpperCase();
     return {
-      id: `cad-${nanoid(8)}`,
+      id,
       name,
       category,
       size: { w: r3(norm.size.x), d: r3(norm.size.z), h: r3(norm.size.y) },
@@ -257,9 +283,11 @@ export async function importCadFile(file: File): Promise<AssetDef> {
     };
   } catch (err) {
     const detail = err instanceof Error && err.message ? err.message : '';
-    const friendly = /STEP|model|geometry|browser|took too long|limit|connection/i.test(detail)
-      ? detail
-      : `The file could not be read${detail ? ` (${detail})` : ''}.`;
+    const friendly = /memory|abort|out of bounds|allocation|RangeError|Array buffer/i.test(detail)
+      ? 'The model is too large to read in the browser. Export a simplified version and try again.'
+      : /STEP|IGES|model|geometry|browser|took too long|limit|connection/i.test(detail)
+        ? detail
+        : 'The file could not be read. Try exporting it again as STEP or GLB.';
     throw new Error(`Could not import "${file.name}". ${friendly}`);
   } finally {
     if (root) dispose(root);

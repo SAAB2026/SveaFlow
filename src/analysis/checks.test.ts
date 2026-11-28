@@ -105,6 +105,33 @@ describe('edits', () => {
   });
 });
 
+describe('stacking', () => {
+  const base = sampleWorkshop();
+  const bench = item(base, 'A2');
+  const add = (extra: Partial<Item>): Project => ({
+    ...base,
+    items: [...base.items, { ...bench, id: 'it_x', label: 'X1', assetId: 'x', name: 'X', props: {}, ...extra }],
+  });
+  const involving = (p: Project, kind: string) => findConflicts(p).filter(c => c.kind === kind && c.ids.includes('it_x'));
+
+  it('a vise on a bench top neither overlaps nor crowds the bench', () => {
+    const p = add({ assetId: 'cad-bench-vise', name: 'Bench vise', elevation: bench.size.h - 0.005, size: { w: 0.104, d: 0.188, h: 0.059 } });
+    expect(involving(p, 'overlap')).toHaveLength(0);
+    expect(involving(p, 'clearance').filter(c => c.ids.includes(bench.id))).toHaveLength(0);
+  });
+
+  it('two floor items that overlap conflict', () => {
+    const p = add({ position: { x: bench.position.x + 0.5, y: bench.position.y }, size: { w: 0.8, d: 0.6, h: 0.3 } });
+    expect(involving(p, 'overlap').map(c => c.ids)).toEqual([[bench.id, 'it_x']]);
+  });
+
+  it('a tall item standing in a bench conflicts, on the floor or part way up', () => {
+    const tall = { assetId: 'cabinet', name: 'Tool cabinet', size: { w: 0.8, d: 0.6, h: 1.9 } };
+    expect(involving(add(tall), 'overlap')).toHaveLength(1);
+    expect(involving(add({ ...tall, elevation: 0.5 }), 'overlap')).toHaveLength(1);
+  });
+});
+
 describe('clearance', () => {
   it('uses category defaults and grows the zone toward the front', () => {
     const p = sampleWorkshop();

@@ -4,6 +4,9 @@ import { Text } from '@react-three/drei';
 import { useStore } from '../../core/store';
 import { bounds } from '../../core/geometry';
 import type { Zone } from '../../core/types';
+import { patchLookFlat } from '../look/patchLook';
+
+const lensFlat = (m: THREE.Material | null) => { if (m) patchLookFlat(m); };
 
 const STRIPE = 0.08;   // painted aisle line width, metres
 const INSET = 0.06;
@@ -49,12 +52,12 @@ function ZoneDecal({ zone, layer, dark }: { zone: Zone; layer: number; dark: boo
     <>
       <mesh geometry={geo} position-y={y} renderOrder={2 + layer} raycast={() => {}}>
         <meshBasicMaterial color={zone.color} transparent opacity={corridor ? 0.1 : dark ? 0.12 : 0.18} depthWrite={false} side={THREE.DoubleSide}
-          polygonOffset polygonOffsetFactor={-1} polygonOffsetUnits={-1 - layer} toneMapped={false} />
+          polygonOffset polygonOffsetFactor={-1} polygonOffsetUnits={-1 - layer} toneMapped={false} ref={lensFlat} />
       </mesh>
       {stripes && (
         <mesh geometry={stripes} position-y={y + 0.002} renderOrder={3 + layer} raycast={() => {}}>
           <meshBasicMaterial color={dark ? '#c99a06' : '#e8b100'} transparent opacity={0.9} depthWrite={false} side={THREE.DoubleSide}
-            polygonOffset polygonOffsetFactor={-2} polygonOffsetUnits={-2 - layer} toneMapped={false} />
+            polygonOffset polygonOffsetFactor={-2} polygonOffsetUnits={-2 - layer} toneMapped={false} ref={lensFlat} />
         </mesh>
       )}
     </>

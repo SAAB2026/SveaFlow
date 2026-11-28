@@ -4,7 +4,7 @@ import { useStore } from '../core/store';
 import type { Item, DimSource } from '../core/types';
 import * as A from '../core/actions';
 import { stationLoad } from '../analysis/station';
-import { itemStatus, sizeClass, REASON_LABEL, REASON_STATUS, SIZE_HINT, STATUS_COLOR, type Status } from '../analysis/status';
+import { itemStatus, REASON_LABEL, REASON_STATUS, STATUS_COLOR, type Status } from '../analysis/status';
 import { useRadial } from './RadialMenu';
 import s from './Inspector.module.css';
 
@@ -12,6 +12,7 @@ const STATUS_WORD: Record<Status, string> = { ok: 'Ready', tight: 'Tight', block
 const STATUS_ICON = { ok: Check, tight: TriangleAlert, blocked: X } as const;
 
 const SOURCE: Record<DimSource, string> = { drawing: 'Drawing', cad: 'CAD', catalog: 'Catalog', estimate: 'Estimate', user: 'User' };
+const SWATCHES = ['#64748b', '#2563eb', '#0d9488', '#16a34a', '#d97706', '#dc2626', '#9333ea', '#db2777'];
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
 function Num({ label, value, onCommit, step = 0.05, min }: {
@@ -44,6 +45,19 @@ function Name({ value, onCommit }: { value: string; onCommit: (v: string) => voi
   return (
     <input
       className={s.name} value={d} aria-label="Name"
+      onChange={e => setD(e.target.value)}
+      onBlur={() => { const v = d.trim(); if (v && v !== value) onCommit(v); else setD(value); }}
+      onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLElement).blur(); e.stopPropagation(); }}
+    />
+  );
+}
+
+function Tag({ value, onCommit }: { value: string; onCommit: (v: string) => void }) {
+  const [d, setD] = useState(value);
+  useEffect(() => setD(value), [value]);
+  return (
+    <input
+      className={s.tagIn} value={d} aria-label="Tag" maxLength={8}
       onChange={e => setD(e.target.value)}
       onBlur={() => { const v = d.trim(); if (v && v !== value) onCommit(v); else setD(value); }}
       onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLElement).blur(); e.stopPropagation(); }}
@@ -102,7 +116,6 @@ function Single({ item }: { item: Item }) {
         {st.reasons.map(r => (
           <span key={r} className={s.tag} style={{ ['--c' as string]: STATUS_COLOR[REASON_STATUS[r]] }}>{REASON_LABEL[r]}</span>
         ))}
-        <span className={s.size} title={SIZE_HINT[sizeClass(item.size)]}>{sizeClass(item.size)}</span>
       </div>
       <Actions items={[item]} />
       <button className={s.more} aria-expanded={open} onClick={() => setOpen(o => !o)}>
@@ -111,6 +124,25 @@ function Single({ item }: { item: Item }) {
       {open && (
         <div className={s.details}>
           <div className={s.meta}>{item.size.w.toFixed(2)} × {item.size.d.toFixed(2)} × {item.size.h.toFixed(2)} m · {(item.size.w * item.size.d).toFixed(1)} m²</div>
+          <div className={s.swatches} role="group" aria-label="Colour">
+            {SWATCHES.map(c => (
+              <button key={c} className={s.sw} style={{ background: c }} aria-label={`Colour ${c}`} aria-pressed={item.color === c} onClick={() => patch({ color: c })} />
+            ))}
+            <input type="color" className={s.pick} aria-label="Custom colour" value={/^#[0-9a-f]{6}$/i.test(item.color ?? '') ? item.color : '#64748b'} onChange={e => patch({ color: e.target.value })} />
+            {item.color && <button className={s.sw + ' ' + s.reset} aria-label="Reset colour" title="Reset colour" onClick={() => patch({ color: undefined })}><X size={10} /></button>}
+          </div>
+          <label className={s.line}>
+            <span className={s.lab}>Tag</span>
+            <Tag value={item.label} onCommit={v => patch({ label: v })} />
+          </label>
+          <div className={s.line}>
+            <span className={s.lab}>Elevation</span>
+            <span className={s.step}>
+              <button aria-label="Lower" disabled={item.elevation <= 0} onClick={() => patch({ elevation: Math.max(0, r2(item.elevation - 0.05)) })}><Minus size={12} /></button>
+              <b className={s.elev}>{r2(item.elevation).toFixed(2)} m</b>
+              <button aria-label="Raise" disabled={item.elevation >= 6} onClick={() => patch({ elevation: Math.min(6, r2(item.elevation + 0.05)) })}><Plus size={12} /></button>
+            </span>
+          </div>
           {!cad && (
             <div className={s.grid3}>
               <Num label="W" value={item.size.w} min={0.05} onCommit={v => setSize('w', v)} />

@@ -130,6 +130,7 @@ const ago = (t: number) => {
 const KIND: Record<string, string> = { road: 'Road', walkway: 'Walkway', parking: 'Parking', gate: 'Gate', dock: 'Dock', fence: 'Fence', tree: 'Tree', lawn: 'Lawn', yard: 'Yard', container: 'Container', runway: 'Runway', taxiway: 'Taxiway', apron: 'Apron', compass: 'Compass', pen: 'Pen' };
 
 function Cells({ list }: { list: CellData[] }) {
+  if (list.length > 0 && list.every(c => c.word === list[0].word)) return null;
   return (
     <div className={s.cats}>
       {list.map(c => (
@@ -307,7 +308,7 @@ export default function Proposals() {
         <button className={s.iconBtn} onClick={() => set({ panel: 'none' })} aria-label="Close"><X size={16} /></button>
       </div>
       <button className={s.save} onClick={save} disabled={morphing}>
-        <Save size={15} aria-hidden /> Save version <span className={s.scope}>{siteScale ? 'Site' : activeName}</span>
+        <Save size={15} aria-hidden /> Save version
       </button>
       <div className={s.list}>
         {list.map(pr => {

@@ -176,7 +176,7 @@ export default function ImportPlan() {
       });
       st.load(project);
     }
-    set({ modal: 'none', started: true, intro: Date.now() });
+    set({ modal: 'none', started: true, view: 'orbit', intro: Date.now() });
   };
 
   const hint = tool === 'measure'

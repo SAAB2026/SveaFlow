@@ -92,7 +92,7 @@ export function sampleWorkshop(): Project {
         wall('w_i', 17.5, 0, 17.5, 13, 0.12, 3), wall('w_i2', 17.5, 4.25, 22, 4.25, 0.1, 3), wall('w_i3', 17.5, 8.25, 22, 8.25, 0.1, 3),
       ],
       openings: [
-        { id: 'o_gate', kind: 'gate', name: 'Folding gate 3.0 × 3.5 m', a: { x: 13.876, y: 13 }, b: { x: 16.876, y: 13 }, height: 3.5 },
+        { id: 'o_gate', kind: 'gate', name: 'Folding gate 3 × 3.5 m', a: { x: 13.876, y: 13 }, b: { x: 16.876, y: 13 }, height: 3.5 },
         { id: 'o_exit', kind: 'emergency', name: 'Emergency exit', a: { x: 0, y: 5.75 }, b: { x: 0, y: 6.65 }, height: 2.1 },
         { id: 'o_d1', kind: 'door', name: 'Tool store door', a: { x: 17.5, y: 1.75 }, b: { x: 17.5, y: 2.65 }, height: 2.1 },
         { id: 'o_d2', kind: 'door', name: 'Compressor room door', a: { x: 17.5, y: 5.75 }, b: { x: 17.5, y: 6.65 }, height: 2.1 },

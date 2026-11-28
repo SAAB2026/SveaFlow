@@ -174,9 +174,6 @@ function Palette() {
             ))}
             {!rows.length && <div className={s.none}>No matches</div>}
           </div>
-          <div className={s.foot} aria-hidden>
-            <span><kbd className="kbd">Alt</kbd><kbd className="kbd">←</kbd> Back</span>
-          </div>
         </div>
         {thumb && <Thumb place={thumb} />}
       </div>
@@ -204,9 +201,7 @@ function Row({ place, query, id, index, active, onHover, onPick }: {
         <span className={s.label}>{highlight(name, query)}</span>
         {place.path && <span className={s.path}>{place.path}</span>}
       </span>
-      {place.hint
-        ? <kbd className="kbd" aria-label={`Shortcut ${place.hint}`}>{place.hint}</kbd>
-        : place.kind === 'item' ? null : <span className={s.kind}>{KIND_LABEL[place.kind]}</span>}
+      {place.hint && <kbd className="kbd" aria-label={`Shortcut ${place.hint}`}>{place.hint}</kbd>}
     </div>
   );
 }

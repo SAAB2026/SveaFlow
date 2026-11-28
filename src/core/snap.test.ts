@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { asSiteProject } from './site';
 import type { Building, Item, Project } from './types';
 import {
-  buildingCentre, entersZone, firstIssue, kerbs, moveIssues, nextLabel, placementIssues, quarterTurn, snapBox, snapBuilding,
-  snapBuildingAt, snapMove, snapSiteBox, prefixOf,
+  buildingCentre, canSupport, entersZone, firstIssue, kerbs, moveIssues, nextLabel, placementIssues, quarterTurn, ridersOf, shareHeight,
+  snapBox, snapBuilding, snapBuildingAt, snapMove, snapSiteBox, stackMove, surfaceUnder, prefixOf,
 } from './snap';
 import { rect } from './geometry';
 
@@ -102,6 +102,61 @@ describe('moveIssues', () => {
     const p = project([item('m', 5, 5, 1, 1)]);
     expect(moveIssues(p, ['m'], { x: -4.6, y: 0 }).outside).toBe(true);
     expect(moveIssues(p, ['m'], { x: -4.5, y: 0 }).outside).toBe(false);
+  });
+});
+
+describe('stacking', () => {
+  const bench = item('bench', 5, 5, 2, 0.8, { assetId: 'bench', name: 'Workbench', size: { w: 2, d: 0.8, h: 0.9 } });
+  const mill = item('mill', 10, 5, 2.6, 1.8, { assetId: 'cnc-mill', name: 'CNC mill', size: { w: 2.6, d: 1.8, h: 2.2 } });
+  const vise = { size: { w: 0.104, d: 0.188, h: 0.059 } };
+  const box = { size: { w: 0.6, d: 0.4, h: 0.5 } };
+
+  it('treats an item resting on another top as apart, but not one sunk into it', () => {
+    const lo = { elevation: 0, size: { w: 1, d: 1, h: 0.9 } };
+    expect(shareHeight(lo, { elevation: 0.9, size: vise.size })).toBe(false);
+    expect(shareHeight(lo, { elevation: 0.895, size: vise.size })).toBe(false);
+    expect(shareHeight(lo, { elevation: 0.85, size: vise.size })).toBe(true);
+    expect(shareHeight(lo, { elevation: 0, size: { w: 1, d: 1, h: 0.005 } })).toBe(true);
+  });
+
+  it('finds a bench under the centre, and only for items smaller than its top', () => {
+    const p = project([bench, mill]);
+    expect(surfaceUnder(p, { x: 5.7, y: 5.2 }, vise)?.id).toBe('bench');
+    expect(surfaceUnder(p, { x: 7.5, y: 5 }, vise)).toBeNull();
+    expect(surfaceUnder(p, { x: 5, y: 5 }, { size: { w: 2.4, d: 0.6, h: 0.3 } })).toBeNull();
+    expect(surfaceUnder(p, { x: 5, y: 5 }, { size: { w: 0.8, d: 0.6, h: 1.9 } })).toBeNull();
+  });
+
+  it('keeps everyday items off tall machines but lets tiny ones sit there', () => {
+    expect(canSupport(mill, box)).toBe(false);
+    expect(canSupport(mill, vise)).toBe(true);
+    expect(canSupport({ ...mill, assetId: 'robot', name: 'Robot cell' }, vise)).toBe(false);
+  });
+
+  it('lifts a dragged item onto a bench, raises its overlap check, and drops it off again', () => {
+    const p = project([bench, item('v', 2, 5, 0.104, 0.188, { size: vise.size })]);
+    const on = stackMove(p, ['v'], { x: 3.4, y: 0.1 });
+    expect(on.elevation.get('v')).toBeCloseTo(0.9, 6);
+    expect(on.surfaces.map(s => s.id)).toEqual(['bench']);
+    expect(moveIssues(p, ['v'], { x: 3.4, y: 0.1 }, on.elevation).overlap).toBe(false);
+    expect(moveIssues(p, ['v'], { x: 3.4, y: 0.1 }).overlap).toBe(true);
+    const stacked = project([bench, item('v', 5.4, 5.1, 0.104, 0.188, { size: vise.size, elevation: 0.9 })]);
+    const off = stackMove(stacked, ['v'], { x: 3, y: 0 });
+    expect(off.elevation.get('v')).toBe(0);
+    expect(off.surfaces).toHaveLength(0);
+  });
+
+  it('keeps mounted items at their height', () => {
+    const p = project([bench, item('lamp', 2, 5, 0.3, 0.3, { elevation: 2.5, size: { w: 0.3, d: 0.3, h: 0.2 } })]);
+    expect(stackMove(p, ['lamp'], { x: 3, y: 0 }).elevation.get('lamp')).toBe(2.5);
+  });
+
+  it('carries what stands on a bench along with it', () => {
+    const p = project([bench, item('v', 5.4, 5.1, 0.104, 0.188, { size: vise.size, elevation: 0.9 }), item('f', 8, 8, 1, 1)]);
+    expect(ridersOf(p, ['bench'])).toEqual(['v']);
+    const r = stackMove(p, ['bench', 'v'], { x: 0, y: 2 });
+    expect(r.elevation.get('bench')).toBe(0);
+    expect(r.elevation.get('v')).toBeCloseTo(0.9, 6);
   });
 });
 

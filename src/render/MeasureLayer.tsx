@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { useStore, uid } from '../core/store';
 import { footprint, polygonArea, dist, fmtM } from '../core/geometry';
 import type { Vec2 } from '../core/types';
+import { useNotesUi, inBuilding, isResolved, toggleResolved, noteId, ago } from '../ui/NotesList';
 
 const ACCENT = '#0b5fff';
 const SNAP_R = 0.25;
@@ -81,37 +82,59 @@ function AreaShape({ pts, closed }: { pts: Vec2[]; closed: boolean }) {
   );
 }
 
+const PIN = '#f5c518';
+// Sticky-note head: a square with its lower-right corner cut off, plus the folded flap.
+const NOTE_SHAPE = (() => { const h = 0.14, c = 0.06, s = new THREE.Shape(); s.moveTo(-h, -h); s.lineTo(h - c, -h); s.lineTo(h, -h + c); s.lineTo(h, h); s.lineTo(-h, h); s.closePath(); return s; })();
+const NOTE_FOLD = (() => { const h = 0.14, c = 0.06, s = new THREE.Shape(); s.moveTo(h - c, -h); s.lineTo(h - c, -h + c); s.lineTo(h, -h + c); s.closePath(); return s; })();
+const PIN_DONE = '#94a3b8';
+
 function CommentPins() {
   const comments = useStore(s => s.project.comments);
+  const bid = useStore(s => s.project.activeBuildingId);
   const apply = useStore(s => s.apply);
+  const showResolved = useNotesUi(s => s.showResolved);
   const [open, setOpen] = useState<string | null>(null);
   const [hov, setHov] = useState<string | null>(null);
   const invalidate = useThree(s => s.invalidate);
-  useEffect(() => { invalidate(); }, [open, hov, comments, invalidate]);
+  useEffect(() => { invalidate(); }, [open, hov, comments, showResolved, invalidate]);
+  const mine = comments.filter(c => inBuilding(c, bid));
   return (
     <>
-      {comments.map(c => {
+      {mine.map((c, i) => {
+        const done = isResolved(c);
+        if (done && !showResolved) return null;
         const shown = open === c.id || hov === c.id;
+        const col = done ? PIN_DONE : PIN;
         return (
           <group key={c.id} position={[c.position.x, c.z, c.position.y]}>
             <mesh position={[0, 0.3, 0]}>
               <cylinderGeometry args={[0.012, 0.012, 0.6, 6]} />
-              <meshBasicMaterial color={ACCENT} />
+              <meshBasicMaterial color={col} />
             </mesh>
-            <mesh
-              position={[0, 0.65, 0]}
-              onPointerOver={e => { e.stopPropagation(); setHov(c.id); }}
-              onPointerOut={() => setHov(h => (h === c.id ? null : h))}
-              onClick={e => { e.stopPropagation(); setOpen(o => (o === c.id ? null : c.id)); }}
-            >
-              <sphereGeometry args={[0.09, 16, 12]} />
-              <meshBasicMaterial color={ACCENT} />
-            </mesh>
+            <Billboard position={[0, 0.68, 0]}>
+              <mesh
+                onPointerOver={e => { e.stopPropagation(); setHov(c.id); }}
+                onPointerOut={() => setHov(h => (h === c.id ? null : h))}
+                onClick={e => { e.stopPropagation(); setOpen(o => (o === c.id ? null : c.id)); }}
+              >
+                <shapeGeometry args={[NOTE_SHAPE]} />
+                <meshBasicMaterial color={col} side={THREE.DoubleSide} />
+              </mesh>
+              <mesh position={[0, 0, 0.002]}>
+                <shapeGeometry args={[NOTE_FOLD]} />
+                <meshBasicMaterial color={done ? '#64748b' : '#c99a06'} side={THREE.DoubleSide} />
+              </mesh>
+            </Billboard>
             {shown && (
-              <Html position={[0, 0.8, 0]} center zIndexRange={[30, 20]} style={{ pointerEvents: 'auto' }}>
-                <div style={bubble}>
-                  <span style={{ maxWidth: 200, whiteSpace: 'pre-wrap' }}>{c.text}</span>
-                  <button aria-label="Delete comment" style={xBtn}
+              <Html position={[0, 0.95, 0]} center zIndexRange={[30, 20]} style={{ pointerEvents: 'auto' }}>
+                <div style={bubble} onPointerEnter={() => setHov(c.id)} onPointerLeave={() => setHov(h => (h === c.id ? null : h))}>
+                  <span style={{ display: 'flex', flexDirection: 'column', maxWidth: 200 }}>
+                    <span style={{ whiteSpace: 'pre-wrap' }}>{c.text}</span>
+                    <span style={{ fontSize: 11, color: '#64748b' }}>{ago(c.createdAt)}</span>
+                  </span>
+                  <button aria-label={done ? 'Reopen note' : 'Resolve note'} style={{ ...xBtn, color: '#16a34a' }}
+                    onClick={() => apply({ t: 'setComments', comments: comments.map(x => (x.id === c.id ? toggleResolved(x) : x)) })}>✓</button>
+                  <button aria-label="Delete note" style={xBtn}
                     onClick={() => apply({ t: 'setComments', comments: comments.filter(x => x.id !== c.id) })}>×</button>
                 </div>
               </Html>
@@ -215,7 +238,7 @@ export default function MeasureLayer() {
     if (!draft) return;
     const text = draft.text.trim();
     if (text) {
-      apply({ t: 'setComments', comments: [...project.comments, { id: uid('c'), position: draft.p, z: 0, text, createdAt: Date.now() }] });
+      apply({ t: 'setComments', comments: [...project.comments, { id: noteId(project.activeBuildingId, uid('c')), position: draft.p, z: 0, text, createdAt: Date.now() }] });
     }
     setDraft(null);
   };

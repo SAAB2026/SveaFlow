@@ -1,5 +1,5 @@
-// Tessellates a STEP file off the main thread with occt-import-js (OpenCascade
-// compiled to WebAssembly). Replies with one triangle group per colour, in mm.
+// Tessellates a STEP or IGES file off the main thread with occt-import-js
+// (OpenCascade compiled to WebAssembly). Replies with one triangle group per colour, in mm.
 // @ts-ignore -- occt-import-js ships without type declarations
 import occtimportjs from 'occt-import-js';
 
@@ -10,7 +10,8 @@ export interface StepPart {
   indices: Uint32Array;
 }
 
-export type StepRequest = { buffer: ArrayBuffer; fileSize: number };
+export type CadFormat = 'step' | 'iges';
+export type StepRequest = { buffer: ArrayBuffer; fileSize: number; format?: CadFormat };
 export type StepReply =
   | { ok: true; parts: StepPart[]; triangles: number }
   | { ok: false; error: string };
@@ -22,7 +23,10 @@ interface OcctMesh {
   index: { array: ArrayLike<number> };
 }
 interface OcctResult { success: boolean; meshes: OcctMesh[] }
-interface Occt { ReadStepFile(content: Uint8Array, params: object | null): OcctResult }
+interface Occt {
+  ReadStepFile(content: Uint8Array, params: object | null): OcctResult;
+  ReadIgesFile?: (content: Uint8Array, params: object | null) => OcctResult;
+}
 
 type WorkerScope = {
   onmessage: ((e: MessageEvent<StepRequest>) => void) | null;
@@ -45,17 +49,26 @@ function colourKey(c: [number, number, number] | null): string {
   return c ? c.map((v) => Math.round(v * 20)).join(',') : 'none';
 }
 
-function tessellate(occt: Occt, buffer: ArrayBuffer, fileSize: number): StepReply {
+function tessellate(occt: Occt, buffer: ArrayBuffer, fileSize: number, format: CadFormat): StepReply {
+  const label = format === 'iges' ? 'IGES' : 'STEP';
   // Coarser tessellation for very large files keeps memory and triangle counts sane.
   const deflection = fileSize > 30e6 ? 0.004 : fileSize > 10e6 ? 0.002 : 0.001;
-  const result = occt.ReadStepFile(new Uint8Array(buffer), {
+  const params = {
     linearUnit: 'millimeter',
     linearDeflectionType: 'bounding_box_ratio',
     linearDeflection: deflection,
     angularDeflection: 0.5,
-  });
+  };
+  const content = new Uint8Array(buffer);
+  let result: OcctResult | null;
+  if (format === 'iges') {
+    if (typeof occt.ReadIgesFile !== 'function') return { ok: false, error: 'This reader cannot open IGES. Export as STEP.' };
+    result = occt.ReadIgesFile(content, params);
+  } else {
+    result = occt.ReadStepFile(content, params);
+  }
   if (!result || !result.success || !result.meshes?.length) {
-    return { ok: false, error: 'No solid geometry found in this STEP file.' };
+    return { ok: false, error: `No solid geometry found in this ${label} file.` };
   }
   const groups = new Map<string, { color: [number, number, number] | null; pos: number[]; nrm: number[]; idx: number[]; hasNormals: boolean }>();
   let triangles = 0;
@@ -93,7 +106,7 @@ function tessellate(occt: Occt, buffer: ArrayBuffer, fileSize: number): StepRepl
       }
     }
   }
-  if (triangles === 0) return { ok: false, error: 'This STEP file has no surfaces that could be triangulated.' };
+  if (triangles === 0) return { ok: false, error: `No surfaces found in this ${label} file.` };
   const parts: StepPart[] = [...groups.values()].map((g) => ({
     color: g.color,
     positions: Float32Array.from(g.pos),
@@ -104,9 +117,10 @@ function tessellate(occt: Occt, buffer: ArrayBuffer, fileSize: number): StepRepl
 }
 
 ctx.onmessage = async (e: MessageEvent<StepRequest>) => {
+  const format: CadFormat = e.data.format === 'iges' ? 'iges' : 'step';
   try {
     const occt = await getOcct();
-    const reply = tessellate(occt, e.data.buffer, e.data.fileSize);
+    const reply = tessellate(occt, e.data.buffer, e.data.fileSize, format);
     if (reply.ok) {
       const transfer: Transferable[] = [];
       for (const p of reply.parts) {
@@ -119,6 +133,6 @@ ctx.onmessage = async (e: MessageEvent<StepRequest>) => {
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    ctx.postMessage({ ok: false, error: msg || 'The STEP reader stopped unexpectedly.' });
+    ctx.postMessage({ ok: false, error: msg || `The ${format === 'iges' ? 'IGES' : 'STEP'} reader stopped unexpectedly.` });
   }
 };

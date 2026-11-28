@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { useStore } from '../../core/store';
 import type { Underlay } from '../../core/types';
 import { lift, clamp01 } from './lift';
+import { patchLookFlat } from '../look/patchLook';
 
 const PALETTE = {
   light: { floor: '#eceae6', side: '#d8d4cc', ground: '#e3e1dc', grid: '#4a4540', gridOp: 0.07, drop: 0.2 },
@@ -122,7 +123,8 @@ export default function Floor() {
         <meshBasicMaterial attach="material-5" color={pal.side} toneMapped={false} />
       </mesh>
       <lineSegments geometry={grid} position-y={0.002} renderOrder={1} raycast={() => {}}>
-        <lineBasicMaterial color={pal.grid} transparent opacity={plan ? pal.gridOp * 1.3 : pal.gridOp} depthWrite={false} toneMapped={false} />
+        <lineBasicMaterial color={pal.grid} transparent opacity={plan ? pal.gridOp * 1.3 : pal.gridOp} depthWrite={false} toneMapped={false}
+          ref={(m: THREE.LineBasicMaterial | null) => { if (m) patchLookFlat(m); }} />
       </lineSegments>
       {underlay && <UnderlayPlane u={underlay} />}
     </group>

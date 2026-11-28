@@ -9,7 +9,7 @@ import type { Id, Item } from '../../core/types';
 import { getAsset } from '../../catalog/catalog';
 import { resolveShape, variantFlags } from '../models/shapes';
 import { outlineParts } from '../models/materials';
-import { patchLook } from '../look/patchLook';
+import { patchLook, patchLookFlat } from '../look/patchLook';
 import { itemsRoot } from '../scene/Items';
 import { SHADOW_LAYER, shadowBake } from '../scene/Shadows';
 import { useSimStore, type StationState } from '../../sim/simStore';
@@ -70,7 +70,7 @@ function castOf(items: Item[], library: Parameters<typeof getAsset>[1]): Cast {
     if (shape === 'robot' || ROBOT_CAD.has(it.assetId)) {
       const main = paint(color);
       robots.push({
-        kind: 'robot', item: it, phase: hash(it.id), cycle: 6 + 4 * hash(it.id, 7), blend: 1, pose: { ...HOME },
+        kind: 'robot', item: it, phase: hash(it.id), cycle: 6 + 4 * hash(it.id, 7), blend: useSimStore.getState().on ? 0 : 1, pose: { ...HOME },
         colors: { main, dark: main.clone().lerp(DARKEN, 0.4), steel: FIXED.steel, base: FIXED.base, black: FIXED.black, accent: FIXED.accent, part: FIXED.part },
       });
     } else if (shape === 'person') {
@@ -112,7 +112,7 @@ function sharedParts() {
       cyl: new CylinderGeometry(1, 1, 1, 14),
       sph: new SphereGeometry(1, 10, 8),
       lit: patchLook(new MeshStandardMaterial({ color: '#ffffff', roughness: 0.48, metalness: 0.12, flatShading: true })),
-      glow: new MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85, depthWrite: false, toneMapped: false }),
+      glow: patchLookFlat(new MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85, depthWrite: false, toneMapped: false })),
     };
   }
   return shared;

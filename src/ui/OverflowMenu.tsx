@@ -1,14 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { MoreHorizontal, History, Waypoints, Moon, Sun, Volume2, VolumeX, Keyboard, Play, Sparkles, Share, CloudSun, Globe2, PencilRuler } from 'lucide-react';
+import { MoreHorizontal, History, Waypoints, Moon, Sun, Volume2, VolumeX, Keyboard, Play, Sparkles, Share, CloudSun, PencilRuler, Lightbulb } from 'lucide-react';
 import { openHallEditor } from './HallEditor';
+import { openInsights } from './Insights';
 import { useStore } from '../core/store';
 
 const KEYS: [string, string[]][] = [
   ['Select', ['V']],
   ['Measure', ['M']],
   ['Flow', ['F']],
-  ['Clearance', ['X']],
+  ['X-ray clearance', ['X']],
+  ['Group', ['G']],
+  ['Ungroup', ['Shift', 'G']],
   ['Rotate 90°', ['R']],
   ['Duplicate', ['Ctrl', 'D']],
   ['Delete', ['Del']],
@@ -98,14 +101,14 @@ export default function OverflowMenu({ folded, onPresent, onAsk, onShare }: Prop
           <button role="menuitem" className="menu-item" onClick={act(() => set(panel === 'env' ? { panel: 'none' } : { panel: 'env', view: 'site' }  /* sun, wind and climate are drawn on the site */))}>
             <CloudSun size={16} aria-hidden />Sun &amp; climate
           </button>
+          <button role="menuitem" className="menu-item" onClick={act(() => openInsights())}>
+            <Lightbulb size={16} aria-hidden />Insights
+          </button>
           {(view === 'plan' || view === 'orbit') && (
             <button role="menuitem" className="menu-item" onClick={act(() => openHallEditor())}>
               <PencilRuler size={16} aria-hidden />Edit building
             </button>
           )}
-          <button role="menuitem" className="menu-item" onClick={act(() => set({ view: 'world', panel: 'none' }))}>
-            <Globe2 size={16} aria-hidden />Place on map
-          </button>
           <div className="menu-sep" role="separator" />
           <button role="menuitem" className="menu-item" onClick={act(() => set({ theme: theme === 'dark' ? 'light' : 'dark' }))}>
             {theme === 'dark' ? <Sun size={16} aria-hidden /> : <Moon size={16} aria-hidden />}

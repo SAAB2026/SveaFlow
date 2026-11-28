@@ -6,6 +6,7 @@ import { buildingFootprint, resolvedBuildings } from '../core/site';
 import { rect } from '../core/geometry';
 import { clipConvex } from '../analysis/checks';
 import { PRESETS, getPreset } from '../data/presets';
+import { siteShowcase } from '../render/scene/pose';
 import type { Project, SiteElement, Vec2 } from '../core/types';
 import s from './PresetGallery.module.css';
 
@@ -15,13 +16,15 @@ interface PresetState { open: boolean; set: (patch: Partial<Pick<PresetState, 'o
 export const presetStore = create<PresetState>()(set => ({ open: false, set: patch => set(patch) }));
 export const openPresets = () => presetStore.getState().set({ open: true });
 
-/** Replace the project with a preset and show its site. */
+/** Replace the project with a preset and fly in over its site. */
 export function loadPreset(id: string) {
   const preset = getPreset(id);
   if (!preset) return;
   const st = useStore.getState();
   st.load(preset.build());
   st.set({ started: true, view: 'site', focus: null, modal: 'none', panel: 'none', placing: null });
+  // Present the site even when the same preset is opened again.
+  siteShowcase.request();
 }
 
 // ---- Isometric site mini ----

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { convertStepFile } from '../../scripts/stepCore.mjs';
-import { detectUp, guessCategory, headerUp } from './cad';
+import { detectUp, guessCategory, headerUp, looksLikeIges } from './cad';
 
 const VISE = new URL('../../cad-source/Bench Vise.stp', import.meta.url);
 
@@ -31,6 +31,11 @@ describe('import rules', () => {
   it('treats the larger of Y and Z as vertical when the header is silent', () => {
     expect(detectUp({ x: 4.6, y: 2.79, z: 2.93 })).toBe('z');
     expect(detectUp({ x: 0.58, y: 0.7, z: 0.22 })).toBe('y');
+  });
+  it('recognises IGES by its fixed-column start section', () => {
+    expect(looksLikeIges('Surface patch'.padEnd(72) + 'S      1' + String.fromCharCode(13, 10) + '1H,,1H;'.padEnd(72) + 'G      1')).toBe(true);
+    expect(looksLikeIges('ISO-10303-21;' + String.fromCharCode(10) + 'HEADER;')).toBe(false);
+    expect(looksLikeIges('not a model')).toBe(false);
   });
   it('guesses a category from the file name', () => {
     expect(guessCategory('irb 120.STEP')).toBe('robot');

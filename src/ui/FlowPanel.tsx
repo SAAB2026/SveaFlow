@@ -17,7 +17,7 @@ export default function FlowPanel() {
   return (
     <aside className={s.drawer} aria-label={site ? 'Routes' : 'Processes'}>
       <div className={s.head}>
-        <span>{site ? 'Routes' : 'Processes'}</span>
+        <span>{site ? '' : 'Processes'}</span>
         <span className={s.headActions}>
           <button type="button" className={s.round} aria-pressed={animate}
             onClick={() => set({ animateFlow: !animate, showFlow: true })}

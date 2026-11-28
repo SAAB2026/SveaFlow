@@ -1,3 +1,4 @@
+import { patchLookFlat } from '../look/patchLook';
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
@@ -19,8 +20,8 @@ export default function Stations({ coins }: { coins: Coin[] }) {
   const coinRef = useRef<THREE.InstancedMesh>(null);
   const poleRef = useRef<THREE.InstancedMesh>(null);
   const mats = useMemo(() => ({
-    coin: new THREE.MeshBasicMaterial({ toneMapped: false }),
-    pole: new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.8, toneMapped: false }),
+    coin: patchLookFlat(new THREE.MeshBasicMaterial({ toneMapped: false })),
+    pole: patchLookFlat(new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.8, toneMapped: false })),
   }), []);
 
   useLayoutEffect(() => {
