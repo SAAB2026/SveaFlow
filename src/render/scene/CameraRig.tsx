@@ -133,12 +133,40 @@ function safeRect(size: Size, side: number) {
   };
 }
 
+/** Floating panels over the stage's bottom corners in plan view, in canvas px (gaps included). */
+const MINI = { w: 200 + 24, h: 150 + 24 };                   // minimap, bottom-left of the stage
+const pilotCard = (width: number) => (width >= 1400 ? { w: 220 + 24, h: 260 + 24 } : { w: 180 + 24, h: 230 + 24 }); // pilot, bottom-right
+
 /**
- * Plan framing: a box centred in the safe area with a little padding.
+ * The largest free rectangle for a box of this aspect: each bottom corner panel is cleared either by
+ * narrowing that side or by lifting the bottom edge, whichever leaves the box bigger.
+ */
+function planRect(b: Box, size: Size, side: number) {
+  const S = safeRect(size, side);
+  const P = pilotCard(size.width);
+  const bw = Math.max(1, b.x1 - b.x0), bh = Math.max(1, b.z1 - b.z0);
+  let best = S, bestZoom = -1;
+  for (const cutL of [false, true]) {
+    for (const cutR of [false, true]) {
+      const l = cutL ? Math.max(S.l, side + MINI.w) : S.l;
+      const r = cutR ? Math.min(S.r, size.width - P.w) : S.r;
+      let bot = S.b;
+      if (!cutL) bot = Math.min(bot, size.height - MINI.h);
+      if (!cutR) bot = Math.min(bot, size.height - P.h);
+      if (r - l < 120 || bot - S.t < 120) continue;
+      const z = Math.min((r - l) / bw, (bot - S.t) / bh);
+      if (z > bestZoom) { bestZoom = z; best = { l, t: S.t, r, b: bot }; }
+    }
+  }
+  return best;
+}
+
+/**
+ * Plan framing: a box centred in the safe area with a little padding, clear of the corner panels.
  * The projection is shifted right of the sidebar (view offset), so the camera axis lands at x = (w + side) / 2.
  */
 function planFit(b: Box, size: Size, side: number, pad: number) {
-  const S = safeRect(size, side);
+  const S = planRect(b, size, side);
   const zoom = THREE.MathUtils.clamp(Math.min(
     ((S.r - S.l) * (1 - 2 * pad)) / Math.max(1, b.x1 - b.x0),
     ((S.b - S.t) * (1 - 2 * pad)) / Math.max(1, b.z1 - b.z0),
