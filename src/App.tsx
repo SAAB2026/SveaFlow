@@ -48,7 +48,7 @@ export default function App() {
   useAutosave();
   return (
     <div className="app" data-theme={theme} data-nav={nav ? 'open' : undefined}>
-      <div className="stage"><Scene /></div>
+      <div className="stage"><Safe name="Scene"><Scene /></Safe></div>
       {nav && <div className="nav-scrim" onClick={() => setNav(false)} aria-hidden />}
       <Catalog />
       <button className="nav-toggle icon-btn float" aria-label={nav ? 'Close library' : 'Open library'} aria-expanded={nav} onClick={() => setNav(n => !n)}>

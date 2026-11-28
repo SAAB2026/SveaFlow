@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useStore } from '../core/store';
-import { decodeShare, openProjectFile } from './persist';
+import { decodeShare, openProjectFile, parseProject, serialize } from './persist';
 import { repository, getLastId, setLastId } from './repository';
 
 export function useAutosave() {
@@ -44,7 +44,10 @@ export function useAutosave() {
       } else {
         try {
           const id = await getLastId();
-          const p = id ? await repository.load(id) : null;
+          const saved = id ? await repository.load(id) : null;
+          // Layouts saved by earlier versions pass through the same validation and migration as opened files.
+          let p = null;
+          try { p = saved ? parseProject(serialize(saved)) : null; } catch { p = null; }
           if (p && alive) {
             // A returning user goes straight back to their own layout instead of the start screen.
             st.getState().load(p);
