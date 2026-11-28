@@ -58,7 +58,9 @@ export const useJarvis = create<JarvisState>((set, get) => ({
 
 type Speak = (text: string, opts?: { interrupt?: boolean }) => Promise<void>;
 type StopSpeaking = () => void;
-type Handle = (text: string, final: boolean) => void;
+/** `silent`: a typed request; the pilot shows his reply but does not speak it. */
+export interface HeardOptions { silent?: boolean }
+type Handle = (text: string, final: boolean, opts?: HeardOptions) => void;
 
 const reg: { speak: Speak | null; stop: StopSpeaking | null; handle: Handle | null; level: (() => number | null) | null } = { speak: null, stop: null, handle: null, level: null };
 
@@ -80,7 +82,7 @@ export function say(text: string, opts?: { interrupt?: boolean }): Promise<void>
 /** Barge-in: stop talking now. */
 export function stopSpeaking() { reg.stop?.(); }
 /** voice/ calls this with live (final=false) and finished (final=true) transcripts. */
-export function heard(text: string, final: boolean) { reg.handle?.(text, final); }
+export function heard(text: string, final: boolean, opts?: HeardOptions) { reg.handle?.(text, final, opts); }
 
 // ---- server API (same origin; Vite dev middleware locally, serverless functions when deployed) ----
 //

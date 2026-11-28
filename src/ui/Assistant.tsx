@@ -128,7 +128,6 @@ function Palette() {
   const planBase = useRef<Project | null>(null);
   const doneTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [asked, setAsked] = useState<Asked | null>(null);
-  const muted = useRef(false);
   const phase = useJarvis(j => j.phase);
   const thinking = !!asked && (phase === 'thinking' || phase === 'acting');
 
@@ -181,17 +180,8 @@ function Palette() {
     if (pr.focusIds.length) st.select(pr.focusIds);
   };
 
-  /** Typed requests stay silent unless the pilot's cam is open; voice comes back when he is done. */
-  const unmute = () => {
-    if (!muted.current) return;
-    muted.current = false;
-    useJarvis.getState().set({ voiceOut: true });
-  };
-  useEffect(() => { if (phase === 'idle') unmute(); }, [phase]);
-
   // Clear our preview when the palette closes.
   useEffect(() => () => {
-    unmute();
     revertSite();
     if (ownsGhost.current) useStore.getState().set({ ghost: null });
     clearTimeout(doneTimer.current);
@@ -241,10 +231,10 @@ function Palette() {
     const j = useJarvis.getState();
     if (!j.smart || !j.enabled) return false;
     startJarvis();
-    if (j.voiceOut && !camOpen()) { muted.current = true; j.set({ voiceOut: false }); }
     j.set({ reply: '' });
-    hear(query, true);
-    if (useJarvis.getState().heard !== query.trim()) { unmute(); return false; }
+    // Typed requests stay silent unless the pilot's cam is open.
+    hear(query, true, { silent: !camOpen() });
+    if (useJarvis.getState().heard !== query.trim()) return false;
     preview(null);
     setResult(null);
     setDone(null);
