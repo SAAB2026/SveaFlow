@@ -13,10 +13,38 @@ import { siteExamples } from '../ai/siteParse';
 import { closest, parseAppCommand, suggest, type AppCommand, type Suggestion } from '../ai/commands';
 import { runAppCommand, runPlace, type Ran } from '../ai/runCommand';
 import { useEnvStore } from '../env/envStore';
+import { bottleneck } from '../analysis/station';
+import { heard as hear, useJarvis } from '../jarvis/contract';
+import { startJarvis } from '../jarvis/index';
+import Helmet from '../jarvis/ui/Helmet';
 import { useHandoff, clearHandoff } from './handoff';
 import s from './Assistant.module.css';
 
-const HALL_EXAMPLES = ['Fit a jig near storage', 'Show traffic', 'Play a day', 'Tidy this room'];
+/** Examples that show the range: placing with judgement, questions, simulation, views and tidying. */
+function hallExamples(p: Project): string[] {
+  const bn = bottleneck(p);
+  const it = bn ? p.items.find(i => i.id === bn.itemId) : undefined;
+  return [
+    'Fit a jig near storage',
+    'Add 3 racks along a wall',
+    it ? `Why is ${it.label || it.name} slow?` : 'What slows this hall?',
+    'Play a day at 2x demand',
+    'Tidy this room',
+  ];
+}
+
+/** The pilot's cam is unfolded on screen (folded, it shows as a round avatar). */
+const camOpen = () => typeof document !== 'undefined' && !!document.querySelector('section[data-pilot]:not([data-avatar])');
+
+/**
+ * Requests the single-item planner cannot do justice to go straight to the pilot: questions, several items
+ * ("3 racks", "two benches"), layouts (row, grid, along a wall) and chained steps.
+ */
+const PILOT_FIRST = /\?\s*$|^(why|what|where|how|which|who|when|should|could|can|is|are|does|do)\b|\b([2-9]|\d{2,}|two|three|four|five|six|seven|eight|nine|ten|several|some|few|pair|couple)\s+(?!(m|cm|mm|metres?|meters?|deg|degrees?|x|times|percent)\b)[a-z]|\b(row|rows|grid|along|line up|each|every|then)\b/i;
+export const wantsPilot = (q: string) => PILOT_FIRST.test(q.trim());
+
+/** A request sent to the pilot from Ask: its text and the undo depth before it ran. */
+type Asked = { text: string; mark: number; at: number };
 
 const ICONS: Record<string, LucideIcon> = {
   plan: MapIcon, orbit: Box, walk: Footprints, site: MapPin, world: Globe, lens: Eye, sim: Play, sun: Sun, wind: Wind,
@@ -99,6 +127,10 @@ function Palette() {
   const sitePrev = useRef<SitePreview | null>(null);
   const planBase = useRef<Project | null>(null);
   const doneTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const [asked, setAsked] = useState<Asked | null>(null);
+  const muted = useRef(false);
+  const phase = useJarvis(j => j.phase);
+  const thinking = !!asked && (phase === 'thinking' || phase === 'acting');
 
   const stale = !!result && result.base !== project && sitePrev.current?.shown !== project;
   const proposals = (result?.res.proposals ?? []).slice(0, 3);
@@ -149,8 +181,17 @@ function Palette() {
     if (pr.focusIds.length) st.select(pr.focusIds);
   };
 
+  /** Typed requests stay silent unless the pilot's cam is open; voice comes back when he is done. */
+  const unmute = () => {
+    if (!muted.current) return;
+    muted.current = false;
+    useJarvis.getState().set({ voiceOut: true });
+  };
+  useEffect(() => { if (phase === 'idle') unmute(); }, [phase]);
+
   // Clear our preview when the palette closes.
   useEffect(() => () => {
+    unmute();
     revertSite();
     if (ownsGhost.current) useStore.getState().set({ ghost: null });
     clearTimeout(doneTimer.current);
@@ -175,6 +216,7 @@ function Palette() {
   const finish = (ran: Ran, icon: string) => {
     setText('');
     setResult(null);
+    setAsked(null);
     setActive(null);
     // The screen that opens confirms these on its own.
     if (ran.close && !ran.fail) { close(); return; }
@@ -186,11 +228,29 @@ function Palette() {
 
   const showResult = (query: string, res: PlanResult, base: Project) => {
     planBase.current = base;
+    setAsked(null);
     setResult({ query, res, base });
     setDone(null);
     const first = res.proposals.find(p => p.feasible && p.ops.length) ?? res.proposals[0];
     setActive(first?.id ?? null);
     if (first) preview(first);
+  };
+
+  /** Hand the request to the pilot (reflex, then the model). False when he cannot take it: no server, or not started. */
+  const askPilot = (query: string): boolean => {
+    const j = useJarvis.getState();
+    if (!j.smart || !j.enabled) return false;
+    startJarvis();
+    if (j.voiceOut && !camOpen()) { muted.current = true; j.set({ voiceOut: false }); }
+    j.set({ reply: '' });
+    hear(query, true);
+    if (useJarvis.getState().heard !== query.trim()) { unmute(); return false; }
+    preview(null);
+    setResult(null);
+    setDone(null);
+    setText('');
+    setAsked({ text: query.trim(), mark: useStore.getState().past.length, at: Date.now() });
+    return true;
   };
 
   const run = async (q: string, place?: Place) => {
@@ -207,10 +267,15 @@ function Palette() {
     setBusy(true);
     try {
       const base = st.project;
+      if (wantsPilot(query) && askPilot(query)) return;
       const intent = await getProvider().interpret(query, base, { view: st.view });
+      // Anything the planner does not recognise goes straight to the pilot.
+      if (intent.kind === 'unknown' && askPilot(query)) return;
       await new Promise(r => setTimeout(r, 16)); // let the spinner paint before a site search
       if (useStore.getState().project !== base) return;
       let res = propose(intent, base, { climate: useEnvStore.getState().climate, selection: useStore.getState().selection });
+      // Recognised but no plan fits: the pilot can reason across several steps.
+      if (!res.proposals.some(p => p.feasible && p.ops.length) && askPilot(query)) return;
       if (intent.kind === 'unknown' && res.infeasible) {
         // Nothing understood: offer the nearest commands and places first.
         const near = closest(query, base, { view: st.view, theme: st.theme }).map(x => x.phrase);
@@ -281,7 +346,9 @@ function Palette() {
   };
 
   const activeProposal = proposals.find(p => p.id === active) ?? null;
-  const examples = atSite && project.buildings?.length ? [...siteExamples(project).slice(0, 2), 'Sun at 8 in December', 'Play a day'] : HALL_EXAMPLES;
+  const examples = atSite && project.buildings?.length
+    ? [...siteExamples(project).slice(0, 2), 'Busiest building?', 'Sun at 8 in December', 'Play a day']
+    : hallExamples(project);
   const DoneIcon = done ? (done.fail ? TriangleAlert : ICONS[done.icon] ?? Check) : Check;
   const listId = 'ask-suggestions';
 
@@ -291,6 +358,9 @@ function Palette() {
         <p key={done.at} className={`${s.done} ${done.fail ? s.doneFail : ''}`} role="status">
           <DoneIcon size={14} aria-hidden />{done.text}
         </p>
+      )}
+      {asked && !result && (
+        <PilotCard asked={asked} onPick={refill} onUndone={() => setAsked(a => (a ? { ...a, mark: useStore.getState().past.length } : a))} />
       )}
       {result && (
         <div className={s.results}>
@@ -334,7 +404,7 @@ function Palette() {
                       type="button"
                       className={s.apply}
                       disabled={!pr.feasible || stale}
-                      title={stale ? 'The layout changed; run the request again' : pr.feasible ? undefined : 'Fails a hard constraint'}
+                      title={stale ? 'Layout changed' : pr.feasible ? undefined : 'Fails a hard constraint'}
                       onClick={e => { e.stopPropagation(); apply(pr); }}
                     >
                       Apply
@@ -344,20 +414,20 @@ function Palette() {
               ))}
             </div>
           )}
-          {stale && <p className={s.note}>Layout changed. Press Enter to replan.</p>}
+          {stale && <p className={s.note}>Layout changed · Enter to replan</p>}
         </div>
       )}
 
       <form className={s.bar} onSubmit={submit}>
-        {busy ? <LoaderCircle size={18} className={s.spin} aria-hidden /> : <Sparkles size={18} className={s.spark} aria-hidden />}
+        {busy || thinking ? <LoaderCircle size={18} className={s.spin} aria-hidden /> : <span className={s.spark}><Helmet size={18} /></span>}
         <input
           ref={input}
           className={s.input}
           value={text}
           onChange={e => setText(e.target.value)}
           onKeyDown={onKey}
-          placeholder="Go anywhere, change anything…"
-          aria-label="Ask"
+          placeholder="Ask the pilot…"
+          aria-label="Ask the pilot"
           role="combobox"
           aria-expanded={suggestions.length > 0}
           aria-controls={listId}
@@ -392,7 +462,7 @@ function Palette() {
               );
             })}
           </ul>
-        ) : !result && !text.trim() && (
+        ) : !result && !asked && !text.trim() && (
           <div className={s.chips}>
             {examples.map(q => (
               <button key={q} type="button" className={s.chip} onClick={() => refill(q)}>{q}</button>
@@ -401,5 +471,63 @@ function Palette() {
         )}
       </div>
     </div>
+  );
+}
+
+/** The pilot's live work on a typed request: the question, his reasoning steps and his reply, with undo for his edits. */
+function PilotCard({ asked, onPick, onUndone }: { asked: Asked; onPick: (q: string) => void; onUndone: () => void }) {
+  const said = useJarvis(j => j.heard);
+  const steps = useJarvis(j => j.steps);
+  const reply = useJarvis(j => j.reply);
+  const phase = useJarvis(j => j.phase);
+  const route = useJarvis(j => j.route);
+  const depth = useStore(st => st.past.length);
+  const project = useStore(st => st.project);
+  const view = useStore(st => st.view);
+  const theme = useStore(st => st.theme);
+  const busy = phase === 'thinking' || phase === 'acting';
+  // Once he is done, a single finished step only repeats the reply; failures and multi-step work stay.
+  const shown = busy || steps.length > 1 ? steps : steps.filter(st => st.status !== 'done');
+  const edits = depth - asked.mark;
+  // A request he could not take ends in nearby commands, never a dead end.
+  const lost = !busy && route === 'none';
+  const text = lost ? reply.replace(/\s*Try:.*$/, '') : reply;
+  const near = useMemo(
+    () => (lost ? closest(said || asked.text, project, { view, theme }, 3).map(x => x.phrase) : []),
+    [lost, said, asked.text, project, view, theme],
+  );
+  const undo = () => {
+    for (let k = useStore.getState().past.length; k > asked.mark; k--) useStore.getState().undo();
+    onUndone();
+  };
+  return (
+    <section className={s.pilot} aria-label="Pilot" aria-busy={busy}>
+      <header className={s.pilotHead}>
+        <span className={s.pilotMark} data-busy={busy || undefined}><Helmet size={15} /></span>
+        <span className={s.pilotName}>Pilot</span>
+        <span className={s.pilotAsk}>{said || asked.text}</span>
+      </header>
+      {shown.length > 0 && (
+        <ol className={s.steps}>
+          {shown.map(st => (
+            <li key={st.id} className={s.step} data-status={st.status}>
+              {st.status === 'doing' ? <LoaderCircle size={12} className={s.spin} aria-hidden />
+                : st.status === 'done' ? <Check size={12} strokeWidth={3} aria-hidden /> : <X size={12} strokeWidth={3} aria-hidden />}
+              <span>{st.text}</span>
+              <span className="sr-only">{st.status === 'doing' ? 'in progress' : st.status === 'done' ? 'done' : 'failed'}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+      {text && <p className={s.reply} aria-live="polite">{text}</p>}
+      {(near.length > 0 || (!busy && edits > 0)) && (
+        <div className={s.pilotFoot}>
+          {near.map(q => <button key={q} type="button" className={s.chip} onClick={() => onPick(q)}>{q}</button>)}
+          {!busy && edits > 0 && (
+            <button type="button" className={s.undo} onClick={undo}><Undo2 size={13} aria-hidden />Undo</button>
+          )}
+        </div>
+      )}
+    </section>
   );
 }

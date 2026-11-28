@@ -100,6 +100,38 @@
 .doneFail { color: var(--warn); }
 @keyframes pop { from { opacity: 0; transform: translateY(6px) scale(.96); } to { opacity: 1; transform: none; } }
 
-@media (prefers-reduced-motion: reduce) { .wrap, .done { animation: none; } .card { transition: none; } }
+.spark { display: grid; place-items: center; }
+
+/* The pilot at work on a typed request: same assistant as the voice cam. */
+.pilot {
+  display: flex; flex-direction: column; gap: 8px; padding: 12px 14px;
+  background: var(--solid); border: 1px solid var(--line); border-radius: 12px;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, .1);
+  animation: pop .22s cubic-bezier(.2, .8, .2, 1);
+}
+.pilotHead { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pilotMark {
+  flex: none; width: 24px; height: 24px; border-radius: 999px; display: grid; place-items: center;
+  color: var(--accent); background: var(--accent-soft);
+}
+.pilotMark[data-busy] { animation: breathe 1.2s ease-in-out infinite; }
+@keyframes breathe { 50% { box-shadow: 0 0 0 4px var(--accent-soft); } }
+.pilotName { flex: none; font-weight: 700; }
+.pilotAsk { flex: 1; min-width: 0; text-align: right; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.steps { list-style: none; margin: 0; padding: 0 0 0 32px; display: flex; flex-direction: column; gap: 3px; }
+.step { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); line-height: 1.35; }
+.step svg { flex: none; }
+.step[data-status='done'] svg { color: var(--ok); }
+.step[data-status='failed'] { color: var(--warn); }
+.step[data-status='doing'] { color: var(--ink); }
+.reply { margin: 0; padding-left: 32px; font-size: 14px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.pilotFoot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-left: 32px; }
+.undo {
+  display: inline-flex; align-items: center; gap: 5px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+  padding: 5px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--solid); color: var(--ink);
+}
+.undo:hover, .undo:focus-visible { border-color: var(--accent); color: var(--accent); outline: 0; }
+
+@media (prefers-reduced-motion: reduce) { .wrap, .done, .pilot { animation: none; } .pilotMark[data-busy] { animation: none; } .card { transition: none; } }
 @media (max-height: 640px) { .below { min-height: 0; } }
 @media (max-width: 560px) { .input { font-size: 15px; } }
