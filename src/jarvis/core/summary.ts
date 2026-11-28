@@ -92,9 +92,14 @@ export function buildSummary(p: Project, input: SummaryInput): string {
   const room = Math.max(1200, MAX - head.length - 2);
   const sitePart = buildings.length > 1 || atSite ? describe(p, { scope: 'site', budget: atSite ? Math.round(room * 0.4) : 700 }) : '';
   const building = describe(p, { scope: 'building', budget: room - sitePart.length - 1, analysis });
-  const out = [head, sitePart, building].filter(Boolean).join('\n');
-  return out.length <= MAX ? out : cap(out, MAX);
+  const body = [sitePart, building].filter(Boolean).join('\n');
+  // The layout goes first and the per-turn lines (view, selection, recent turns) after the marker, so the
+  // server can cache the layout across requests that leave it unchanged.
+  return `${cap(body, Math.max(0, MAX - head.length - LIVE.length - 2))}\n${LIVE}\n${head}`;
 }
+
+/** Splits the stable layout from the per-turn lines of a summary; the server caches what comes before it. */
+export const LIVE = '@@live';
 
 /** Stable per-session reference sent ahead of the summary and cached: what can be placed and where it belongs. */
 export function buildContext(p: Project): string {

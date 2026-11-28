@@ -1,6 +1,6 @@
-import type { Id, Item, Project, Zone } from '../../core/types';
+import type { Id, Item, Project, Vec2, Zone } from '../../core/types';
 import { applyOp, useStore, type Op } from '../../core/store';
-import { rect, footprint } from '../../core/geometry';
+import { rect, footprint, bounds, pointInPoly } from '../../core/geometry';
 import { resolvedBuildings } from '../../core/site';
 import { useJarvis, type PilotGesture, type PlanPoint } from '../contract';
 import type { AppCommand } from '../../ai/commands';
@@ -417,14 +417,73 @@ export async function runPlaceMany(intent: Extract<Intent, { kind: 'place' }>, n
   const item = t?.kind === 'item' ? p.items.find(i => i.id === t.id) : undefined;
   const zone = t?.kind === 'zone' ? p.zones.find(z => z.id === t.id) : undefined;
   const anchor: Anchor | undefined = item ? { kind: 'item', item } : zone ? { kind: 'zone', zone } : point ? { kind: 'point', at: point } : undefined;
-  const res = arrangeItems(p, { asset, count: n, arrange, anchor, side, within: !!intent.within });
-  if (!res.items.length) return settle({ ok: false, line: 'No room there.', detail: res.short });
+  const spec = { asset, count: n, arrange, anchor, side, within: !!intent.within };
+  let res = arrangeItems(p, spec);
+  let moved = '';
+  if (!res.items.length) {
+    // A dense hall: the nearest legal alternative, and the line says where they went.
+    const alt = placeElsewhere(p, spec);
+    if (!alt) return settle({ ok: false, line: 'No room there.', detail: res.short });
+    res = alt.res;
+    moved = alt.where;
+  }
   const name = lowerFirst(shortAsset(intent.assetName));
   const k = res.items.length;
   await dropItems(res.items, `Pilot: place ${k > 1 ? `${k} ${plural(name)}` : name}`);
   jarvis().set({ gesture: 'nod' });
-  if (k < n) return { ok: true, line: `${k} of ${n} fit. Placed.`, detail: res.short };
+  const what = k === 1 ? shortAsset(intent.assetName) : `${COUNT_WORD[k] ?? k} ${plural(name)}`;
+  if (moved) return { ok: true, line: `No room there. ${what} placed ${moved === 'near' ? 'nearby' : `in ${moved}`}${k < n ? `, ${k} of ${n}` : ''}.`, detail: res.how };
+  const relaxed = relaxedLine(res, k, n, n > 1, what);
+  if (relaxed) return { ok: true, line: relaxed, detail: res.short ?? res.how };
   return { ok: true, line: k === 1 ? `${shortAsset(intent.assetName)} placed.` : `${COUNT_WORD[k] ?? k} ${plural(name)} placed.` };
+}
+
+type Spec = Parameters<typeof arrangeItems>[1];
+
+/**
+ * Where the asked spot has no room: the same anchor with a free arrangement, then the work and storage
+ * zones nearest the anchor, then anywhere in the hall. Fewer items are fine; `where` names the place.
+ */
+export function placeElsewhere(p: Project, spec: Spec): { res: ReturnType<typeof arrangeItems>; where: string } | null {
+  const loose = { ...spec, arrange: undefined, side: undefined, within: false };
+  if (spec.anchor && spec.arrange !== undefined && spec.arrange !== 'auto') {
+    const r = arrangeItems(p, loose);
+    if (r.items.length) return { res: r, where: 'near' };
+  }
+  const from = spec.anchor?.kind === 'item' ? spec.anchor.item.position
+    : spec.anchor?.kind === 'point' ? spec.anchor.at
+    : spec.anchor?.kind === 'zone' ? centreOfPoly(spec.anchor.zone.polygon) : { x: p.hall.width / 2, y: p.hall.depth / 2 };
+  const own = spec.anchor?.kind === 'zone' ? spec.anchor.zone.id : undefined;
+  const zones = p.zones
+    .filter(z => (z.kind === 'work' || z.kind === 'storage' || z.kind === 'room') && z.id !== own)
+    .map(z => ({ z, d: Math.hypot(centreOfPoly(z.polygon).x - from.x, centreOfPoly(z.polygon).y - from.y) }))
+    .sort((a, b) => a.d - b.d)
+    .slice(0, 4);
+  for (const { z } of zones) {
+    const r = arrangeItems(p, { ...loose, anchor: { kind: 'zone', zone: z }, arrange: 'fill', within: true });
+    if (r.items.length) return { res: r, where: spokenName(z.name) };
+  }
+  const r = arrangeItems(p, { ...loose, anchor: undefined, arrange: 'fill' });
+  if (!r.items.length) return null;
+  const z = p.zones.find(zz => zz.kind !== 'corridor' && pointInPoly(r.items[0].position, zz.polygon));
+  return { res: r, where: z ? spokenName(z.name) : 'the free floor' };
+}
+
+function centreOfPoly(poly: Vec2[]): Vec2 {
+  const b = bounds(poly);
+  return { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 };
+}
+
+
+/**
+ * The spot finder relaxes in crowded halls (wider radius, another zone, fewer copies) and says so in `how`:
+ * "Placed 3 of 6. In Machining." or "Three mills placed in Machining." Undefined when nothing was relaxed.
+ */
+export function relaxedLine(res: { how: string }, n: number, asked: number, counted: boolean, what: string): string | undefined {
+  const z = /nearest room in ([^,.;]+(?:·[^,.;]+)?)/i.exec(res.how)?.[1];
+  const zone = z ? spokenName(z.trim()) : '';
+  if (n < asked && counted) return `Placed ${n} of ${asked}.${zone ? ` In ${zone}.` : ' Hall full.'}`;
+  return zone ? `${what} placed in ${zone}.` : undefined;
 }
 
 /** "Undo the last three": step back (or forward) through history. */

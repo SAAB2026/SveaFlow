@@ -12,6 +12,8 @@ export interface ClaudeRun {
   userContent: string;
   /** Stable per-session text (catalogue, placement rules): sent first and cached. */
   context?: string;
+  /** The layout part of the state summary: cached too, so requests that leave the layout alone reuse it. */
+  stable?: string;
   /** Model, effort and room for this request; quick unless set. */
   tier?: Tier;
   emit: Emit;
@@ -55,10 +57,11 @@ function clientFor(apiKey: string, f?: typeof fetch): Anthropic {
   return c;
 }
 
-function request(run: Pick<ClaudeRun, 'userContent' | 'context' | 'tier'>, speed: Speed) {
+function request(run: Pick<ClaudeRun, 'userContent' | 'context' | 'stable' | 'tier'>, speed: Speed) {
   const tier = TIERS[run.tier ?? 'quick'];
   const content: Anthropic.TextBlockParam[] = [];
   if (run.context?.trim()) content.push({ type: 'text', text: run.context.trim(), cache_control: { type: 'ephemeral' } });
+  if (run.stable?.trim()) content.push({ type: 'text', text: run.stable.trim(), cache_control: { type: 'ephemeral' } });
   content.push({ type: 'text', text: run.userContent });
   return {
     model: tier.model,

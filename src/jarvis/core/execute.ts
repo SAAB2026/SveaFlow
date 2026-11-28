@@ -1,6 +1,6 @@
 import type { AssetDef, Comment, Flow, Item, Project, Vec2, Zone, ZoneKind } from '../../core/types';
 import { useStore, type Op } from '../../core/store';
-import { bounds, pointInPoly, rect } from '../../core/geometry';
+import { bounds, rect } from '../../core/geometry';
 import { useJarvis, type PlanPoint } from '../contract';
 import { jumpPlaces, type AppCommand, type ExportKind } from '../../ai/commands';
 import { knownAssets, norm, resolveAsset, resolveTarget } from '../../ai/parse';
@@ -13,7 +13,7 @@ import { goTo } from '../../nav/goTo';
 import { classify } from './classify';
 import { resolveDeixis } from './deixis';
 import { liveRefs, remember } from './context';
-import { LEAD_MS, dropItems, runAct, runApp, runLayout, runNudge, settle, wait, type Outcome } from './act';
+import { LEAD_MS, dropItems, placeElsewhere, relaxedLine, runAct, runApp, runLayout, runNudge, settle, wait, type Outcome } from './act';
 import { assetGrounded } from './grounded';
 import { arrangeItems, type Anchor, type Arrange, type Side } from './arrange';
 
@@ -150,47 +150,15 @@ async function runPlace(input: Record<string, unknown>): Promise<ExecResult> {
     const tags = n > 1 ? `${res.items[0].label}-${res.items[n - 1].label}` : res.items[0].label;
     return { ok: true, line, text: `${line} ${tags}, ${res.how}.`, edit: true };
   }
+  const relaxed = relaxedLine(res, n, count, num(input.count) !== undefined, n === 1 ? cap1(nm) : `${countWord(n)} ${plural(nm)}`);
+  if (relaxed) {
+    const tags = n > 1 ? `${res.items[0].label}-${res.items[n - 1].label}` : res.items[0].label;
+    return { ok: true, line: relaxed, text: `${relaxed} ${tags}, ${res.how}. ${res.short ?? ''}`.trim(), edit: true };
+  }
   const line = n === 1 ? `${cap1(nm)} placed.` : `${countWord(n)} ${plural(nm)} placed.`;
   const tags = res.items.length > 1 ? `${res.items[0].label}-${res.items[res.items.length - 1].label}` : res.items[0].label;
   const sc = res.score !== undefined && res.scoreBefore !== undefined ? ` Score ${res.scoreBefore} to ${res.score}.` : '';
-  if (n < count && num(input.count) !== undefined) return { ok: true, line: `${n} of ${count} fit. Placed.`, text: `${line} ${tags}, ${res.how}. ${res.short ?? ''}${sc}`.trim(), edit: true };
   return { ok: true, line, text: `${line} ${tags}, ${res.how}.${sc}`, edit: true };
-}
-
-type Spec = Parameters<typeof arrangeItems>[1];
-
-/**
- * Where the asked spot has no room: the same anchor with a free arrangement, then the work and storage
- * zones nearest the anchor, then anywhere in the hall. Fewer items are fine; `where` names the place.
- */
-function placeElsewhere(p: Project, spec: Spec): { res: ReturnType<typeof arrangeItems>; where: string } | null {
-  const loose = { ...spec, arrange: undefined, side: undefined, within: false };
-  if (spec.anchor && spec.arrange !== undefined && spec.arrange !== 'auto') {
-    const r = arrangeItems(p, loose);
-    if (r.items.length) return { res: r, where: 'near' };
-  }
-  const from = spec.anchor?.kind === 'item' ? spec.anchor.item.position
-    : spec.anchor?.kind === 'point' ? spec.anchor.at
-    : spec.anchor?.kind === 'zone' ? centreOf(spec.anchor.zone.polygon) : { x: p.hall.width / 2, y: p.hall.depth / 2 };
-  const own = spec.anchor?.kind === 'zone' ? spec.anchor.zone.id : undefined;
-  const zones = p.zones
-    .filter(z => (z.kind === 'work' || z.kind === 'storage' || z.kind === 'room') && z.id !== own)
-    .map(z => ({ z, d: Math.hypot(centreOf(z.polygon).x - from.x, centreOf(z.polygon).y - from.y) }))
-    .sort((a, b) => a.d - b.d)
-    .slice(0, 4);
-  for (const { z } of zones) {
-    const r = arrangeItems(p, { ...loose, anchor: { kind: 'zone', zone: z }, arrange: 'fill', within: true });
-    if (r.items.length) return { res: r, where: spokenName(z.name) };
-  }
-  const r = arrangeItems(p, { ...loose, anchor: undefined, arrange: 'fill' });
-  if (!r.items.length) return null;
-  const z = p.zones.find(zz => zz.kind !== 'corridor' && pointInPoly(r.items[0].position, zz.polygon));
-  return { res: r, where: z ? spokenName(z.name) : 'the free floor' };
-}
-
-function centreOf(poly: Vec2[]): Vec2 {
-  const b = bounds(poly);
-  return { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 };
 }
 
 // ---------------------------------------------------------------- moving and editing

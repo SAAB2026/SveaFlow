@@ -38,7 +38,7 @@ function shuffled<T>(xs: T[], seed: number): T[] {
 describe('layout summary', () => {
   it('covers view, building, hall, selection, score, bottleneck, items with roles, zones and flows', () => {
     const s = buildSummary(P, { ...base, weather });
-    expect(s).toMatch(/^View plan\. Open building Mechanical workshop\./);
+    expect(s).toMatch(/\n@@live\nView plan\. Open building Mechanical workshop\./);
     expect(s).toContain('Hall 22x13x6 m');
     expect(s).toContain('Selected: A2.');
     expect(s).toMatch(/Score \d+\/100\./);
@@ -74,7 +74,7 @@ describe('layout summary', () => {
 
   it('notes the lens and the site buildings when relevant', () => {
     const s = buildSummary(P, { view: 'site', lens: 'flow', selection: ['b:b_workshop'] });
-    expect(s).toMatch(/^View site, lens flow\./);
+    expect(s).toMatch(/\n@@live\nView site, lens flow\./);
     expect(s).toContain('Mechanical workshop (open)|workshop');
     expect(s).toContain('Selected: Mechanical workshop.');
   });

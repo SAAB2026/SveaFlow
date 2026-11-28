@@ -8,6 +8,8 @@ import { runNebius } from './nebius.js';
 /** Claude must start answering within this window, or the request moves to Nebius (when configured). */
 export const FIRST_TOKEN_MS = 6000;
 const CLAUDE_AUTH_BACKOFF_MS = 10 * 60_000;
+/** Line between the layout and the per-turn lines of a state summary (LIVE in core/summary.ts). */
+const LIVE_MARK = '\n@@live\n';
 
 export interface BrainDeps {
   cfg: JarvisConfig;
@@ -40,7 +42,12 @@ export async function runBrain(text: string, state: string, emit: Emit, signal: 
     emit(e);
   };
   const firstTokenMs = deps.firstTokenMs ?? FIRST_TOKEN_MS;
-  const userContent = `State summary:\n${state.trim() || '(none)'}\n\nRequest: ${text}`;
+  // The client sends the layout, a marker line, then the per-turn lines: the layout part is cached.
+  const cut = state.indexOf(LIVE_MARK);
+  const layout = cut >= 0 ? state.slice(0, cut).trim() : '';
+  const live = (cut >= 0 ? state.slice(cut + LIVE_MARK.length) : state).trim();
+  const stable = layout ? `Layout:\n${layout}` : '';
+  const userContent = `${layout ? 'Now' : 'State summary'}:\n${live || '(none)'}\n\nRequest: ${text}`;
   const tier = pickTier(text);
   const tryClaude = !!cfg.anthropicKey && (deps.health.claudeDownUntil <= now() || !cfg.nebiusKey);
 
@@ -63,6 +70,7 @@ export async function runBrain(text: string, state: string, emit: Emit, signal: 
         fetch: deps.fetch,
         userContent,
         context,
+        stable,
         tier,
         emit: out,
         signal: ctl.signal,
@@ -112,9 +120,7 @@ export async function runBrain(text: string, state: string, emit: Emit, signal: 
       base: cfg.nebiusBase,
       model: cfg.nebiusModel,
       fetch: deps.fetch,
-      userContent: context ? `${context}
-
-${userContent}` : userContent,
+      userContent: [context, stable, userContent].filter(Boolean).join('\n\n'),
       emit: out,
       signal,
       meter,
