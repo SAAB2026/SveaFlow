@@ -44,7 +44,7 @@ Plan an industrial site from the globe down to a single workstation, watch a wor
 - **Scene ontology.** Every object type carries a role (machining, storage, logistics, safety and so on), what it is for and where it belongs: against a wall, beside its partner machine, clear of doors and corridors. The pilot reads a compact description of the scene built from these rules and asks the same rules for legal, ranked positions, so a placement respects clearances and keep-out zones before it is applied.
 - **Real CAD.** Five STEP models ship with measured footprints, other equipment is drawn from procedural models, and your own STEP, IGES, GLB, glTF, STL or OBJ files become placeable assets that stay in the browser between sessions.
 - **VR walkthrough.** On a device with a headset, a button starts an immersive WebXR walkthrough of the building or site. The button is hidden when no headset is available.
-- **Share and export.** Copy a link that reopens the same building and view, or export a plan PDF, site plan PDF, plan image, 3D model, STEP model, equipment list or project file. Projects autosave in the browser.
+- **Share and export.** Copy a link that reopens the same building and view, or export a plan PDF, site plan PDF, plan image, 3D model, STEP model, equipment list or project file. Every visit starts fresh at the intro; save a project file to keep your work.
 
 ## Illustrative presets
 
@@ -52,11 +52,11 @@ Presets are complete, unbranded sample sites meant for exploring the product. Th
 
 | Preset | Idea |
 | --- | --- |
-| Machining workshop | Measured from a drawing |
-| Composite parts plant | Layup, autoclave, ultrasonic scan |
-| Fighter assembly campus | Section build, takt line, paint |
-| Airfield and flight test | Runway, hangars, engine-run pen |
-| MRO hangar | Three bays, strip, inspect, return |
+| Machine shop | Measured from the drawing |
+| Composite plant | Layup, autoclave, ultrasonic scan |
+| Assembly campus | Section build, takt line, paint |
+| Airfield | Runway, hangars, engine-run pen |
+| MRO hangar | Three bays: strip, inspect, return |
 
 Start building opens a sample compound of five buildings (machining workshop, aircraft assembly hall, warehouse, paint shop and office) with its site flows. Building templates cover an assembly hall, machining workshop, warehouse, paint and surface shop, office and an empty hall, and the building editor resizes any hall between 6 and 600 m.
 
@@ -90,7 +90,7 @@ flowchart LR
   M --> S[Assistant and planners]
   S -->|validated proposal| M
   M --> X[Exports and share links]
-  M --> P[Local autosave]
+  M --> P[Project file]
 ```
 
 Material flow is routed with A* on a 0.1 m grid. Obstacles are inflated by half a cart width (0.35 m), so a route that exists on the grid is one a cart can physically drive. The corridor check compares the narrowest free width along a corridor with the zone's required minimum, which is 1.9 m for the sample workshop.
@@ -241,7 +241,7 @@ src/
   ai/          command parsers, building and site planners, provider interface
   import/      PDF and image drawings, scale detection, STEP and IGES worker, asset store
   export/      plan SVG, PNG and PDF, site plan, GLB, STEP, equipment CSV
-  services/    repository, autosave, share links
+  services/    repository, fresh start, share links
 scripts/       STEP to GLB conversion
 cad-source/    original STEP files
 public/        sample drawings, converted models, Natural Earth outlines, OpenCascade WASM
