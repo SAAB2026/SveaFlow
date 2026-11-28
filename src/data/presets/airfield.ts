@@ -26,7 +26,7 @@ function maintenanceHangar(): BuildingDoc {
   for (let k = 0; k < 4; k++) items.push(item(`it_c${k + 1}`, 'cabinet', `C${k + 1}`, 'Tool cabinet', 50 + 1 * k, 49.4, 180));
   items.push(
     item('it_bench', 'bench', 'WB', 'Avionics bench', 64, 48.9, 180, { operators: 1 }),
-    item('it_op4', 'person', 'OP4', 'Technician', 64, 47.6, 0),
+    item('it_op4', 'person', 'OP4', 'Technician', 64, 47.3, 0),
   );
   return {
     hall: hall(W, D, 18, [
@@ -158,7 +158,7 @@ export function buildAirfield() {
   ];
 
   return makeProject({
-    id: 'preset-airfield', name: 'Airfield & flight test',
+    id: 'preset-airfield', name: 'Airfield',
     site: { width: W, depth: D, elements, flows },
     location: where(58.24, 15.86, 'East Götaland'),
     buildings: [
@@ -173,7 +173,7 @@ export function buildAirfield() {
 
 export const airfield: Preset = {
   id: 'airfield',
-  name: 'Airfield & flight test',
+  name: 'Airfield',
   tagline: 'Runway, hangars, engine‑run pen',
   story: 'Finished aircraft are towed out, run up and flown.',
   next: 'mro',

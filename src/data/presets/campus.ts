@@ -181,7 +181,7 @@ function warehouse(): BuildingDoc {
   }
   items.push(
     item('it_kbench', 'bench', 'KB', 'Kitting bench', 77, 16, 270, { operators: 1 }),
-    item('it_kitter', 'person', 'OP1', 'Operator · Kitting', 75.6, 16, 90),
+    item('it_kitter', 'person', 'OP1', 'Operator · Kitting', 75.4, 16, 90),
     item('it_fl1', 'forklift', 'FL1', 'Forklift', 54, 18, 0),
     item('it_fl2', 'forklift', 'FL2', 'Forklift', 54, 20.2, 0),
     item('it_ch1', 'cabinet', 'CH1', 'Battery charger', 57.5, 18, 90, { color: '#eab308' }),
@@ -298,7 +298,7 @@ export function buildCampus() {
   ];
 
   return makeProject({
-    id: 'preset-campus', name: 'Fighter assembly campus',
+    id: 'preset-campus', name: 'Assembly campus',
     site: { width: W, depth: D, elements, flows },
     location: where(58.285, 15.41, 'East Götaland'),
     buildings: [
@@ -314,7 +314,7 @@ export function buildCampus() {
 
 export const campus: Preset = {
   id: 'campus',
-  name: 'Fighter assembly campus',
+  name: 'Assembly campus',
   tagline: 'Section build, takt line, paint',
   story: 'Sections from 24 jigs become a finished aircraft one takt at a time.',
   next: 'airfield',

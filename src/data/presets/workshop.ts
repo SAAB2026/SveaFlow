@@ -10,7 +10,7 @@ export function buildWorkshop() {
 
 export const workshop: Preset = {
   id: 'workshop',
-  name: 'Mechanical workshop',
+  name: 'Machine shop',
   tagline: 'Measured from the drawing',
   story: 'Machined parts leave the workshop for assembly and paint.',
   next: 'composite',

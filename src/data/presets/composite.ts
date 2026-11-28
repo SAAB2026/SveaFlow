@@ -29,10 +29,10 @@ function compositeHall(): BuildingDoc {
     item('it_cutter', 'bench', 'PC', 'Ply cutter', 18, 40, 0, { size: { w: 10, d: 2.2, h: 1 }, operators: 1, cycleMin: 30 }),
     item('it_freezer', 'cabinet', 'FZ', 'Prepreg freezer', 4, 43, 180, { size: { w: 4, d: 2.5, h: 2.6 }, color: '#e2e8f0' }),
   );
-  person(18, 42.3, 180, 'Cutter');
+  person(18, 42.3, 180, 'PC');
   // Cure, trim and inspection.
   items.push(
-    item('it_clave', 'box', 'AC', 'Autoclave', 54, 9, 0, { size: { w: 20, d: 6, h: 6 }, color: '#94a3b8', cycleMin: 360 }),
+    item('it_clave', 'box', 'AC', 'Autoclave', 54, 9, 0, { size: { w: 20, d: 6, h: 6 }, color: '#94a3b8', cycleMin: 240 }),
     item('it_trim', 'cnc-mill', 'TR', 'Five-axis trim router', 80, 12, 0, { size: { w: 8, d: 4, h: 4 }, operators: 1, cycleMin: 90 }),
     item('it_part', 'wing-panel', 'WP', 'Skin panel · on scan bed', 75, 39.5, longAlong('wing-panel', 'x')),
     item('it_gantry', 'box', 'UT', 'Ultrasonic gantry', 75, 39.5, 0, { size: { w: 18, d: 1.2, h: 1 }, elevation: 3.6, color: '#0ea5e9', cycleMin: 60 }),
@@ -61,9 +61,9 @@ function compositeHall(): BuildingDoc {
     flows: [{ id: 'f_part', name: 'Composite skin', color: '#0ea5e9', batchesPerDay: 4, steps: [
       { itemId: 'it_cutter', op: 'Cut plies', minutes: 30 },
       { itemId: 'it_lay1', op: 'Lay up', minutes: 180 },
-      { itemId: 'it_clave', op: 'Cure', minutes: 360 },
+      { itemId: 'it_clave', op: 'Cure', minutes: 240 },
       { itemId: 'it_trim', op: 'Trim', minutes: 90 },
-      { itemId: 'it_gantry', op: 'Ultrasonic scan', minutes: 60 },
+      { itemId: 'it_ndt', op: 'Ultrasonic scan', minutes: 60 },
     ] }],
   };
 }
@@ -105,7 +105,7 @@ export function buildComposite() {
   ];
 
   return makeProject({
-    id: 'preset-composite', name: 'Composite parts plant',
+    id: 'preset-composite', name: 'Composite plant',
     site: { width: W, depth: D, elements, flows },
     location: where(57.90, 12.38, 'West Coast'),
     buildings: [
@@ -119,7 +119,7 @@ export function buildComposite() {
 
 export const composite: Preset = {
   id: 'composite',
-  name: 'Composite parts plant',
+  name: 'Composite plant',
   tagline: 'Layup, autoclave, ultrasonic scan',
   story: 'Skins and spars are laid up, cured and scanned before assembly.',
   next: 'campus',
