@@ -197,11 +197,11 @@ tests/e2e/     Playwright specs
 
 ## Deployment
 
-SveaFlow is a static single-page app. The entry chunk is about 218 kB gzipped and the 3D engine adds about 667 kB. Heavy modules load on demand, namely the compound renderer, PDF reading and export, STEP export, the globe, the place panel, the assistant and the importers. Vercel builds it with `npm run build`, serves `dist/` and rewrites unknown routes to `index.html`. Models are cached as immutable because their content never changes under the same name. Every response carries a content security policy that denies framing, `nosniff`, a strict referrer policy and a permissions policy that turns off camera, microphone and location. The policy allows WebAssembly and blob workers because STEP conversion needs both, and it allows HTTPS connections so weather data can load and CARTO map tiles for images.
+SveaFlow is a static single-page app. The entry chunk is about 218 kB gzipped and the 3D engine adds about 667 kB. Heavy modules load on demand, namely the compound renderer, PDF reading and export, STEP export, the globe, the place panel, the assistant and the importers. Vercel builds it with `npm run build`, serves `dist/` and rewrites unknown routes to `index.html`. Models are cached as immutable because their content never changes under the same name. Every response carries a content security policy that denies framing, `nosniff`, a strict referrer policy and a permissions policy that turns off camera, microphone and location. The policy allows WebAssembly and blob workers because STEP conversion needs both, and it allows HTTPS connections so weather data can load and Esri basemap tiles for images.
 
 ## Data sources
 
-- Map data and place search by OpenStreetMap contributors, under the [OpenStreetMap copyright](https://www.openstreetmap.org/copyright), drawn as label-free tiles styled by CARTO (© OpenStreetMap contributors © CARTO). Only the place you search is sent.
+- Map data and place search by OpenStreetMap contributors, under the [OpenStreetMap copyright](https://www.openstreetmap.org/copyright), drawn as the label-free Esri Light Gray Canvas basemap (© OpenStreetMap contributors · Esri). Only the place you search is sent.
 - Weather data by [Open-Meteo.com](https://open-meteo.com/), licensed CC BY 4.0.
 - Land outlines on the globe from Natural Earth, public domain.
 

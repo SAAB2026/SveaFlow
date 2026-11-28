@@ -11,9 +11,10 @@ import type { SiteLocation, Vec2 } from '../core/types';
 export interface LatLon { lat: number; lon: number }
 export interface GeoResult { name: string; lat: number; lon: number; detail?: string; kind?: string }
 
-export const OSM_CREDIT = '© OpenStreetMap contributors © CARTO';
-// Label-free light basemap (OpenStreetMap data, CARTO style): street and place names never show through the site.
-export const OSM_TILE_URL = 'https://a.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}.png';
+export const OSM_CREDIT = '© OpenStreetMap contributors · Esri';
+// Label-free light basemap (Esri Light Gray Canvas base, built on OpenStreetMap and other data; free, no key):
+// street and place names never show through the site.
+export const OSM_TILE_URL = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}';
 
 const RAD = Math.PI / 180;
 const EARTH_RADIUS = 6371008.8; // mean radius, m
@@ -264,7 +265,7 @@ export function tileSizeM(lat: number, z: number): number {
   return (2 * Math.PI * 6378137 * Math.cos(lat * RAD)) / 2 ** z;
 }
 
-/** Tile image URL (OpenStreetMap standard tiles; show OSM_CREDIT wherever they appear). */
+/** Tile image URL (label-free light basemap; show OSM_CREDIT wherever they appear). */
 export function tileUrl(x: number, y: number, z: number): string {
   const n = 2 ** z;
   const wx = ((x % n) + n) % n;
