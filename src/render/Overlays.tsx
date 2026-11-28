@@ -12,6 +12,7 @@ import { useAnalysis } from '../analysis/useAnalysis';
 import { allStatuses, clearanceSides, corridorStretches, sizeClass, REASON_ICON, REASON_LABEL, STATUS_COLOR, type ItemStatus, type Status } from '../analysis/status';
 import { stationLoad } from '../analysis/station';
 import { icons } from 'lucide-react';
+import DimsLayer from './dims/DimsLayer';
 
 // Categorical overlays: colour and shape say ok / tight / blocked. No numbers in the default view.
 
@@ -19,6 +20,7 @@ const ACCENT = '#0b5fff';
 const MAX_PILLS = 4;
 const MAX_BANDS = 12;     // selected items that show their access zone
 const noRaycast = () => {};
+const NO_LABELS: PlanLabel[] = [];
 
 function outlineSegs(polys: Vec2[][], y: number) {
   const out: number[] = [];
@@ -483,6 +485,7 @@ export default function Overlays() {
   return (
     <group>
       {showLabels && <PlanLabels labels={visibleLabels} mpp={mpp} dark={dark} />}
+      <DimsLayer labels={showLabels ? visibleLabels : NO_LABELS} dark={dark} />
       {view !== 'walk' && pills.map(p => <Pill key={p.item.id} item={p.item} selected={p.selected} named={p.named} dark={dark} plan={plan} />)}
       {view !== 'walk' && peekId && peekId === hover && !busy && !selection.includes(peekId) && !document.body.dataset.presenting && byId.get(peekId) && (
         <HoverPeek key={peekId} item={byId.get(peekId)!} status={statuses.get(peekId)} dark={dark} plan={plan} />

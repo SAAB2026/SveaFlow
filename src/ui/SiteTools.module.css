@@ -1,0 +1,46 @@
+.strip {
+  position: absolute; top: 64px; left: calc(var(--stage-left, var(--sidebar-w, 280px)) + 16px); z-index: 21;
+  display: flex; flex-direction: column; gap: 2px; padding: 4px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-panel, 12px); box-shadow: var(--shadow);
+  animation: stripIn var(--med, 220ms) var(--ease);
+}
+@keyframes stripIn { from { opacity: 0; transform: translateX(-6px); } }
+
+.slot { position: relative; display: flex; flex-direction: column; align-items: center; }
+
+.sep { width: 22px; height: 1px; margin: 3px 0 5px; background: var(--line); }
+
+.tile {
+  display: grid; place-items: center; width: 38px; height: 38px; padding: 0;
+  border: 0; border-radius: 10px; background: transparent; color: var(--ink); cursor: pointer;
+  transition: background var(--fast) var(--ease), color var(--fast), transform var(--fast) var(--ease);
+}
+.tile:hover { background: var(--hover); }
+.tile:active { transform: scale(.94); }
+.tile[aria-pressed='true'] { background: var(--accent); color: var(--accent-ink); }
+
+/* Name on hover, to the right of the tile. */
+.tip, .hint {
+  position: absolute; left: calc(100% + 12px); top: 50%; display: flex; align-items: center; gap: 6px;
+  height: 28px; padding: 0 10px; border-radius: 8px; background: var(--ink); color: var(--bg);
+  font-size: 12px; white-space: nowrap; pointer-events: none;
+}
+.slot:has(.sep) .tip, .slot:has(.sep) .hint { top: calc(50% + 4.5px); }
+.tip { opacity: 0; transform: translate(-4px, -50%); transition: opacity var(--fast), transform var(--fast) var(--ease); }
+.tile:hover + .tip, .tile:focus-visible + .tip { opacity: 1; transform: translate(0, -50%); transition-delay: 300ms; }
+
+/* What to do next with the active tool. */
+.hint { transform: translateY(-50%); padding-right: 5px; animation: hintIn var(--fast, 150ms) var(--ease); }
+.hint b { font-weight: 600; }
+.hint :global(.kbd) { min-width: 0; height: 18px; background: transparent; color: inherit; border-color: rgba(255, 255, 255, .3); }
+[data-theme='dark'] .hint :global(.kbd) { border-color: rgba(0, 0, 0, .25); }
+@keyframes hintIn { from { opacity: 0; transform: translate(-4px, -50%); } }
+
+@media (max-width: 760px) {
+  .strip { top: 152px; left: 10px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .strip, .hint { animation: none; }
+  .tip, .tile { transition: none; }
+}

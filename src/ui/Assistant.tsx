@@ -1,18 +1,39 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { ArrowDown, ArrowUp, Check, LoaderCircle, Sparkles, TriangleAlert, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import {
+  AlignHorizontalSpaceAround, ArrowDown, ArrowUp, Box, Check, CornerDownLeft, Download, Eye, Factory, FileImage, Footprints, Globe,
+  LayoutTemplate, LoaderCircle, Map as MapIcon, MapPin, Moon, Package, Play, Plus, Presentation, Save, ScanEye, Sparkles, Square, Sun,
+  TriangleAlert, Undo2, Waypoints, Wind, X, type LucideIcon,
+} from 'lucide-react';
 import { useStore } from '../core/store';
 import type { Id, Project } from '../core/types';
+import type { Place } from '../nav/place';
 import { getProvider } from '../ai/provider';
 import { propose, type PlanProposal, type PlanResult } from '../ai/planner';
 import { siteExamples } from '../ai/siteParse';
+import { closest, parseAppCommand, proposeRoute, suggest, type AppCommand, type Suggestion } from '../ai/commands';
+import { runAppCommand, runPlace, type Ran } from '../ai/runCommand';
 import { useEnvStore } from '../env/envStore';
 import s from './Assistant.module.css';
 
-const EXAMPLES = [
-  'Fit a jig near storage',
-  'Move M4 next to M3',
-  'Shorten the flow',
-];
+const HALL_EXAMPLES = ['Fit a jig near storage', 'Show traffic', 'Play a day', 'Tidy this room'];
+
+const ICONS: Record<string, LucideIcon> = {
+  plan: MapIcon, orbit: Box, walk: Footprints, site: MapPin, world: Globe, lens: Eye, sim: Play, sun: Sun, wind: Wind,
+  presets: LayoutTemplate, flow: Waypoints, tidy: AlignHorizontalSpaceAround, export: Download, version: Save, theme: Moon,
+  xray: ScanEye, present: Presentation, import: FileImage, add: Plus, undo: Undo2, building: Factory, room: Square, item: Package,
+};
+
+const CMD_ICON: Record<AppCommand['kind'], string> = {
+  goto: 'site', view: 'orbit', lens: 'lens', sim: 'sim', env: 'sun', presets: 'presets', flows: 'flow', route: 'flow', export: 'export',
+  version: 'version', theme: 'theme', xray: 'xray', undo: 'undo', redo: 'undo', present: 'present', importDrawing: 'import', newBuilding: 'add',
+};
+
+function iconOf(cmd: AppCommand): string {
+  if (cmd.kind === 'goto') return cmd.place.kind === 'item' ? 'item' : cmd.place.kind === 'room' ? 'room' : cmd.place.kind === 'building' ? 'building' : cmd.place.kind;
+  if (cmd.kind === 'view') return cmd.view === 'plan' ? 'plan' : cmd.view === 'walk' ? 'walk' : 'orbit';
+  if (cmd.kind === 'env') return cmd.overlay === 'wind' || cmd.overlay === 'climate' ? 'wind' : 'sun';
+  return CMD_ICON[cmd.kind];
+}
 
 type Tone = 'pass' | 'warn' | 'fail';
 type Fact = { tone: Tone; text: string; Icon: typeof Check };
@@ -44,10 +65,12 @@ function facts(pr: PlanProposal): Fact[] {
   return out.filter((f, k, all) => all.findIndex(g => g.text === f.text) === k).slice(0, 4);
 }
 
-const shortReason = (res: PlanResult, r: string) => (res.site ? r : /locked/i.test(r) ? 'Item is locked' : "Doesn't fit here");
+const shortReason = (res: PlanResult, r: string) => (res.site ? r : /locked/i.test(r) ? 'Item is locked' : r.length > 60 ? "Doesn't fit here" : r);
 
 /** A site proposal shown by applying its ops live; `base` is restored when the preview ends. */
 type SitePreview = { id: string; base: Project; shown: Project; selection: Id[] };
+
+type Done = { text: string; icon: string; fail?: boolean; at: number };
 
 export default function Assistant() {
   const open = useStore(st => st.modal === 'assistant');
@@ -57,20 +80,29 @@ export default function Assistant() {
 function Palette() {
   const project = useStore(st => st.project);
   const view = useStore(st => st.view);
+  const theme = useStore(st => st.theme);
   const set = useStore(st => st.set);
   const atSite = view === 'site' || view === 'world';
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ query: string; res: PlanResult; base: Project } | null>(null);
   const [active, setActive] = useState<string | null>(null);
+  const [sel, setSel] = useState(-1);
+  const [done, setDone] = useState<Done | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const ownsGhost = useRef(false);
   const sitePrev = useRef<SitePreview | null>(null);
   const planBase = useRef<Project | null>(null);
-  const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const doneTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const stale = !!result && result.base !== project && sitePrev.current?.shown !== project;
   const proposals = (result?.res.proposals ?? []).slice(0, 3);
+  const typing = !!text.trim() && (!result || text !== result.query);
+  const suggestions = useMemo<Suggestion[]>(
+    () => (typing ? suggest(text, project, { view, theme }) : []),
+    [typing, text, project, view, theme],
+  );
+  useEffect(() => { setSel(-1); }, [text]);
 
   /** Put the project back as it was before a site preview, unless something else has changed it since. */
   const revertSite = () => {
@@ -116,7 +148,7 @@ function Palette() {
   useEffect(() => () => {
     revertSite();
     if (ownsGhost.current) useStore.getState().set({ ghost: null });
-    clearTimeout(toastTimer.current);
+    clearTimeout(doneTimer.current);
   }, []);
 
   useEffect(() => { input.current?.focus(); }, []);
@@ -129,31 +161,76 @@ function Palette() {
 
   const close = () => set({ modal: 'none' });
 
-  const run = async (q: string) => {
+  const toast = (msg: string) => {
+    useStore.getState().set({ toast: msg });
+    setTimeout(() => { if (useStore.getState().toast === msg) useStore.getState().set({ toast: null }); }, 2600);
+  };
+
+  /** An instant command ran: confirm it in a chip (or a toast when the palette makes way), ready for the next one. */
+  const finish = (ran: Ran, icon: string) => {
+    setText('');
+    setResult(null);
+    setActive(null);
+    if (ran.close && !ran.fail) { toast(ran.chip); close(); return; }
+    clearTimeout(doneTimer.current);
+    setDone({ text: ran.chip, icon, fail: ran.fail, at: Date.now() });
+    doneTimer.current = setTimeout(() => setDone(null), 2400);
+    input.current?.focus();
+  };
+
+  const showResult = (query: string, res: PlanResult, base: Project) => {
+    planBase.current = base;
+    setResult({ query, res, base });
+    setDone(null);
+    const first = res.proposals.find(p => p.feasible && p.ops.length) ?? res.proposals[0];
+    setActive(first?.id ?? null);
+    if (first) preview(first);
+  };
+
+  const run = async (q: string, place?: Place) => {
     const query = q.trim();
-    if (!query || busy) return;
-    setBusy(true);
+    if ((!query && !place) || busy) return;
+    setSel(-1);
     preview(null);
+    if (place) { finish(runPlace(place), place.kind === 'item' ? 'item' : place.kind === 'room' ? 'room' : 'building'); return; }
+
+    const st = useStore.getState();
+    const cmd = parseAppCommand(query, st.project, { view: st.view, theme: st.theme });
+    if (cmd?.kind === 'route' && cmd.from && cmd.to) { showResult(query, proposeRoute(cmd, st.project), st.project); return; }
+    if (cmd) { finish(runAppCommand(cmd), iconOf(cmd)); return; }
+
+    setBusy(true);
     try {
-      const st = useStore.getState();
       const base = st.project;
       const intent = await getProvider().interpret(query, base, { view: st.view });
       await new Promise(r => setTimeout(r, 16)); // let the spinner paint before a site search
       if (useStore.getState().project !== base) return;
-      const res = propose(intent, base, { climate: useEnvStore.getState().climate });
-      planBase.current = base;
-      setResult({ query, res, base });
-      const first = res.proposals.find(p => p.feasible && p.ops.length) ?? res.proposals[0];
-      setActive(first?.id ?? null);
-      if (first) preview(first);
+      let res = propose(intent, base, { climate: useEnvStore.getState().climate, selection: useStore.getState().selection });
+      if (intent.kind === 'unknown' && res.infeasible) {
+        // Nothing understood: offer the nearest commands and places first.
+        const near = closest(query, base, { view: st.view, theme: st.theme }).map(x => x.phrase);
+        const merged = [...near, ...res.infeasible.suggestions].filter((v, k, all) => all.indexOf(v) === k).slice(0, 3);
+        res = { ...res, infeasible: { reason: near.length ? 'Did you mean' : res.infeasible.reason, suggestions: merged } };
+      }
+      showResult(query, res, base);
     } finally {
       setBusy(false);
     }
   };
 
-  const submit = (e: FormEvent) => { e.preventDefault(); void run(text); };
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const pickd = sel >= 0 ? suggestions[sel] : undefined;
+    if (pickd) pick(pickd);
+    else void run(text);
+  };
 
   const refill = (q: string) => { setText(q); input.current?.focus(); void run(q); };
+
+  const pick = (sg: Suggestion) => {
+    if (sg.place) { void run('', sg.place); return; }
+    refill(sg.phrase);
+  };
 
   const apply = (pr: PlanProposal) => {
     if (!pr.feasible || !pr.ops.length || stale) return;
@@ -167,14 +244,29 @@ function Palette() {
       st.select(added.length ? added : pr.focusIds.filter(id => useStore.getState().project.items.some(i => i.id === id)));
     }
     ownsGhost.current = false;
-    st.set({ ghost: null, toast: `${pr.title} · Ctrl+Z to undo` });
-    const msg = useStore.getState().toast;
-    setTimeout(() => { if (useStore.getState().toast === msg) useStore.getState().set({ toast: null }); }, 2600);
+    st.set({ ghost: null });
+    if (pr.openPanel === 'flow') st.set({ panel: 'flow', showFlow: true });
+    toast(`${pr.title} · Ctrl+Z to undo`);
     close();
   };
 
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); return; }
+    if (suggestions.length) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const n = suggestions.length;
+        setSel(i => (e.key === 'ArrowDown' ? (i + 1) % n : i <= 0 ? n - 1 : i - 1));
+        return;
+      }
+      if (e.key === 'Tab' && !e.shiftKey) {
+        e.preventDefault();
+        const sg = suggestions[Math.max(0, sel)];
+        setText(sg.place ? `Go to ${sg.label}` : sg.phrase);
+        return;
+      }
+      return;
+    }
     if (!proposals.length || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return;
     e.preventDefault();
     const i = Math.max(0, proposals.findIndex(p => p.id === active));
@@ -184,9 +276,17 @@ function Palette() {
   };
 
   const activeProposal = proposals.find(p => p.id === active) ?? null;
+  const examples = atSite && project.buildings?.length ? [...siteExamples(project).slice(0, 2), 'Sun at 8 in December', 'Play a day'] : HALL_EXAMPLES;
+  const DoneIcon = done ? (done.fail ? TriangleAlert : ICONS[done.icon] ?? Check) : Check;
+  const listId = 'ask-suggestions';
 
   return (
-    <div className={s.wrap} role="dialog" aria-label="Layout assistant">
+    <div className={s.wrap} role="dialog" aria-label="Ask">
+      {done && (
+        <p key={done.at} className={`${s.done} ${done.fail ? s.doneFail : ''}`} role="status">
+          <DoneIcon size={14} aria-hidden />{done.text}
+        </p>
+      )}
       {result && (
         <div className={s.results}>
           {result.res.infeasible && (
@@ -251,21 +351,51 @@ function Palette() {
           value={text}
           onChange={e => setText(e.target.value)}
           onKeyDown={onKey}
-          placeholder="Describe a change…"
-          aria-label="Describe a change"
+          placeholder="Go anywhere, change anything…"
+          aria-label="Ask"
+          role="combobox"
+          aria-expanded={suggestions.length > 0}
+          aria-controls={listId}
+          aria-autocomplete="list"
+          aria-activedescendant={sel >= 0 && suggestions[sel] ? `${listId}-${sel}` : undefined}
           spellCheck={false}
           autoComplete="off"
         />
-        <button type="button" className={s.close} onClick={close} aria-label="Close assistant"><X size={16} /></button>
+        <button type="button" className={s.close} onClick={close} aria-label="Close"><X size={16} /></button>
       </form>
 
-      {!result && (
-        <div className={s.chips}>
-          {(atSite && project.buildings?.length ? siteExamples(project) : EXAMPLES).map(q => (
-            <button key={q} type="button" className={s.chip} onClick={() => refill(q)}>{q}</button>
-          ))}
-        </div>
-      )}
+      <div className={s.below}>
+        {suggestions.length > 0 ? (
+          <ul className={s.list} id={listId} role="listbox" aria-label="Suggestions">
+            {suggestions.map((sg, k) => {
+              const Icon = ICONS[sg.icon] ?? Sparkles;
+              return (
+                <li
+                  key={sg.key}
+                  id={`${listId}-${k}`}
+                  role="option"
+                  aria-selected={k === sel}
+                  className={`${s.row} ${k === sel ? s.rowOn : ''}`}
+                  onMouseEnter={() => setSel(k)}
+                  onMouseDown={e => e.preventDefault()}
+                  onClick={() => pick(sg)}
+                >
+                  <span className={s.rowIcon}><Icon size={14} aria-hidden /></span>
+                  <span className={s.rowLabel}>{sg.label}</span>
+                  <span className={s.rowHint}>{sg.hint}</span>
+                  {k === sel && <CornerDownLeft size={13} className={s.enter} aria-hidden />}
+                </li>
+              );
+            })}
+          </ul>
+        ) : !result && !text.trim() && (
+          <div className={s.chips}>
+            {examples.map(q => (
+              <button key={q} type="button" className={s.chip} onClick={() => refill(q)}>{q}</button>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

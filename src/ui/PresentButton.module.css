@@ -1,9 +1,26 @@
-.btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px; border: 0; border-radius: 999px; background: transparent; box-shadow: inset 0 0 0 1px var(--line, rgba(0,0,0,.15)); color: var(--ink, inherit); font: inherit; font-weight: 600; cursor: pointer; }
-.btn:hover { background: var(--hover, rgba(0,0,0,.05)); }
-.btn:focus-visible, .exit:focus-visible { outline: 2px solid var(--accent, #0b5fff); outline-offset: 2px; }
-.overlay { position: fixed; inset: 0; z-index: 1000; pointer-events: none; }
-.exit { pointer-events: auto; position: absolute; top: 16px; right: 16px; display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--panel, rgba(255,255,255,.85)); color: inherit; font: inherit; cursor: pointer; backdrop-filter: blur(12px); }
-.caption { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; min-width: 200px; padding: 10px 20px 12px; border-radius: 999px; background: var(--panel, rgba(255,255,255,.85)); backdrop-filter: blur(12px); text-align: center; }
-.label { font-weight: 600; font-size: 14px; }
-.bar { display: block; height: 3px; border-radius: 2px; background: rgba(0,0,0,.12); overflow: hidden; }
-.bar > span { display: block; height: 100%; background: var(--accent, #0b5fff); }
+.wrap { position: relative; display: inline-flex; }
+.btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px 0 14px; border: 0; border-radius: 999px; background: transparent; box-shadow: inset 0 0 0 1px var(--line, rgba(0,0,0,.15)); color: var(--ink, inherit); font: inherit; font-weight: 600; cursor: pointer; }
+.btn:hover, .btn[aria-expanded='true'] { background: var(--hover, rgba(0,0,0,.05)); }
+.chev { color: var(--muted); transition: transform var(--fast, 150ms) var(--ease, ease-out); }
+.btn[aria-expanded='true'] .chev { transform: rotate(180deg); }
+.btn:focus-visible, .exit:focus-visible, .step:focus-visible { outline: 2px solid var(--accent, #0b5fff); outline-offset: 2px; }
+.menu { right: 0; top: calc(100% + 8px); min-width: 200px; }
+
+/* Presenting overlay: portalled to the body, above the faded chrome. */
+.overlay { position: fixed; inset: 0; z-index: 1000; pointer-events: none; color: var(--ink); font-size: 13px; }
+.exit { pointer-events: auto; position: absolute; top: 16px; right: 16px; display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 14px 0 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel, #fff); box-shadow: var(--shadow); color: var(--ink); font: inherit; font-weight: 500; cursor: pointer; animation: fadeIn 300ms ease-out; }
+.exit:hover { box-shadow: var(--shadow-lg); }
+.caption { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); display: flex; align-items: center; gap: 2px; min-width: 240px; max-width: min(640px, calc(100vw - 32px)); padding: 6px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel, #fff); box-shadow: var(--shadow-lg); animation: rise 320ms var(--ease, ease-out); }
+.body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 6px 16px 7px; text-align: center; }
+.label { overflow: hidden; font-size: 15px; font-weight: 600; letter-spacing: -.005em; white-space: nowrap; text-overflow: ellipsis; animation: fadeIn 360ms ease-out; }
+.segments { display: flex; gap: 4px; height: 3px; }
+.segments > span { flex: 1; overflow: hidden; border-radius: 2px; background: color-mix(in srgb, var(--ink) 14%, transparent); }
+.segments > span.done { background: var(--accent); }
+.segments i { display: block; width: 0; height: 100%; background: var(--accent); animation: fill linear forwards; }
+.step { pointer-events: auto; flex: none; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--ink); cursor: pointer; }
+.step:hover:not(:disabled) { background: var(--hover); }
+.step:disabled { visibility: hidden; }
+
+@keyframes fill { to { width: 100%; } }
+@keyframes fadeIn { from { opacity: 0; } }
+@keyframes rise { from { opacity: 0; transform: translate(-50%, 10px); } }

@@ -1,0 +1,43 @@
+.drawer { position: absolute; top: 66px; right: 16px; z-index: 20; display: flex; flex-direction: column; width: min(300px, calc(100vw - 20px)); max-height: calc(100% - 100px); overflow: hidden; background: var(--panel, #fff); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); color: var(--ink); font-size: 13px; animation: slideIn 180ms ease-out; }
+.head { display: flex; align-items: center; justify-content: space-between; padding: 10px 10px 6px 16px; }
+.head h2 { margin: 0; font-size: 13px; font-weight: 600; }
+.icon { display: grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; }
+.icon:hover { background: var(--hover); color: var(--ink); }
+
+.empty { margin: 0; padding: 14px 24px 22px; color: var(--muted); text-align: center; line-height: 1.5; }
+
+.list { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 2px 8px 8px; overflow-y: auto; list-style: none; }
+.row { position: relative; display: flex; align-items: center; gap: 8px; padding: 5px; border-radius: 10px; transition: background var(--fast, 150ms), opacity var(--fast, 150ms); }
+.row:hover { background: var(--hover); }
+.fresh { animation: pop 240ms var(--ease, ease-out); }
+.dragging { opacity: .35; }
+.before::before, .after::after { content: ''; position: absolute; left: 6px; right: 6px; height: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; }
+.before::before { top: -2px; }
+.after::after { bottom: -2px; }
+
+.thumb { position: relative; flex: none; display: grid; place-items: center; width: 88px; height: 50px; padding: 0; overflow: hidden; border: 0; border-radius: 8px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--line); color: var(--muted); cursor: grab; }
+.thumb:active { cursor: grabbing; }
+.thumb img { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; transition: transform var(--med, 220ms) var(--ease, ease-out); }
+.thumb:hover img { transform: scale(1.05); }
+.current .thumb { box-shadow: 0 0 0 2px var(--accent); }
+
+.row input { flex: 1; min-width: 0; height: 30px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font: inherit; text-overflow: ellipsis; outline: none; }
+.row input::placeholder { color: var(--muted); }
+.row input:hover { background: var(--panel); }
+.row input:focus { background: var(--panel); box-shadow: inset 0 0 0 1.5px var(--accent); }
+
+.del { opacity: 0; transition: opacity var(--fast, 150ms), background var(--fast, 150ms); }
+.row:hover .del, .row:focus-within .del { opacity: 1; }
+.del:hover { color: var(--warn); }
+@media (hover: none) { .del { opacity: 1; } }
+
+.foot { display: flex; gap: 8px; padding: 10px 12px 12px; border-top: 1px solid var(--line); }
+.add, .play { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 34px; border: 0; font: inherit; font-weight: 600; cursor: pointer; }
+.add { flex: 1; border-radius: 10px; background: var(--hover); color: var(--ink); }
+.add:hover { background: color-mix(in srgb, var(--ink) 10%, transparent); }
+.play { padding: 0 16px; border-radius: 999px; background: var(--accent); color: var(--accent-ink, #fff); }
+.play:hover:not(:disabled) { filter: brightness(1.08); }
+.play:disabled { opacity: .4; cursor: default; }
+
+@keyframes slideIn { from { opacity: 0; transform: translateX(12px); } }
+@keyframes pop { from { opacity: 0; transform: scale(.96); } }

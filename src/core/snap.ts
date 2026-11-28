@@ -1,5 +1,5 @@
-import type { Building, Category, Id, Item, Project, Site, Vec2, Zone } from './types';
-import { bounds, footprint, pointInPoly, polysOverlap } from './geometry';
+import type { Building, Category, Clearance, Id, Item, Project, Site, Vec2, Zone } from './types';
+import { bounds, footprint, pointInPoly, polysOverlap, toPlan } from './geometry';
 import { buildingFootprint, resolvedBuildings, toSite } from './site';
 
 export interface Box { x0: number; y0: number; x1: number; y1: number }
@@ -307,6 +307,31 @@ export function stackMove(project: Project, movingIds: Id[], delta: Vec2): Stack
   };
   const elevation = new Map(moving.map(i => [i.id, +Math.max(0, i.elevation + lift(i, 0)).toFixed(4)]));
   return { elevation, surfaces };
+}
+
+// ---- Painting rows ----
+
+/** Most copies one paint stroke lays. */
+export const ROW_MAX = 40;
+
+/**
+ * Centre-to-centre step for copies laid in a row along a plan axis: the footprint's extent along the axis plus
+ * the wider of the two access clearances facing each other across the gap (neighbours share that aisle).
+ * `tight` leaves no gap, so the footprints touch.
+ */
+export function rowPitch(a: { size: Item['size']; clearance?: Clearance }, rotation: number, axis: 'x' | 'y', tight = false): number {
+  const at = { position: { x: 0, y: 0 }, rotation };
+  const body = bounds(footprint({ ...at, size: a.size }));
+  const ext = axis === 'x' ? body.x1 - body.x0 : body.y1 - body.y0;
+  if (tight || !a.clearance) return +ext.toFixed(4);
+  const c = a.clearance, hw = a.size.w / 2, hd = a.size.d / 2;
+  // Local frame: the front is +y, so the access box runs from the back to the front and from the left to the right.
+  const reach = bounds([
+    toPlan(at, -hw - c.left, -hd - c.back), toPlan(at, hw + c.right, -hd - c.back),
+    toPlan(at, hw + c.right, hd + c.front), toPlan(at, -hw - c.left, hd + c.front),
+  ]);
+  const gap = axis === 'x' ? Math.max(reach.x1 - body.x1, body.x0 - reach.x0) : Math.max(reach.y1 - body.y1, body.y0 - reach.y0);
+  return +(ext + Math.max(0, gap)).toFixed(4);
 }
 
 const PREFIX: Record<Category, string> = {

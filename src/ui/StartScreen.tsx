@@ -3,14 +3,11 @@ import { LogoGlyph } from './catalogIcons';
 import { useStore } from '../core/store';
 import { asSiteProject } from '../core/site';
 import { sampleSite } from '../data/sampleSite';
-import { getPreset } from '../data/presets';
+import { PRESETS } from '../data/presets';
+import { startTour } from '../render/Tour';
 import { SitePreview, loadPreset } from './PresetGallery';
 import type { Project } from '../core/types';
 import s from './StartScreen.module.css';
-
-const QUICK: { id: string; label: string }[] = [
-  { id: 'campus', label: 'Campus' }, { id: 'airfield', label: 'Airfield' }, { id: 'workshop', label: 'Workshop' },
-];
 
 const clampDim = (v: number) => Math.min(200, Math.max(4, Number.isFinite(v) ? v : 4));
 
@@ -36,10 +33,8 @@ export default function StartScreen() {
 
   useEffect(() => { if (!started) setGone(false); }, [started]);
 
-  const quick = useMemo(() => QUICK.flatMap(q => {
-    const preset = getPreset(q.id);
-    if (!preset) return [];
-    try { return [{ ...q, name: preset.name, project: preset.build() }]; } catch { return []; }
+  const quick = useMemo(() => PRESETS.flatMap(p => {
+    try { return [{ id: p.id, name: p.name, tagline: p.tagline, project: p.build() }]; } catch { return []; }
   }), []);
 
   const begin = (extra: Partial<{ modal: 'import'; view: 'orbit' | 'site' }> = {}) => {
@@ -49,6 +44,7 @@ export default function StartScreen() {
     st.set({ started: true, view, ...(view === 'site' ? {} : { intro: Date.now() }), ...extra });
   };
   const openSample = () => { useStore.getState().load(sampleSite()); begin({ view: 'site' }); };
+  const watchTour = () => { openSample(); window.setTimeout(startTour, 700); };
   const fromDrawing = () => useStore.getState().set({ started: true, modal: 'import' });
   const createBlank = (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -84,14 +80,7 @@ export default function StartScreen() {
 
         <button className={s.primary} onClick={openSample}>Start building</button>
 
-        <div className={s.presets}>
-          {quick.map(q => (
-            <button key={q.id} className={s.preset} onClick={() => loadPreset(q.id)} aria-label={q.name} title={q.name}>
-              <span className={s.mini}><SitePreview project={q.project} /></span>
-              <span className={s.presetName}>{q.label}</span>
-            </button>
-          ))}
-        </div>
+        <button className={s.link} onClick={watchTour}>Watch a 40-second tour</button>
 
         <div className={s.links}>
           <button className={s.link} onClick={fromDrawing}>Import drawing</button>
@@ -109,6 +98,16 @@ export default function StartScreen() {
           </form>
         )}
 
+      </div>
+
+      <div className={s.presets} role="list" aria-label="Example sites">
+        {quick.map(q => (
+          <button key={q.id} role="listitem" className={s.preset} onClick={() => loadPreset(q.id)} aria-label={`${q.name}. ${q.tagline}`}>
+            <span className={s.mini}><SitePreview project={q.project} /></span>
+            <span className={s.presetName}>{q.name}</span>
+            <span className={s.tag}>{q.tagline}</span>
+          </button>
+        ))}
       </div>
     </div>
   );

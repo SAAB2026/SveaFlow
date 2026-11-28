@@ -22,6 +22,12 @@ const pointedBuilding = (): Id | null => {
   return buildingKey(s.hover) ?? s.selection.map(buildingKey).find((x): x is Id => !!x) ?? null;
 };
 
+/** Selected, then hovered building (site view). */
+const selectedBuilding = (): Id | null => {
+  const s = useStore.getState();
+  return s.selection.map(buildingKey).find((x): x is Id => !!x) ?? buildingKey(s.hover);
+};
+
 const onControl = (t: EventTarget | null) => !!(t as HTMLElement | null)?.closest?.('button, a, [role="button"], [role="option"], [role="menuitem"], [role="tab"]');
 
 /** Tab cycles the views only while nothing in particular has focus (the page or the 3D view). */
@@ -36,6 +42,8 @@ export function useShortcuts() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (isTyping(e.target)) return;
+      // Alt is a modifier on the stage (Alt-drag copies); alone it must not send focus to the browser menu.
+      if (e.key === 'Alt' && onStage(e.target)) { e.preventDefault(); return; }
       // A spring-back still gliding settles first, so the next edit starts from where things rest.
       if (!/^(Shift|Control|Meta|Alt)$/.test(e.key)) finishSpringBack();
       const s = useStore.getState();
@@ -60,7 +68,19 @@ export function useShortcuts() {
         if (key === 'z' && !e.shiftKey) { handled(); if (s.past.length) { s.undo(); sfx.undo(); } }
         else if ((key === 'z' && e.shiftKey) || key === 'y') { handled(); if (s.future.length) { s.redo(); sfx.redo(); } }
         else if (key === 'a' && inside) { handled(); s.select(s.project.items.map(i => i.id)); }
-        else if (key === 'd' && inside) { handled(); A.duplicate(ids); }
+        else if (key === 'd') {
+          if (inside) { handled(); A.duplicate(ids); }
+          else if (s.view === 'site') { handled(); const bid = selectedBuilding(); if (bid) A.duplicateBuilding(bid); }
+        } else if (key === 'c' || key === 'x' || key === 'v') {
+          // Not while a drag is live; a pasted copy in hand may be swapped for a fresh paste.
+          if (hand.cancel && !A.useClip.getState().held) return;
+          if (key === 'v') { if (A.paste()) handled(); return; }
+          if (inside && s.view !== 'walk' && ids.length) { handled(); if (key === 'c') A.copyItems(ids); else A.cutItems(ids); }
+          else if (s.view === 'site') {
+            const bid = selectedBuilding();
+            if (bid) { handled(); if (key === 'c') A.copyBuilding(bid); else A.cutBuilding(bid); }
+          }
+        }
         return;
       }
       if (e.altKey) return;
@@ -86,7 +106,8 @@ export function useShortcuts() {
       switch (e.key) {
         case 'Escape':
           if (hand.cancel) { handled(); hand.cancel(); return; }
-          if (s.placing) sfx.undo();
+          if (s.placing || A.useClip.getState().held) sfx.undo();
+          A.dropHeld();
           s.set({ placing: null, tool: 'select' });
           s.select([]);
           return;

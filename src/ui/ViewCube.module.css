@@ -1,0 +1,77 @@
+.root {
+  --vc-face: #fff;
+  --vc-edge: rgba(15, 23, 42, .22);
+  --vc-tint: 15, 23, 42;
+  position: absolute; z-index: 20; width: 72px; height: 72px;
+  transition: right var(--med) var(--ease), top var(--med) var(--ease), opacity 300ms var(--ease);
+  animation: vcIn 220ms var(--ease);
+  user-select: none; -webkit-user-select: none;
+  pointer-events: none; /* only the faces and the home button take clicks */
+}
+:global([data-theme='dark']) .root {
+  --vc-face: #1a1f2a;
+  --vc-edge: rgba(255, 255, 255, .14);
+  --vc-tint: 0, 0, 0;
+}
+
+/* Soft contact shadow under the cube (kept outside the 3D layer so it stays a flat blur). */
+.shadow {
+  position: absolute; left: 16px; right: 16px; bottom: 2px; height: 10px; border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(15, 23, 42, .16), transparent);
+  pointer-events: none;
+}
+:global([data-theme='dark']) .shadow { background: radial-gradient(closest-side, rgba(0, 0, 0, .5), transparent); }
+
+.cube {
+  position: absolute; left: 16px; top: 14px; width: 40px; height: 40px;
+  transform-style: preserve-3d;
+  will-change: transform;
+  pointer-events: none;
+}
+
+.face {
+  position: absolute; inset: 0; display: grid;
+  grid-template-columns: 24% 1fr 24%; grid-template-rows: 24% 1fr;
+  background: linear-gradient(rgba(var(--vc-tint), var(--shade, 0)), rgba(var(--vc-tint), var(--shade, 0))), var(--vc-face);
+  border: 1px solid var(--vc-edge); border-radius: 2px;
+  backface-visibility: hidden; -webkit-backface-visibility: hidden;
+  overflow: hidden;
+}
+.face[data-rows='3'] { grid-template-rows: 24% 1fr 24%; }
+.top { --shade: 0; }
+.front, .back { --shade: .05; }
+.side, .left { --shade: .1; }
+:global([data-theme='dark']) .front, :global([data-theme='dark']) .back { --shade: .14; }
+:global([data-theme='dark']) .side, :global([data-theme='dark']) .left { --shade: .26; }
+
+.cell {
+  display: block; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent;
+  cursor: pointer; transition: background-color var(--fast) var(--ease);
+  pointer-events: auto;
+}
+.cell:active { transform: none !important; }
+.cell.hot { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.cell:focus-visible { outline: none; background: color-mix(in srgb, var(--accent) 22%, transparent); }
+
+.label {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  font-size: 8px; line-height: 1; font-weight: 650; letter-spacing: .06em; color: var(--muted);
+  pointer-events: none;
+}
+.face[data-on] .label { color: var(--accent); }
+.face[data-on] { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+
+.home {
+  position: absolute; left: 0; top: 0; width: 20px; height: 20px; padding: 0;
+  display: grid; place-items: center; border: 1px solid var(--line); border-radius: 50%;
+  background: var(--panel); color: var(--muted); box-shadow: var(--shadow); cursor: pointer;
+  pointer-events: auto; opacity: .8; transition: opacity var(--fast), color var(--fast), transform var(--fast) var(--ease);
+}
+.root:hover .home, .home:focus-visible { opacity: 1; }
+.home:hover { color: var(--accent); }
+
+@keyframes vcIn { from { opacity: 0; transform: scale(.92); } }
+
+@media (max-width: 760px) {
+  .root { top: 104px !important; right: 6px !important; transform: scale(.85); transform-origin: top right; animation: none; }
+}

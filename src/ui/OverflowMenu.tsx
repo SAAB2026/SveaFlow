@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { MoreHorizontal, History, Waypoints, Moon, Sun, Volume2, VolumeX, Keyboard, Play, Sparkles, Share, CloudSun, PencilRuler, Lightbulb } from 'lucide-react';
+import { MoreHorizontal, History, Waypoints, Moon, Sun, Volume2, VolumeX, Keyboard, Play, Sparkles, Share, CloudSun, PencilRuler, Lightbulb, Clapperboard } from 'lucide-react';
 import { openHallEditor } from './HallEditor';
 import { openInsights } from './Insights';
+import { openStory } from './StoryPanel';
 import { useStore } from '../core/store';
 
 const KEYS: [string, string[]][] = [
@@ -94,6 +95,9 @@ export default function OverflowMenu({ folded, onPresent, onAsk, onShare }: Prop
           {(folded?.ask || folded?.present || folded?.share) && <div className="menu-sep" role="separator" />}
           <button role="menuitem" className="menu-item" onClick={act(() => set({ panel: panel === 'proposals' ? 'none' : 'proposals' }))}>
             <History size={16} aria-hidden />Versions
+          </button>
+          <button role="menuitem" className="menu-item" onClick={act(() => openStory())}>
+            <Clapperboard size={16} aria-hidden />Story
           </button>
           <button role="menuitem" className="menu-item" onClick={act(() => set(panel === 'flow' ? { panel: 'none' } : { panel: 'flow', showFlow: true }))}>
             <Waypoints size={16} aria-hidden />Flow details

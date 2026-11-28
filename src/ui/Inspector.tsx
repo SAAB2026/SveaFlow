@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
-import { Lock, Unlock, Copy, Trash2, RotateCcw, ChevronDown, Minus, Plus, Check, X, TriangleAlert } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Lock, Unlock, Copy, Trash2, RotateCcw, ChevronDown, Minus, Plus, Check, X, TriangleAlert, Wrench } from 'lucide-react';
 import { useStore } from '../core/store';
-import type { Item, DimSource } from '../core/types';
+import type { Item, DimSource, Flow } from '../core/types';
 import * as A from '../core/actions';
-import { stationLoad } from '../analysis/station';
+import { stationLoad, taktMinutes } from '../analysis/station';
 import { itemStatus, REASON_LABEL, REASON_STATUS, STATUS_COLOR, type Status } from '../analysis/status';
 import { useRadial } from './RadialMenu';
 import s from './Inspector.module.css';
@@ -89,6 +89,124 @@ function Actions({ items }: { items: Item[] }) {
   );
 }
 
+const COLORS = ['#2563eb', '#0d9488', '#d97706', '#9333ea', '#db2777', '#16a34a'];
+
+function Minutes({ value, onCommit }: { value: number; onCommit: (v: number) => void }) {
+  const [v, setV] = useState(value);
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => setV(value), [value]);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const set = (n: number) => {
+    const c = Math.min(480, Math.max(1, Math.round(n)));
+    setV(c);
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => onCommit(c), 400);
+  };
+  const by = (e: React.MouseEvent, dir: number) => set(v + dir * (e.shiftKey ? 5 : 1));
+  return (
+    <span className={s.mins}>
+      <button aria-label="Fewer minutes" disabled={v <= 1} onClick={e => by(e, -1)}><Minus size={11} /></button>
+      <input
+        className={s.minIn} type="number" min={1} max={480} value={v} aria-label="Minutes"
+        onChange={e => { const n = parseFloat(e.target.value); if (Number.isFinite(n)) set(n); }}
+        onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLElement).blur(); e.stopPropagation(); }}
+      />
+      <button aria-label="More minutes" disabled={v >= 480} onClick={e => by(e, 1)}><Plus size={11} /></button>
+      <span className={s.unit}>min</span>
+    </span>
+  );
+}
+
+function Work({ item }: { item: Item }) {
+  const apply = useStore(st => st.apply);
+  const project = useStore(st => st.project);
+  const [open, setOpen] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [name, setName] = useState('');
+  const [target, setTarget] = useState('');
+  useEffect(() => { setOpen(false); setAdding(false); }, [item.id]);
+  const flows = project.flows;
+  const load = stationLoad(project, item.id);
+  const rows = flows.flatMap(f => f.steps.map((st, i) => ({ f, st, i })).filter(r => r.st.itemId === item.id));
+  const setFlows = (fn: (fs: Flow[]) => Flow[]) => apply({ t: 'setFlows', flows: fn(useStore.getState().project.flows) });
+  const edit = (fid: string, i: number, p: { minutes?: number }) =>
+    setFlows(fs => fs.map(f => f.id !== fid ? f : { ...f, steps: f.steps.map((x, k) => k === i ? { ...x, ...p } : x) }));
+  const remove = (fid: string, i: number) =>
+    setFlows(fs => fs.map(f => f.id !== fid ? f : { ...f, steps: f.steps.filter((_, k) => k !== i) }));
+  const flowId = flows.some(f => f.id === target) ? target : (rows[0]?.f.id ?? flows[0]?.id ?? '');
+  const startAdd = () => { setName(''); setTarget(''); setAdding(true); };
+  const add = () => {
+    const op = name.trim() || 'Work';
+    const step = { itemId: item.id, op, minutes: 10 };
+    const f = flows.find(x => x.id === flowId);
+    if (!rows.length && !f) {
+      const nf: Flow = { id: 'flow-' + Date.now().toString(36), name: `Work at ${item.label}`, color: COLORS[flows.length % COLORS.length], batchesPerDay: 10, steps: [step] };
+      setFlows(fs => [...fs, nf]);
+    } else if (f) {
+      setFlows(fs => fs.map(x => {
+        if (x.id !== f.id) return x;
+        let at = x.steps.length;
+        for (let k = x.steps.length - 1; k >= 0; k--) if (x.steps[k].itemId === item.id) { at = k + 1; break; }
+        return { ...x, steps: [...x.steps.slice(0, at), step, ...x.steps.slice(at)] };
+      }));
+    }
+    setAdding(false); setOpen(true);
+  };
+  let fit: { word: string; color: string } | null = null;
+  if (load) {
+    const takt = taktMinutes(project);
+    const cycle = load.ops.reduce((a, o) => a + o.minutes, 0) / load.operators;
+    const ratio = takt > 0 ? cycle / takt : load.utilisation;
+    fit = ratio > 1 ? { word: 'Over', color: STATUS_COLOR.blocked } : ratio > 0.85 ? { word: 'Tight', color: STATUS_COLOR.tight } : { word: 'Fits', color: STATUS_COLOR.ok };
+  }
+  return (
+    <div className={s.work}>
+      <button className={s.more} aria-expanded={open} onClick={() => setOpen(o => !o)}>
+        <Wrench size={12} aria-hidden /> Work{rows.length > 0 && <span className={s.count}>{rows.length}</span>}
+        {fit && <span className={s.tag + ' ' + s.fit} style={{ ['--c' as string]: fit.color }}>{fit.word}<span className="sr-only"> against takt</span></span>}
+        <ChevronDown size={14} className={open ? s.flip : ''} />
+      </button>
+      {open && (
+        <div className={s.wlist}>
+          {rows.map(({ f, st, i }) => (
+            <div key={f.id + i} className={s.wrow}>
+              <i className={s.dot} style={{ background: f.color }} title={f.name} />
+              <span className={s.wop} title={`${st.op} · ${f.name}`}>{st.op}</span>
+              <Minutes value={st.minutes} onCommit={v => edit(f.id, i, { minutes: v })} />
+              <button className={s.del} aria-label={`Remove ${st.op}`} title="Remove" onClick={() => remove(f.id, i)}><X size={12} /></button>
+            </div>
+          ))}
+          {load && (
+            <div className={s.bar} role="img" aria-label={`Utilisation ${Math.round(load.utilisation * 100)}%`} title={`Utilisation ${Math.round(load.utilisation * 100)}%`}>
+              <i className={load.utilisation > 1 ? s.over : ''} style={{ width: `${Math.min(100, load.utilisation * 100)}%` }} />
+            </div>
+          )}
+          {adding ? (
+            <div className={s.addForm}>
+              <input
+                className={s.num} autoFocus value={name} placeholder="Operation" aria-label="Operation name" maxLength={40}
+                onChange={e => setName(e.target.value)}
+                onKeyDown={e => { if (e.key === 'Enter') add(); if (e.key === 'Escape') setAdding(false); e.stopPropagation(); }}
+              />
+              {flows.length > 0 && (
+                <select className={s.num} aria-label="Flow" value={flowId} onChange={e => setTarget(e.target.value)}>
+                  {flows.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
+                </select>
+              )}
+              <span className={s.addBtns}>
+                <button className={s.primary} onClick={add}>Add</button>
+                <button className={s.ghost} onClick={() => setAdding(false)}>Cancel</button>
+              </span>
+            </div>
+          ) : (
+            <button className={s.addOp} onClick={startAdd}><Plus size={12} aria-hidden /> Add operation</button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Single({ item }: { item: Item }) {
   const apply = useStore(st => st.apply);
   const project = useStore(st => st.project);
@@ -100,7 +218,6 @@ function Single({ item }: { item: Item }) {
   const StIcon = STATUS_ICON[st.status];
   const setSize = (k: 'w' | 'd' | 'h', v: number) => patch({ size: { ...item.size, [k]: v } });
   const ops = item.props.operators ?? 0;
-  const load = open ? stationLoad(project, item.id) : null;
 
   return (
     <>
@@ -121,6 +238,7 @@ function Single({ item }: { item: Item }) {
       <button className={s.more} aria-expanded={open} onClick={() => setOpen(o => !o)}>
         Details <ChevronDown size={14} className={open ? s.flip : ''} />
       </button>
+      <Work item={item} />
       {open && (
         <div className={s.details}>
           <div className={s.meta}>{item.size.w.toFixed(2)} × {item.size.d.toFixed(2)} × {item.size.h.toFixed(2)} m · {(item.size.w * item.size.d).toFixed(1)} m²</div>
@@ -158,17 +276,6 @@ function Single({ item }: { item: Item }) {
               <button aria-label="More operators" onClick={() => patch({ props: { ...item.props, operators: ops + 1 } })}><Plus size={12} /></button>
             </span>
           </div>
-          {load && (
-            <div className={s.load}>
-              {load.ops.map((o, i) => (
-                <div key={i} className={s.opRow}><span>{o.op}</span><span>{r2(o.minutes)} min</span></div>
-              ))}
-              <div className={s.bar} role="img" aria-label={`Utilisation ${Math.round(load.utilisation * 100)}%`}>
-                <i className={load.utilisation > 1 ? s.over : ''} style={{ width: `${Math.min(100, load.utilisation * 100)}%` }} />
-              </div>
-              <div className={s.opRow}><span>Utilisation</span><span>{Math.round(load.utilisation * 100)}%</span></div>
-            </div>
-          )}
         </div>
       )}
     </>

@@ -1,6 +1,6 @@
 .wrap {
   --solid: #fff;
-  position: absolute; left: calc(var(--sidebar-w, 280px) + (100% - var(--sidebar-w, 280px)) / 2); bottom: 80px;
+  position: absolute; left: calc(var(--sidebar-w, 280px) + (100% - var(--sidebar-w, 280px)) / 2); bottom: 24px;
   transform: translateX(-50%);
   width: min(720px, calc(100% - var(--sidebar-w, 280px) - 32px)); z-index: 40;
   display: flex; flex-direction: column; gap: 10px;
@@ -72,5 +72,35 @@
 
 .note { margin: 0; text-align: center; font-size: 12px; color: var(--muted); }
 
-@media (prefers-reduced-motion: reduce) { .wrap { animation: none; } .card { transition: none; } }
+/* Space under the bar is reserved so the bar stays put while suggestions come and go. */
+.below { min-height: 186px; pointer-events: none; }
+.below > * { pointer-events: auto; }
+
+.list {
+  list-style: none; margin: 0; padding: 4px;
+  background: var(--solid); border: 1px solid var(--line); border-radius: 12px;
+  box-shadow: 0 10px 36px rgba(15, 23, 42, .12);
+}
+.row {
+  display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border-radius: 8px;
+  cursor: pointer; color: var(--ink);
+}
+.rowOn { background: var(--accent-soft); }
+.rowIcon { flex: none; width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; color: var(--muted); background: color-mix(in srgb, var(--line) 60%, transparent); }
+.rowOn .rowIcon { color: var(--accent); background: var(--solid); }
+.rowLabel { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.rowHint { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--muted); }
+.enter { flex: none; color: var(--accent); }
+
+.done {
+  align-self: center; margin: 0; display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px;
+  font-weight: 600; color: var(--accent); background: var(--solid); border: 1px solid var(--line); border-radius: 999px;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, .08);
+  animation: pop .22s cubic-bezier(.2, .8, .2, 1);
+}
+.doneFail { color: var(--warn); }
+@keyframes pop { from { opacity: 0; transform: translateY(6px) scale(.96); } to { opacity: 1; transform: none; } }
+
+@media (prefers-reduced-motion: reduce) { .wrap, .done { animation: none; } .card { transition: none; } }
+@media (max-height: 640px) { .below { min-height: 0; } }
 @media (max-width: 560px) { .input { font-size: 15px; } }

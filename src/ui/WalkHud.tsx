@@ -1,44 +1,79 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { CSSProperties } from 'react';
 import { ArrowUpRight } from 'lucide-react';
 import { useStore } from '../core/store';
-import { WALK_TO_EVENT, distToItem, walkState } from '../render/WalkMode';
+import { siteBearing } from '../env/geo';
+import { WALK_TO_EVENT, walkPlace, walkState, walkTargets } from '../render/WalkMode';
+import css from './WalkHud.module.css';
+
+const POINTS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+
+/** Compass ring: the dial turns so N points north; the marker on top is where you face. */
+function Compass({ bearing }: { bearing: number }) {
+  const point = POINTS[Math.round(bearing / 45) % 8];
+  return (
+    <div className={`${css.pill} ${css.compass}`} role="img" aria-label={`Facing ${point}`} title={`Facing ${point}`}>
+      <svg width="30" height="30" viewBox="-15 -15 30 30" aria-hidden>
+        <path d="M0 -14.5 L2.6 -10.5 L-2.6 -10.5 Z" fill="var(--accent)" />
+        <g transform={`rotate(${-bearing})`}>
+          <circle r="9.5" fill="none" stroke="var(--line)" strokeWidth="1.5" />
+          {[90, 180, 270].map(a => (
+            <line key={a} x1="0" y1="-9.5" x2="0" y2="-7" stroke="var(--muted)" strokeWidth="1.2" transform={`rotate(${a})`} />
+          ))}
+          <text y="-4.2" textAnchor="middle" fontSize="7" fontWeight="700" fill="var(--accent)">N</text>
+        </g>
+      </svg>
+    </div>
+  );
+}
 
 export default function WalkHud() {
   const view = useStore(s => s.view);
-  const items = useStore(s => s.project.items);
-  const [pose, setPose] = useState({ x: 0, y: 0 });
+  const project = useStore(s => s.project);
+  const [pose, setPose] = useState({ x: 0, y: 0, site: false, heading: 0 });
 
   useEffect(() => {
     if (view !== 'walk') return;
-    const id = setInterval(() => setPose(p => (Math.abs(p.x - walkState.x) + Math.abs(p.y - walkState.y) < 0.02 ? p : { x: walkState.x, y: walkState.y })), 120);
+    const id = setInterval(() => setPose(p => (
+      p.site === walkState.site && Math.abs(p.x - walkState.x) + Math.abs(p.y - walkState.y) < 0.05 && Math.abs(p.heading - walkState.heading) < 0.02
+        ? p
+        : { x: walkState.x, y: walkState.y, site: walkState.site, heading: walkState.heading }
+    )), 120);
     return () => clearInterval(id);
   }, [view]);
 
-  const near = useMemo(
-    () => items.map(it => ({ it, d: distToItem(pose, it) })).sort((a, b) => a.d - b.d).slice(0, 6),
-    [items, pose],
-  );
+  // pose is the dependency that refreshes these: they read the live walker.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const targets = useMemo(() => walkTargets(project, pose.site ? 4 : 5), [project, pose]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const place = useMemo(() => walkPlace(project), [project, pose]);
   if (view !== 'walk') return null;
-  const pill: CSSProperties = {
-    background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: 999,
-    boxShadow: '0 6px 24px rgba(15,23,42,.08)', color: 'var(--ink)',
-  };
+
+  const north = project.site?.location?.northDeg ?? 0;
+  const bearing = siteBearing({ x: Math.cos(pose.heading), y: Math.sin(pose.heading) }, north);
 
   return (
-    <div style={{ position: 'absolute', left: 'var(--sidebar-w, 280px)', right: 0, margin: '0 auto', width: 'fit-content', maxWidth: 'calc(100% - var(--sidebar-w, 280px) - 32px)', bottom: 16, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, pointerEvents: 'none', zIndex: 20 }}>
-      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'center', pointerEvents: 'auto', maxWidth: '100%' }}>
-        {near.map(({ it }) => (
-          <button key={it.id} title={`Walk to ${it.label}`} aria-label={`Walk to ${it.label}, ${it.name}`}
-            onClick={() => window.dispatchEvent(new CustomEvent(WALK_TO_EVENT, { detail: { id: it.id } }))}
-            style={{ ...pill, font: 'inherit', fontSize: 12, fontWeight: 600, padding: '4px 10px', color: 'var(--ink)', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5, maxWidth: 180 }}>
-            <ArrowUpRight size={12} aria-hidden style={{ color: 'var(--accent)', flex: 'none' }} />
-            <span style={{ flex: 'none' }}>{it.label}</span>
-            <span style={{ color: 'var(--muted)', fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>· {it.name}</span>
-          </button>
-        ))}
+    <div className={css.hud}>
+      {targets.length > 0 && (
+        <div className={`${css.row} ${css.chips}`}>
+          <span className={css.lead}>Walk to</span>
+          {targets.map(t => (
+            <button key={t.id} type="button" className={`${css.pill} ${css.chip}`} title={`Walk to ${t.name}`}
+              aria-label={`Walk to ${t.tag ? `${t.tag}, ` : ''}${t.name}`}
+              onClick={() => window.dispatchEvent(new CustomEvent(WALK_TO_EVENT, { detail: { id: t.id } }))}>
+              <ArrowUpRight size={12} aria-hidden style={{ color: 'var(--accent)', flex: 'none' }} />
+              {t.tag && <span className={css.tag}>{t.tag}</span>}
+              <span className={css.name}>{t.name}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <div className={css.row}>
+        <Compass bearing={bearing} />
+        <div className={`${css.pill} ${css.place}`} aria-live="polite">
+          {!place.inside && <span className={css.near}>Near </span>}{place.name}
+        </div>
+        <div className={`${css.pill} ${css.hint}`}>WASD · drag to look · Esc</div>
       </div>
-      <div style={{ ...pill, padding: '5px 14px', fontSize: 12, color: 'var(--muted)' }}>WASD · drag to look · Esc</div>
     </div>
   );
 }

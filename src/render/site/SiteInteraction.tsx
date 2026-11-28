@@ -18,6 +18,7 @@ import { ACCENT, CarryShadow, FootPlate, RotateHint, WARN, noRaycast, tag, type 
 import {
   buildingKey, clearHand, enterBuildingView, finishSpringBack, fx, hand, reducedMotion, ringFx, shakeFx, springBack, usePlaceFx,
 } from '../fx/state';
+import { cloneBuilding, dropHeld, useClip } from '../../core/actions';
 import * as sfx from '../../ui/sfx';
 
 // Site view handling: hover, select, open and move buildings, and place buildings and outdoor things
@@ -34,7 +35,8 @@ const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 const tmp = new THREE.Vector3();
 
 type Held =
-  | { kind: 'building'; templateId: string; proto: Building }
+  /** A new building from a template, or (no template) a copy of one already on the site. */
+  | { kind: 'building'; templateId?: string; proto: Building }
   | { kind: 'element'; el: SiteElementKind; size: Size3; name: string };
 
 type Drag = { cx: number; cy: number; active: boolean; pointerId: number; alt: boolean } & (
@@ -89,11 +91,14 @@ function makeElement(kind: SiteElementKind, size: Size3, c: Vec2, rot: number, n
 export default function SiteInteraction({ children }: { children?: ReactNode }) {
   const get = useThree(s => s.get);
   const placing = useStore(s => s.placing);
+  const clipHeld = useClip(s => s.held);
+  const view = useStore(s => s.view);
   const [ghost, setGhostState] = useState<Ghost | null>(null);
   const [carry, setCarry] = useState<Carry | null>(null);
   const ghostRef = useRef<Ghost | null>(null);
   const drag = useRef<Drag | null>(null);
   const lastPt = useRef<{ p: Vec2; alt: boolean } | null>(null);
+  const lastClient = useRef<{ x: number; y: number } | null>(null);
   const lastGuides = useRef('');
   const lastBad = useRef(false);
   const shakeRef = useRef<THREE.Group>(null);
@@ -102,6 +107,7 @@ export default function SiteInteraction({ children }: { children?: ReactNode }) 
   useHand(() => { const s = useStore.getState(); return s.view === 'site' && s.tool === 'select'; });
 
   const held = useMemo<Held | null>(() => {
+    if (!placing && clipHeld?.kind === 'building') return { kind: 'building', proto: clipHeld.building };
     if (!placing || !isSiteAsset(placing)) return null;
     const tid = templateIdOf(placing.id);
     if (tid) {
@@ -109,7 +115,7 @@ export default function SiteInteraction({ children }: { children?: ReactNode }) 
     }
     const el = siteElementKindOf(placing.id);
     return el ? { kind: 'element', el, size: { ...placing.size }, name: placing.name } : null;
-  }, [placing]);
+  }, [placing, clipHeld]);
   const heldRef = useRef(held);
   heldRef.current = held;
 
@@ -174,11 +180,14 @@ export default function SiteInteraction({ children }: { children?: ReactNode }) 
 
   const placeHeld = (keep: boolean) => {
     const h = heldRef.current, g = ghostRef.current, s = useStore.getState();
-    if (!h || !g || !s.placing) return;
+    const copy = h?.kind === 'building' && !h.templateId;
+    if (!h || !g || (!s.placing && !copy)) return;
     if (g.issue) { sfx.invalid(); shakeFx(); return; }
     if (h.kind === 'building' && g.origin) {
       let b: Building;
-      try { b = buildingFromTemplate(h.templateId, g.origin); } catch { return; }
+      if (h.templateId) {
+        try { b = buildingFromTemplate(h.templateId, g.origin); } catch { return; }
+      } else b = h.proto;
       b = { ...b, origin: g.origin, rotation: g.rot };
       if (s.project.buildings.some(x => x.id === b.id)) b = { ...b, id: uid('b') };
       s.apply({ t: 'addBuilding', building: b }, `Add ${b.name}`);
@@ -189,9 +198,20 @@ export default function SiteInteraction({ children }: { children?: ReactNode }) 
     }
     ringFx(g.centre, Math.hypot(g.plate.w, g.plate.d) / 2 + (h.kind === 'building' ? 1.5 : 0.4));
     sfx.drop();
-    // Shift keeps the thing in hand for placing several in a row.
-    if (keep && lastPt.current) updateGhost(lastPt.current.p, lastPt.current.alt);
+    // Shift keeps the thing in hand for placing several in a row; a copy is renewed so each drop is its own building.
+    if (copy && h.kind === 'building') {
+      if (keep) useClip.setState({ held: { kind: 'building', building: cloneBuilding(useStore.getState().project, { ...h.proto, rotation: g.rot }) } });
+      else dropHeld();
+    } else if (keep && lastPt.current) updateGhost(lastPt.current.p, lastPt.current.alt);
     else s.set({ placing: null });
+  };
+
+  /** A copy in hand answers the wheel, Q/E, right-click and Esc like anything else held. */
+  const armHeld = () => {
+    const h = heldRef.current;
+    if (drag.current || h?.kind !== 'building' || h.templateId) return;
+    hand.rotate = deg => usePlaceFx.getState().rotate(deg);
+    hand.secondary = hand.cancel = () => { dropHeld(); sfx.undo(); };
   };
 
   // ---- moving buildings ----
@@ -242,6 +262,7 @@ export default function SiteInteraction({ children }: { children?: ReactNode }) 
     setCarry(null);
     lastGuides.current = '';
     cursor('auto');
+    armHeld();
     return d;
   };
 
@@ -257,10 +278,23 @@ export default function SiteInteraction({ children }: { children?: ReactNode }) 
   useEffect(() => {
     lastGuides.current = '';
     usePlaceFx.getState().reset();
-    if (!held) { setGhost(null); lastPt.current = null; return; }
+    if (!held) { setGhost(null); lastPt.current = null; if (!drag.current) clearHand(); return; }
     sfx.pick();
+    if (held.kind === 'building' && !held.templateId) {
+      // A copy keeps the original's turn and shows up under the pointer straight away.
+      usePlaceFx.setState({ rot: held.proto.rotation });
+      armHeld();
+      const c = lastClient.current;
+      const p = c && groundAt(c.x, c.y);
+      if (p) updateGhost(p, false);
+    }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [held]);
+
+  // A building copy in hand stays on the site, and gives way to anything taken from the library.
+  useEffect(() => { if (view !== 'site' && useClip.getState().held?.kind === 'building') dropHeld(); }, [view]);
+  useEffect(() => { if (placing) dropHeld(); }, [placing]);
+  useEffect(() => () => { if (useClip.getState().held?.kind === 'building') dropHeld(); }, []);
 
   useEffect(() => usePlaceFx.subscribe((st, prev) => {
     if (st.rot !== prev.rot && lastPt.current) latest.current.updateGhost(lastPt.current.p, lastPt.current.alt);
@@ -279,7 +313,7 @@ export default function SiteInteraction({ children }: { children?: ReactNode }) 
       const s = useStore.getState();
       if (s.view !== 'site' || s.tool !== 'select') return;
       const L = latest.current;
-      if (s.placing) {
+      if (s.placing || heldRef.current) {
         if (heldRef.current) { const p = L.groundAt(e.clientX, e.clientY); if (p) L.updateGhost(p, e.altKey); }
         return;
       }
@@ -296,7 +330,7 @@ export default function SiteInteraction({ children }: { children?: ReactNode }) 
       finishSpringBack();
       const L = latest.current;
       const base = { cx: e.clientX, cy: e.clientY, active: false, pointerId: e.pointerId, alt: e.altKey };
-      if (s.placing) {
+      if (s.placing || heldRef.current) {
         if (!heldRef.current) return;
         const p = L.groundAt(e.clientX, e.clientY);
         if (p) L.updateGhost(p, e.altKey);
@@ -317,6 +351,7 @@ export default function SiteInteraction({ children }: { children?: ReactNode }) 
       const d = drag.current;
       if (!d) {
         if (e.target !== canvas) return;
+        lastClient.current = { x: e.clientX, y: e.clientY };
         pending = e;
         if (!raf) raf = requestAnimationFrame(hoverNow);
         return;
@@ -364,7 +399,7 @@ export default function SiteInteraction({ children }: { children?: ReactNode }) 
 
     const onDouble = (e: MouseEvent) => {
       const s = useStore.getState();
-      if (e.target !== canvas || s.view !== 'site' || s.placing || s.tool !== 'select') return;
+      if (e.target !== canvas || s.view !== 'site' || s.placing || heldRef.current || s.tool !== 'select') return;
       const id = latest.current.buildingAt(e.clientX, e.clientY);
       if (id) enterBuildingView(id);
     };

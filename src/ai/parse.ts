@@ -27,6 +27,9 @@ export type Intent =
   | { kind: 'rotate'; itemId: Id; angle: number }
   | { kind: 'align'; itemIds: Id[] }
   | { kind: 'delete'; itemIds: Id[] }
+  | { kind: 'duplicate'; itemIds: Id[] }
+  /** Line up and evenly space items, turned to face the nearest aisle. Without ids the planner uses the selection. */
+  | { kind: 'tidy'; itemIds?: Id[]; zoneId?: Id }
   | { kind: 'optimiseFlow'; flowId?: Id }
   | { kind: 'checkCorridor'; zoneId?: Id }
   | { kind: 'sitePlace'; template: string; noun: string; target?: SiteTarget }
@@ -200,6 +203,8 @@ const VERBS: [IntentKind, RegExp][] = [
   ['rotate', /\b(rotate|turn|spin|rotera|vrid|vänd)\b/],
   ['align', /\b(align|line up|straighten|justera|rikta|linjera)\b/],
   ['delete', /\b(delete|remove|ta bort|radera)\b/],
+  ['duplicate', /\b(duplicate|copy|clone|kopiera|duplicera)\b/],
+  ['tidy', /\b(tidy|neaten|clean up|organi[sz]e|arrange|space evenly|evenly space|städa|ordna)\b/],
   ['optimiseFlow', /\b(shorten|shorter|optimi[sz]e|improve|minimi[sz]e|reduce|förkorta|korta|kortare|optimera|förbättra)\b/],
   ['checkCorridor', /\b(check|what|which|whats|is anything|vad|vilka|kontrollera)\b|block/],
 ];
@@ -317,8 +322,25 @@ export function parseBuildingCommand(text: string, project: Project): Intent {
 
     case 'align': {
       const found = findLabels(rest, items);
+      // "Line up these" without tags means the selection.
+      if (found.length < 2 && /\b(these|them|selected|selection|this|room|all)\b/.test(rest)) return { kind: 'tidy' };
       if (found.length < 2) return unknown(raw, project, 'Name at least two items to align, for example "Align A2 A3 A5".');
       return { kind: 'align', itemIds: found.map(i => i.id) };
+    }
+
+    case 'duplicate': {
+      const found = findLabels(rest, items);
+      const item = found[0] ?? itemByName(rest, items)?.item;
+      if (!item) return unknown(raw, project, 'Which item should be copied? Use its tag, for example A2.');
+      return { kind: 'duplicate', itemIds: found.length ? found.map(i => i.id) : [item.id] };
+    }
+
+    case 'tidy': {
+      const found = findLabels(rest, items);
+      if (found.length >= 2) return { kind: 'tidy', itemIds: found.map(i => i.id) };
+      const bare = rest.replace(/\b(the|this|these|selected|selection|them|up|room|area|items?|please)\b/g, ' ').trim();
+      const named = bare ? resolveTarget(bare, project) : undefined;
+      return { kind: 'tidy', zoneId: named?.kind === 'zone' ? named.id : undefined };
     }
 
     case 'delete': {
@@ -344,5 +366,5 @@ export function parseBuildingCommand(text: string, project: Project): Intent {
       return { kind: 'checkCorridor', zoneId: named?.id };
     }
   }
-  return unknown(raw, project, 'I can place, move, rotate, align or remove equipment, shorten flows and check corridors.');
+  return unknown(raw, project, 'I can place, move, rotate, copy, tidy or remove equipment, shorten flows and check corridors.');
 }

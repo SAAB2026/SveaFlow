@@ -6,8 +6,8 @@ import { applyOp, useStore, uid } from '../core/store';
 import type { Id, Item, Project, Vec2 } from '../core/types';
 import { bounds, footprint, pointInPoly, rad, rect } from '../core/geometry';
 import {
-  canSupport, firstIssue, labelPrefix, moveIssues, nextLabel, placementIssues, ridersOf, snapBox, snapMove, stackMove, surfaceUnder,
-  type Gap, type Guide, type Issue, type MoveIssues, type SnapOpts,
+  ROW_MAX, STACK_TOL, canSupport, firstIssue, labelPrefix, moveIssues, nextLabel, placementIssues, ridersOf, rowPitch, snapBox, snapMove,
+  stackMove, surfaceUnder, type Gap, type Guide, type Issue, type MoveIssues, type SnapOpts,
 } from '../core/snap';
 import { isSiteAsset } from '../catalog/siteCatalog';
 import ItemModel from './ItemModel';
@@ -16,7 +16,9 @@ import { useItemFx } from './fx/useItemFx';
 import { useHand } from './fx/useHand';
 import { ACCENT, CarryShadow, FootPlate, RotateHint, WARN, tag, type Plate } from './fx/Hints';
 import { cancelGesture, clearHand, dropFx, finishSpringBack, fx, hand, shakeFx, springBack, usePlaceFx } from './fx/state';
-import { remove as removeItems, rotatePatches, withGroups } from '../core/actions';
+import {
+  commit, dropHeld, duplicateAction, pasteAction, remove as removeItems, rotatePatches, turned, useClip, withGroups,
+} from '../core/actions';
 import { openRadial } from '../ui/RadialMenu';
 import * as sfx from '../ui/sfx';
 
@@ -60,12 +62,19 @@ function hitTop(ray: THREE.Ray, held: Holding): Vec2 | null {
 
 /** The placing asset, as held. */
 const heldAsset = (): Holding => { const a = useStore.getState().placing; return a && !isSiteAsset(a) ? { size: a.size, exclude: [] } : null; };
+/** A single pasted item, as held; a pasted arrangement stays on the floor plane. */
+const heldCopy = (): Holding => {
+  const h = useClip.getState().held;
+  return h?.kind === 'items' && h.items.length === 1 ? { size: h.items[0].size, exclude: [] } : null;
+};
+const holdsCopy = () => useClip.getState().held?.kind === 'items';
 /** A single carried item, as held; a carried group stays on the floor plane. */
 const heldItems = (project: Project, ids: Id[]): Holding => {
   const one = ids.length === 1 ? project.items.find(i => i.id === ids[0]) : undefined;
   return one ? { size: one.size, exclude: ids } : null;
 };
 
+const r4 = (v: number) => +v.toFixed(4);
 const snapOpts = (alt: boolean): SnapOpts => (useStore.getState().snap && !alt ? {} : { grid: 0, align: false });
 const angleOf = (c: Vec2, p: Vec2) => (Math.atan2(-(p.y - c.y), p.x - c.x) * 180) / Math.PI;
 const norm = (deg: number) => +(((deg % 360) + 360) % 360).toFixed(3);
@@ -78,13 +87,21 @@ const holdsEquipment = () => { const p = useStore.getState().placing; return !!p
 const guideKey = (gs: Guide[]) => gs.map(g => (Math.abs(g.a.x - g.b.x) < 1e-6 ? `x${g.a.x.toFixed(3)}` : `y${g.a.y.toFixed(3)}`)).sort().join('|');
 
 type Drag = { cx: number; cy: number; active: boolean; shift: boolean; mod: boolean; pointerId: number } & (
-  | { kind: 'item'; start: Vec2; base: Project; ids: Id[]; onClick: Id[] | null; last: { p: Vec2; alt: boolean } | null }
+  /** `dup`: Alt was held at the press, so copies of these items are carried and the originals stay. */
+  | { kind: 'item'; start: Vec2; base: Project; ids: Id[]; onClick: Id[] | null; last: { p: Vec2; alt: boolean } | null; dup: Id[] | null }
   | { kind: 'box'; start: Vec2 }
   | { kind: 'rotate'; id: Id; centre: Vec2; a0: number; rot0: number }
   | { kind: 'click' }
-  | { kind: 'place' }
+  /** Pressed with an asset in hand: a click places one, a drag paints a row from `at` towards `last`. */
+  | { kind: 'place'; at: { p: Vec2; alt: boolean } | null; last: Vec2 | null; tight: boolean }
+  | { kind: 'paste' }
 );
 type ItemDrag = Extract<Drag, { kind: 'item' }>;
+type PlaceDrag = Extract<Drag, { kind: 'place' }>;
+
+/** One copy of a painted row. */
+interface RowCopy { pos: Vec2; elev: number; bad: boolean }
+interface Row { copies: RowCopy[]; rot: number; tip: Vec2; ok: number }
 
 /** A footprint hint at height `z` (the floor, or the top the item rests on). */
 type Held = Plate & { z: number };
@@ -92,6 +109,8 @@ type Held = Plate & { z: number };
 type Surface = Pick<Item, 'id' | 'position' | 'rotation' | 'size' | 'elevation'>;
 interface Feedback { guides: Guide[]; gaps: Gap[]; plates: Held[]; surfaces: Surface[]; issue: string | null }
 interface GhostState extends Feedback { pos: Vec2; rot: number; elev: number }
+/** Pasted items following the pointer, each with its own fit. */
+interface PasteState extends Feedback { items: Item[]; bad: boolean[]; centre: Vec2; r: number }
 
 const loop = (poly: Vec2[], y = Y) => [...poly, poly[0]].map(p => [p.x, y, p.y] as [number, number, number]);
 
@@ -118,6 +137,11 @@ export default function Interaction({ children }: { children?: ReactNode }) {
   const [ghost, setGhostState] = useState<GhostState | null>(null);
   const ghostRef = useRef<GhostState | null>(null);
   const [ringHot, setRingHot] = useState(false);
+  const [row, setRowState] = useState<Row | null>(null);
+  const rowRef = useRef<Row | null>(null);
+  const [paste, setPasteState] = useState<PasteState | null>(null);
+  const pasteRef = useRef<PasteState | null>(null);
+  const lastClient = useRef<{ x: number; y: number } | null>(null);
   const longPress = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const placingAny = useStore(s => s.placing);
@@ -126,16 +150,23 @@ export default function Interaction({ children }: { children?: ReactNode }) {
   const tool = useStore(s => s.tool);
   const hall = useStore(s => s.project.hall);
   const ringItem = useStore(s => (s.selection.length === 1 ? s.project.items.find(i => i.id === s.selection[0]) ?? null : null));
+  const clipHeld = useClip(s => s.held);
+  const held = clipHeld?.kind === 'items' ? clipHeld : null;
 
   useItemFx(root);
   useHand(() => inHall() && useStore.getState().tool === 'select');
 
   const setGhost = (g: GhostState | null) => { ghostRef.current = g; setGhostState(g); };
+  const setRow = (r: Row | null) => { rowRef.current = r; setRowState(r); };
+  const setPaste = (g: PasteState | null) => { pasteRef.current = g; setPasteState(g); };
 
   const ghostItem = useMemo<Item | null>(() => placing && {
     id: '__placing', assetId: placing.id, label: '', name: placing.name, position: { x: 0, y: 0 }, rotation: 0, elevation: 0,
     size: { ...placing.size }, color: placing.color, props: {}, provenance: { ...placing.provenance },
   }, [placing]);
+
+  // Each pasted item drawn once; the wrapper groups place them.
+  const heldModels = useMemo(() => held?.items.map(i => ({ ...i, position: { x: 0, y: 0 }, rotation: 0, elevation: 0 })) ?? [], [held]);
 
   const setControls = (enabled: boolean) => {
     const c = get().controls as unknown as { enabled?: boolean } | null;
@@ -199,6 +230,113 @@ export default function Interaction({ children }: { children?: ReactNode }) {
     else s.set({ placing: null });
   };
 
+  /** Lay copies from the press point along the dominant axis of the drag, spaced by footprint and access clearance. */
+  const paintRow = (d: PlaceDrag, p: Vec2, tight: boolean) => {
+    d.last = p;
+    d.tight = tight;
+    const s = useStore.getState();
+    const a = s.placing;
+    const g = ghostRef.current;
+    if (!a || isSiteAsset(a) || !g) return;
+    const dx = p.x - g.pos.x, dy = p.y - g.pos.y;
+    const axis = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y';
+    const along = axis === 'x' ? dx : dy, dir = along < 0 ? -1 : 1;
+    const pitch = Math.max(0.05, rowPitch(a, g.rot, axis, tight));
+    // A copy appears a little before the pointer reaches its centre, so the row keeps up with the hand.
+    const n = Math.min(ROW_MAX, Math.floor(Math.abs(along) / pitch + 0.4) + 1);
+    const copies: RowCopy[] = [];
+    for (let k = 0; k < n; k++) {
+      const pos = axis === 'x' ? { x: r4(g.pos.x + dir * k * pitch), y: g.pos.y } : { x: g.pos.x, y: r4(g.pos.y + dir * k * pitch) };
+      const top = surfaceUnder(s.project, pos, a);
+      const elev = top ? r4(top.elevation + top.size.h) : 0;
+      copies.push({ pos, elev, bad: !!firstIssue(placementIssues(s.project, [{ position: pos, rotation: g.rot, size: a.size, elevation: elev }])) });
+    }
+    const ok = copies.filter(c => !c.bad).length;
+    if (rowRef.current && rowRef.current.copies.length !== n) sfx.snap();
+    cursor(ok ? 'copy' : 'not-allowed');
+    setRow({ copies, rot: g.rot, tip: p, ok });
+  };
+
+  /** Place the row's free copies as one undo step; blocked ones are left out. */
+  const commitRow = (keep: boolean, at: Vec2 | null) => {
+    const s = useStore.getState();
+    const a = s.placing;
+    const r = rowRef.current;
+    setRow(null);
+    if (!a || isSiteAsset(a) || !r) return;
+    const good = r.copies.filter(c => !c.bad);
+    if (!good.length) { sfx.invalid(); if (at) updateGhost(at, false); shakeFx(); return; }
+    const taken: Pick<Item, 'label'>[] = [...s.project.items];
+    const items = good.map(c => {
+      const it: Item = {
+        id: uid('it'), assetId: a.id, label: nextLabel(taken, labelPrefix(a.category)), name: a.name, position: c.pos, rotation: r.rot,
+        elevation: c.elev, size: { ...a.size }, color: a.color, props: {}, provenance: { ...a.provenance },
+      };
+      taken.push(it);
+      return it;
+    });
+    s.apply({ t: 'addItems', items }, items.length > 1 ? `Place ${items.length} × ${a.name}` : `Place ${a.name}`);
+    s.select(items.map(i => i.id));
+    dropFx(items);
+    sfx.drop();
+    if (keep && at) updateGhost(at, false);
+    else s.set({ placing: null });
+  };
+
+  /** Esc or right-click mid-stroke: no row, the asset stays in hand. */
+  const cancelPaint = () => {
+    const d = release();
+    setRow(null);
+    if (d?.kind === 'place' && d.last) updateGhost(d.last, false);
+    sfx.undo();
+  };
+
+  /** Pasted items follow the pointer as one arrangement, turned by the placement rotation. */
+  const updatePaste = (p: Vec2, alt: boolean) => {
+    const h = useClip.getState().held;
+    if (h?.kind !== 'items') return;
+    lastPt.current = { p, alt };
+    const s = useStore.getState();
+    const src = turned(h.items, usePlaceFx.getState().rot);
+    const local = bounds(src.flatMap(i => footprint(i)));
+    const r = snapBox(s.project, [], local, p, snapOpts(alt));
+    const surfaces: Item[] = [];
+    const items = src.map(i => {
+      const position = { x: r4(i.position.x + r.delta.x), y: r4(i.position.y + r.delta.y) };
+      // Copies standing on the floor climb onto a bench or cart under them; riders keep their place on their carrier.
+      const top = i.elevation < STACK_TOL ? surfaceUnder(s.project, position, i) : null;
+      if (top && !surfaces.includes(top)) surfaces.push(top);
+      return { ...i, position, elevation: top ? r4(top.elevation + top.size.h) : i.elevation };
+    });
+    const bad = items.map(i => !!firstIssue(placementIssues(s.project, [i])));
+    const all = placementIssues(s.project, items);
+    const issue = issueText(firstIssue(all), all);
+    const b = bounds(items.flatMap(i => footprint(i)));
+    tick(r.guides, surfaces);
+    cursor(issue ? 'not-allowed' : 'copy');
+    setPaste({
+      items, bad, issue, guides: r.guides, gaps: r.gaps, plates: [], surfaces,
+      centre: { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 }, r: Math.hypot(b.x1 - b.x0, b.y1 - b.y0) / 2 + 0.35,
+    });
+  };
+
+  /** Drop the pasted copies as new items with fresh labels (one undo step). */
+  const dropPaste = (keep: boolean) => {
+    const g = pasteRef.current;
+    if (!g || !holdsCopy()) return;
+    if (g.issue) { sfx.invalid(); shakeFx(); return; }
+    commit(pasteAction(useStore.getState().project, g.items));
+    if (!keep) dropHeld();
+    else if (lastPt.current) updatePaste(lastPt.current.p, lastPt.current.alt);
+  };
+
+  /** A copy in hand answers the wheel, Q/E, right-click and Esc like a carried item. */
+  const armHeld = () => {
+    if (drag.current || !holdsCopy()) return;
+    hand.rotate = deg => usePlaceFx.getState().rotate(deg);
+    hand.secondary = hand.cancel = () => { dropHeld(); sfx.undo(); };
+  };
+
   /** Preview the carried items moved so the grab point follows the pointer. */
   const moveCarried = (d: ItemDrag, p: Vec2, alt: boolean) => {
     d.last = { p, alt };
@@ -248,22 +386,65 @@ export default function Interaction({ children }: { children?: ReactNode }) {
   };
 
   // Handlers read through a ref so window and DOM listeners always see the latest closures.
-  const latest = useRef({ updateGhost, placeAt, floorAt });
-  latest.current = { updateGhost, placeAt, floorAt };
+  const latest = useRef({ updateGhost, placeAt, floorAt, paintRow, updatePaste, armHeld });
+  latest.current = { updateGhost, placeAt, floorAt, paintRow, updatePaste, armHeld };
 
   useEffect(() => {
     lastGuides.current = '';
     lastSurface.current = '';
     usePlaceFx.getState().reset();
-    if (!placing) { setGhost(null); lastPt.current = null; return; }
+    if (!placing) { setGhost(null); setRow(null); lastPt.current = null; return; }
+    dropHeld();
     sfx.pick();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [placing]);
 
-  // Turning the ghost re-snaps it where it is.
+  // A pasted copy in hand: shown under the pointer at once, and the hand answers for it.
+  useEffect(() => {
+    lastGuides.current = '';
+    lastSurface.current = '';
+    usePlaceFx.getState().reset();
+    if (!held) { setPaste(null); if (!drag.current) clearHand(); return; }
+    sfx.pick();
+    armHeld();
+    const c = lastClient.current;
+    const p = c && floorAt(c.x, c.y, heldCopy());
+    if (p) updatePaste(p, false);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [held]);
+
+  // Pasted items stay inside the building; leaving for the site lets go of them.
+  useEffect(() => { if (!inHall() && holdsCopy()) dropHeld(); }, [view]);
+
+  // Turning the ghost re-snaps it where it is (and re-lays a row being painted).
   useEffect(() => usePlaceFx.subscribe((st, prev) => {
-    if (st.rot !== prev.rot && lastPt.current) latest.current.updateGhost(lastPt.current.p, lastPt.current.alt);
+    if (st.rot === prev.rot) return;
+    const L = latest.current, d = drag.current;
+    if (d?.kind === 'place' && d.active) {
+      if (d.at) L.updateGhost(d.at.p, d.at.alt);
+      if (d.last) L.paintRow(d, d.last, d.tight);
+    } else if (holdsCopy()) { if (lastPt.current) L.updatePaste(lastPt.current.p, lastPt.current.alt); }
+    else if (lastPt.current) L.updateGhost(lastPt.current.p, lastPt.current.alt);
   }), []);
+
+  // Shift tightens a row being painted without waiting for the pointer to move; the pointer is remembered for Ctrl+V.
+  useEffect(() => {
+    const el = get().gl.domElement;
+    const onShift = (e: KeyboardEvent) => {
+      const d = drag.current;
+      if (e.key !== 'Shift' || d?.kind !== 'place' || !d.active || !d.last || d.tight === e.shiftKey) return;
+      latest.current.paintRow(d, d.last, e.shiftKey);
+    };
+    const onPoint = (e: PointerEvent) => { if (e.target === el) lastClient.current = { x: e.clientX, y: e.clientY }; };
+    window.addEventListener('keydown', onShift);
+    window.addEventListener('keyup', onShift);
+    window.addEventListener('pointermove', onPoint, { passive: true });
+    return () => {
+      window.removeEventListener('keydown', onShift);
+      window.removeEventListener('keyup', onShift);
+      window.removeEventListener('pointermove', onPoint);
+    };
+  }, [get]);
 
   // Catalog rows dragged onto the canvas (HTML5 drag and drop).
   useEffect(() => {
@@ -318,6 +499,7 @@ export default function Interaction({ children }: { children?: ReactNode }) {
     setFb(null); setBox(null);
     lastGuides.current = '';
     lastSurface.current = '';
+    latest.current.armHeld();
     return d;
   };
 
@@ -326,6 +508,8 @@ export default function Interaction({ children }: { children?: ReactNode }) {
     const d = release();
     if (!d || d.kind !== 'item' || !d.ids.length) return;
     cancelGesture();
+    // Carried copies simply vanish; carried originals are removed.
+    if (d.dup) { useStore.getState().select(d.dup); sfx.undo(); return; }
     removeItems(d.ids);
   };
 
@@ -342,7 +526,7 @@ export default function Interaction({ children }: { children?: ReactNode }) {
   /** A quick, still right-click on an item opens the radial menu; a right-drag keeps panning the camera. */
   const onRightDown = (e: ThreeEvent<PointerEvent>) => {
     const s = useStore.getState();
-    if (!inHall() || s.view === 'walk' || s.tool !== 'select' || s.placing || drag.current) return;
+    if (!inHall() || s.view === 'walk' || s.tool !== 'select' || s.placing || holdsCopy() || drag.current) return;
     const id = itemIdOf(e.object);
     if (!id) return;
     e.stopPropagation();
@@ -366,7 +550,7 @@ export default function Interaction({ children }: { children?: ReactNode }) {
   const cancelCarried = () => {
     const d = release();
     if (!d) return;
-    if (d.kind === 'item') returnItems(d.ids);
+    if (d.kind === 'item') { returnItems(d.ids); if (d.dup) useStore.getState().select(d.dup); }
     else if (d.kind === 'rotate') returnItems([d.id]);
     sfx.undo();
   };
@@ -378,6 +562,17 @@ export default function Interaction({ children }: { children?: ReactNode }) {
       if (Math.hypot(ev.clientX - d.cx, ev.clientY - d.cy) < DRAG_PX) return;
       d.active = true;
       if (d.kind === 'item' && d.ids.length) {
+        if (d.dup) {
+          // Alt-drag: copies appear on the originals and travel; the originals stay put.
+          const a = duplicateAction(d.base, d.dup, { x: 0, y: 0 });
+          if (a) {
+            const st = useStore.getState();
+            st.preview(a.ops);
+            d.base = useStore.getState().project;
+            d.ids = a.items.map(i => i.id);
+            st.select(d.ids);
+          }
+        }
         fx.carried = d.ids;
         lastGuides.current = '';
         lastSurface.current = '';
@@ -387,12 +582,17 @@ export default function Interaction({ children }: { children?: ReactNode }) {
         sfx.pick();
       } else if (d.kind === 'rotate') hand.cancel = cancelCarried;
       else if (d.kind === 'box') hand.secondary = hand.cancel = () => { release(); };
+      else if (d.kind === 'place') hand.secondary = hand.cancel = cancelPaint;
     }
-    const p = latest.current.floorAt(ev.clientX, ev.clientY, d.kind === 'item' ? heldItems(d.base, d.ids) : null);
+    const holding = d.kind === 'item' ? heldItems(d.base, d.ids) : d.kind === 'place' ? heldAsset() : null;
+    const p = latest.current.floorAt(ev.clientX, ev.clientY, holding);
     if (!p) return;
     const s = useStore.getState();
     if (d.kind === 'item') {
-      if (d.ids.length) moveCarried(d, p, ev.altKey);
+      // Alt chose a copy at the press, so it does not also turn snapping off.
+      if (d.ids.length) moveCarried(d, p, d.dup ? false : ev.altKey);
+    } else if (d.kind === 'place') {
+      paintRow(d, p, ev.shiftKey);
     } else if (d.kind === 'box') {
       setBox({ a: d.start, b: p });
     } else if (d.kind === 'rotate') {
@@ -410,6 +610,18 @@ export default function Interaction({ children }: { children?: ReactNode }) {
     const d = release();
     if (!d) return;
     const s = useStore.getState();
+    if (d.kind === 'item' && d.dup && d.active) {
+      if (bad) { sfx.invalid(); cancelGesture(); s.select(d.dup); return; }
+      // The carried copies become new items in one undo step; the originals never moved.
+      const copies = s.project.items.filter(i => d.ids.includes(i.id));
+      cancelGesture();
+      if (!copies.length) return;
+      s.apply({ t: 'addItems', items: copies }, 'Duplicate');
+      s.select(copies.map(i => i.id));
+      dropFx(copies, ACCENT);
+      sfx.drop();
+      return;
+    }
     if (d.kind === 'item' || d.kind === 'rotate') {
       if (d.active) {
         const ids = d.kind === 'item' ? d.ids : [d.id];
@@ -434,6 +646,9 @@ export default function Interaction({ children }: { children?: ReactNode }) {
       if (!d.active && !d.shift) s.select([]);
     } else if (d.kind === 'place') {
       if (!d.active) latest.current.placeAt(d.shift);
+      else commitRow(d.shift, d.last);
+    } else if (d.kind === 'paste') {
+      if (!d.active) dropPaste(d.shift);
     }
   };
 
@@ -456,6 +671,7 @@ export default function Interaction({ children }: { children?: ReactNode }) {
     window.removeEventListener('pointercancel', onWinUp);
     fx.carried = [];
     clearHand();
+    if (holdsCopy()) dropHeld();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -472,7 +688,14 @@ export default function Interaction({ children }: { children?: ReactNode }) {
       if (isSiteAsset(s.placing)) return;
       const p = hitTop(e.ray, heldAsset());
       if (p) updateGhost(p, e.altKey);
-      begin({ ...base, kind: 'place' }, false);
+      // The camera holds still so a drag paints a row instead of panning.
+      begin({ ...base, kind: 'place', at: p ? { p, alt: e.altKey } : null, last: null, tight: e.shiftKey }, true);
+      return;
+    }
+    if (holdsCopy()) {
+      const p = hitTop(e.ray, heldCopy());
+      if (p) updatePaste(p, e.altKey);
+      begin({ ...base, kind: 'paste' }, false);
       return;
     }
     const id = itemIdOf(e.object);
@@ -488,13 +711,15 @@ export default function Interaction({ children }: { children?: ReactNode }) {
       } else if (!was) s.select(group);
       else if (s.selection.length > group.length) onClick = group;
       const sel = useStore.getState().selection;
-      const picked = s.project.items.filter(i => sel.includes(i.id) && !i.locked).map(i => i.id);
+      const movable = s.view !== 'walk';
+      // Alt-drag carries a copy, which a locked original may give too.
+      const dup = e.altKey && movable;
+      const picked = s.project.items.filter(i => sel.includes(i.id) && (dup || !i.locked)).map(i => i.id);
       // Whatever stands on a carried bench or cart travels with it.
       const ids = [...picked, ...ridersOf(s.project, picked)];
-      const movable = s.view !== 'walk';
       // Grab on the same plane the pointer will move on, so a held vise does not jump when it starts moving.
       const grab = hitTop(e.ray, heldItems(s.project, ids)) ?? start;
-      begin({ ...base, kind: 'item', start: grab, base: useStore.getState().project, ids: movable ? ids : [], onClick, last: null }, movable);
+      begin({ ...base, kind: 'item', start: grab, base: useStore.getState().project, ids: movable ? ids : [], onClick, last: null, dup: dup && ids.length ? ids : null }, movable);
       if (movable && e.nativeEvent.pointerType === 'touch') {
         // Long-press without moving: the radial menu, with the finger still down to slide onto a wedge.
         const d = drag.current as Drag | null; // set by begin() just above
@@ -523,6 +748,11 @@ export default function Interaction({ children }: { children?: ReactNode }) {
       if (p) updateGhost(p, e.altKey);
       return;
     }
+    if (holdsCopy()) {
+      const p = hitTop(e.ray, heldCopy());
+      if (p) updatePaste(p, e.altKey);
+      return;
+    }
     const id = itemIdOf(e.object);
     if (s.hover !== id) s.set({ hover: id });
     const locked = id && s.project.items.find(i => i.id === id)?.locked;
@@ -533,12 +763,13 @@ export default function Interaction({ children }: { children?: ReactNode }) {
     if (drag.current || !inHall()) return;
     if (useStore.getState().hover) useStore.getState().set({ hover: null });
     setGhost(null);
+    setPaste(null);
     cursor('auto');
   };
 
   const onDouble = (e: ThreeEvent<MouseEvent>) => {
     const s = useStore.getState();
-    if (!inHall() || s.view === 'walk' || s.placing || s.tool !== 'select') return;
+    if (!inHall() || s.view === 'walk' || s.placing || holdsCopy() || s.tool !== 'select') return;
     const id = itemIdOf(e.object);
     if (!id) return;
     e.stopPropagation();
@@ -554,9 +785,9 @@ export default function Interaction({ children }: { children?: ReactNode }) {
     begin({ cx: e.clientX, cy: e.clientY, active: false, shift: e.shiftKey, mod: false, pointerId: e.pointerId, kind: 'rotate', id: ringItem.id, centre: ringItem.position, a0: angleOf(ringItem.position, p), rot0: ringItem.rotation }, true);
   };
 
-  const showRing = !!ringItem && !ringItem.locked && !placing && view !== 'walk' && tool === 'select' && !fb;
+  const showRing = !!ringItem && !ringItem.locked && !placing && !held && view !== 'walk' && tool === 'select' && !fb;
   const ringR = ringItem ? Math.hypot(ringItem.size.w, ringItem.size.d) / 2 + 0.3 : 1;
-  const feedback: Feedback | null = placing && ghost ? { ...ghost, plates: [] } : fb;
+  const feedback: Feedback | null = row ? null : placing && ghost ? { ...ghost, plates: [] } : held && paste ? paste : fb;
   const size = Math.max(hall.width, hall.depth) * 20 + 200;
   const carriedBox = fb?.plates.length ? bounds(fb.plates.flatMap(p => footprint({ position: { x: p.x, y: p.y }, rotation: p.rot, size: { w: p.w, d: p.d, h: 0 } }))) : null;
   const ghostR = placing ? Math.hypot(placing.size.w, placing.size.d) / 2 + 0.35 : 1;
@@ -583,7 +814,46 @@ export default function Interaction({ children }: { children?: ReactNode }) {
         </group>
       )}
 
-      {placing && ghost && ghostItem && (
+      {placing && row && ghostItem && (
+        <>
+          {row.copies.map((c, k) => (
+            <group key={k} position={[c.pos.x, c.elev, c.pos.y]} rotation-y={rad(row.rot)}>
+              <group position-y={CARRY}>
+                <ItemModel item={ghostItem} ghost selected={false} hovered={false} />
+              </group>
+              <FootPlate p={{ x: 0, y: 0, rot: 0, w: placing.size.w, d: placing.size.d }} bad={c.bad} pad={0.03} />
+            </group>
+          ))}
+          {row.copies.length > 1 && (
+            <Html position={[row.tip.x, 0, row.tip.y]} style={{ pointerEvents: 'none' }} zIndexRange={[20, 0]}>
+              <div style={{ ...tag(row.ok ? ACCENT : WARN), transform: 'translate(14px, -30px)' }}>×{row.ok}</div>
+            </Html>
+          )}
+        </>
+      )}
+
+      {held && paste && (
+        <>
+          <group ref={shakeRef}>
+            {paste.items.map((it, k) => (
+              <group key={k} position={[it.position.x, it.elevation, it.position.y]} rotation-y={rad(it.rotation)}>
+                <group position-y={CARRY}>
+                  {heldModels[k] && <ItemModel item={heldModels[k]} ghost selected={false} hovered={false} />}
+                </group>
+                <FootPlate p={{ x: 0, y: 0, rot: 0, w: it.size.w, d: it.size.d }} bad={paste.bad[k]} pad={0.03} />
+              </group>
+            ))}
+          </group>
+          <RotateHint x={paste.centre.x} y={paste.centre.y} r={paste.r} color={paste.issue ? WARN : ACCENT} />
+          {paste.issue && (
+            <Html position={[paste.centre.x, 0.1, paste.centre.y]} center style={{ pointerEvents: 'none' }} zIndexRange={[20, 0]}>
+              <div style={{ ...tag(WARN), transform: 'translateY(-28px)' }}>{paste.issue}</div>
+            </Html>
+          )}
+        </>
+      )}
+
+      {placing && ghost && ghostItem && !row && (
         <>
           <group position={[ghost.pos.x, ghost.elev, ghost.pos.y]} rotation-y={rad(ghost.rot)}>
             <group ref={shakeRef}>

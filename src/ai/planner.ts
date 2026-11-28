@@ -4,6 +4,7 @@ import { bounds, dist, footprint, pointInPoly, polygonArea, polysOverlap, rect, 
 import { clipConvex, corridorWidth, defaultClearance } from '../analysis/checks';
 import { portPoint, routeFlows } from '../analysis/route';
 import { getAsset } from '../catalog/catalog';
+import { duplicateAction, lineUpAction } from '../core/actions';
 import { knownAssets, type Intent, type TargetRef } from './parse';
 import { isSiteIntent, proposeSite, type SiteOptions } from './sitePlanner';
 
@@ -30,6 +31,8 @@ export interface PlanProposal {
   scale?: 'site';
   /** The building a site proposal adds, moves or turns. */
   buildingId?: Id;
+  /** Panel to open once the proposal is applied. */
+  openPanel?: 'flow';
 }
 
 export interface PlanResult {
@@ -771,7 +774,144 @@ function proposeFlow(p: Project, flowId?: Id): PlanResult {
 
 // ---------------------------------------------------------------- entry point
 
-export function propose(intent: Intent, project: Project, opts: SiteOptions = {}): PlanResult {
+/** Checks for items an action moves, turns or adds: hard constraints fail, the corridor and access zones are reported. */
+function checkChanged(p: Project, ctx: Ctx, next: Item[], ops: Op[], exclude: Set<Id>): { checks: Check[]; penalty: number } {
+  const checks: Check[] = [];
+  let penalty = 0;
+  const hits: string[] = [];
+  next.forEach((n, k) => {
+    const others = next.filter((_, j) => j !== k).map(o => obstacle(o, p));
+    const ev = evaluate(ctx, n, exclude, others);
+    if (ev.fail) checks.push({ status: 'fail', text: `${tag(n)}: ${ev.fail}` });
+    penalty += ev.penalty;
+    hits.push(...ev.hits);
+  });
+  const corridor = corridorCheck(ctx, run(p, ops));
+  if (!corridor.ok) checks.push({ status: 'fail', text: 'Corridor too narrow' });
+  if (!checks.length) {
+    if (corridor.min !== null) checks.push({ status: 'pass', text: `Corridor stays ${m(corridor.min)}` });
+    checks.push(hits.length ? { status: 'warn', text: `Access zone overlaps ${[...new Set(hits)].slice(0, 3).join(', ')}` } : { status: 'pass', text: 'Access zone clear' });
+  }
+  return { checks, penalty };
+}
+
+// ---------------------------------------------------------------- duplicate
+
+function proposeDuplicate(p: Project, ids: Id[]): PlanResult {
+  const a = duplicateAction(p, ids);
+  if (!a) return { proposals: [], infeasible: { reason: 'That item is no longer in the layout.', suggestions: [] } };
+  const src = ids.map(id => p.items.find(i => i.id === id)).filter((x): x is Item => !!x);
+  const { checks, penalty } = checkChanged(p, buildCtx(p), a.items, a.ops, new Set());
+  return { proposals: [proposal(`Copy ${src.map(tag).join(', ')} as ${a.items.map(tag).join(', ')}`, a.ops, a.items, penalty, checks, src.map(i => i.id))] };
+}
+
+// ---------------------------------------------------------------- tidy
+
+const MOUNTED = (i: Item) => (i.elevation ?? 0) >= OVERHEAD;
+
+/** Closest point of a polygon's outline to p. */
+function closestOnPoly(pt: Vec2, poly: Vec2[]): Vec2 {
+  let best = poly[0], bd = Infinity;
+  for (let k = 0; k < poly.length; k++) {
+    const a = poly[k], b = poly[(k + 1) % poly.length];
+    const dx = b.x - a.x, dy = b.y - a.y, len2 = dx * dx + dy * dy || 1;
+    const t = Math.max(0, Math.min(1, ((pt.x - a.x) * dx + (pt.y - a.y) * dy) / len2));
+    const q = { x: a.x + dx * t, y: a.y + dy * t }, d = dist(pt, q);
+    if (d < bd) { bd = d; best = q; }
+  }
+  return best;
+}
+
+/** Which items a tidy request means: named ones, the selection, the room around a single selected item, or a named room. */
+function tidyTargets(p: Project, intent: Extract<Intent, { kind: 'tidy' }>, selection: Id[]): { items: Item[]; where?: string } {
+  const byIds = (ids: Id[]) => ids.map(id => p.items.find(i => i.id === id)).filter((x): x is Item => !!x);
+  if (intent.itemIds && intent.itemIds.length >= 2) return { items: byIds(intent.itemIds) };
+  const inZone = (z: Zone) => p.items.filter(i => pointInPoly(i.position, z.polygon));
+  if (intent.zoneId) {
+    const z = p.zones.find(x => x.id === intent.zoneId);
+    if (z) return { items: inZone(z), where: z.name };
+  }
+  const sel = byIds(selection);
+  if (sel.length >= 2) return { items: sel };
+  if (sel.length === 1) {
+    const z = p.zones.find(x => x.kind !== 'corridor' && x.polygon.length >= 3 && pointInPoly(sel[0].position, x.polygon));
+    if (z) return { items: inZone(z), where: z.name };
+  }
+  return { items: [] };
+}
+
+function proposeTidy(p: Project, intent: Extract<Intent, { kind: 'tidy' }>, selection: Id[]): PlanResult {
+  const { items: all, where } = tidyTargets(p, intent, selection);
+  const items = all.filter(i => !i.locked && !MOUNTED(i));
+  const rooms = p.zones.filter(z => z.kind !== 'corridor' && z.polygon.length >= 3 && p.items.some(i => pointInPoly(i.position, z.polygon)));
+  if (items.length < 2) {
+    return { proposals: [], infeasible: {
+      reason: all.length >= 2 ? 'Those items are locked.' : 'Select two or more items, or name a room.',
+      suggestions: rooms.slice(0, 3).map(z => `Tidy ${z.name}`),
+    } };
+  }
+  const ids = items.map(i => i.id);
+  const ctx = buildCtx(p);
+  const exclude = new Set(ids);
+  const xs = items.map(i => i.position.x), ys = items.map(i => i.position.y);
+  const alongX = Math.max(...xs) - Math.min(...xs) >= Math.max(...ys) - Math.min(...ys);
+  const c = { x: xs.reduce((s, v) => s + v, 0) / xs.length, y: ys.reduce((s, v) => s + v, 0) / ys.length };
+
+  // Face the nearest aisle: the front of an item (+y at 0°) turns towards the corridor side of the row.
+  let face: number | null = null, aisle = '';
+  let bestD = Infinity;
+  for (const z of p.zones.filter(z => z.kind === 'corridor' && z.polygon.length >= 3)) {
+    const q = closestOnPoly(c, z.polygon), d = dist(c, q);
+    if (d >= bestD) continue;
+    bestD = d; aisle = z.name;
+    const side = alongX ? q.y - c.y : q.x - c.x;
+    face = alongX ? (side >= 0 ? 0 : 180) : (side >= 0 ? 90 : 270);
+  }
+
+  const variant = (turn: number | null) => {
+    const turned = turn === null ? p : { ...p, items: p.items.map(i => (exclude.has(i.id) ? { ...i, rotation: turn } : i)) };
+    const lined = lineUpAction(turned, ids);
+    const pos = new Map<Id, Vec2>();
+    for (const op of lined?.ops ?? []) if (op.t === 'updateItems') for (const x of op.patches) if (x.patch.position) pos.set(x.id, x.patch.position);
+    const patches: { id: Id; patch: Partial<Item> }[] = [];
+    for (const i of items) {
+      const patch: Partial<Item> = {};
+      if (turn !== null && norm360(i.rotation) !== turn) patch.rotation = turn;
+      const at = pos.get(i.id);
+      if (at) patch.position = at;
+      if (Object.keys(patch).length) patches.push({ id: i.id, patch });
+    }
+    return patches;
+  };
+
+  const out: PlanProposal[] = [];
+  const seen = new Set<string>();
+  const options: { title: string; turn: number | null }[] = [
+    ...(face !== null ? [{ title: `Line up facing ${aisle || 'the aisle'}`, turn: face }] : []),
+    { title: 'Line up, keep rotation', turn: null },
+  ];
+  for (const o of options) {
+    const patches = variant(o.turn);
+    const key = JSON.stringify(patches);
+    if (!patches.length || seen.has(key)) continue;
+    seen.add(key);
+    const ops: Op[] = [{ t: 'updateItems', patches }];
+    const next = items.map(i => { const x = patches.find(q => q.id === i.id); return x ? { ...i, ...x.patch } : i; });
+    const changed = next.filter(n => patches.some(q => q.id === n.id));
+    const { checks, penalty } = checkChanged(p, ctx, next, ops, exclude);
+    const shift = Math.max(...next.map((n, k) => dist(n.position, items[k].position)));
+    checks.push({ status: 'info', text: `${items.length} items${where ? ` in ${where}` : ''}, largest shift ${m(shift)}` });
+    out.push(proposal(o.title, ops, changed, shift + 3 * penalty, checks, ids));
+  }
+  if (!out.length) return { proposals: [], infeasible: { reason: 'Already tidy.', suggestions: [] } };
+  out.sort((a, b) => Number(b.feasible) - Number(a.feasible));
+  return { proposals: out };
+}
+
+/** Planner options: the site climate for building proposals and the selection for "tidy this". */
+export type PlanOptions = SiteOptions & { selection?: Id[] };
+
+export function propose(intent: Intent, project: Project, opts: PlanOptions = {}): PlanResult {
   if (isSiteIntent(intent)) return proposeSite(intent, project, opts);
   const item = (id: Id) => project.items.find(i => i.id === id);
   switch (intent.kind) {
@@ -786,6 +926,8 @@ export function propose(intent: Intent, project: Project, opts: SiteOptions = {}
     }
     case 'align': return proposeAlign(project, intent.itemIds);
     case 'delete': return proposeDelete(project, intent.itemIds);
+    case 'duplicate': return proposeDuplicate(project, intent.itemIds);
+    case 'tidy': return proposeTidy(project, intent, opts.selection ?? []);
     case 'optimiseFlow': return proposeFlow(project, intent.flowId);
     case 'checkCorridor': return proposeCorridor(project, intent.zoneId);
     case 'unknown': return { proposals: [], infeasible: { reason: intent.reason, suggestions: intent.suggestions }, site: intent.site };

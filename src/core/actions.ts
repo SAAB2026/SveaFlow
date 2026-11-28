@@ -1,8 +1,11 @@
+import { create } from 'zustand';
 import { useStore, uid, type Op } from './store';
-import type { AssetDef, Id, Item, Project, Vec2 } from './types';
+import type { AssetDef, Building, Id, Item, Project, Vec2 } from './types';
 import { bounds, footprint } from './geometry';
 import { resolvedBuildings } from './site';
-import { buildingCentre, firstIssue, labelPrefix, nextLabel, placementIssues, prefixOf, snapBuilding } from './snap';
+import {
+  STACK_TOL, buildingCentre, firstIssue, isResting, labelPrefix, nextLabel, placementIssues, prefixOf, ridersOf, snapBuilding,
+} from './snap';
 import { CAD_ASSETS, CATALOG, getAsset } from '../catalog/catalog';
 import { isSiteAsset } from '../catalog/siteCatalog';
 import { buildingKey, dropFx, enterBuildingView, finishSpringBack, ringFx, toast } from '../render/fx/state';
@@ -91,12 +94,17 @@ function freeOffset(p: Project, src: Item[]): Vec2 {
 export function duplicateAction(p: Project, ids: Id[], offset?: Vec2): Action | null {
   const src = pick(p, ids);
   if (!src.length) return null;
-  const o = offset ?? freeOffset(p, src);
+  const copies = copiesOf(p, src, offset ?? freeOffset(p, src));
+  return { kind: 'duplicate', label: 'Duplicate', ops: [{ t: 'addItems', items: copies }], items: copies, select: copies.map(c => c.id) };
+}
+
+/** Items (from anywhere, e.g. the clipboard) as new items moved by `o`: fresh ids, next free labels, new groups. */
+function copiesOf(p: Project, src: Item[], o: Vec2): Item[] {
   const taken: Pick<Item, 'label'>[] = [...p.items];
   const shared = new Map<Id, number>();
   src.forEach(i => { if (i.groupId) shared.set(i.groupId, (shared.get(i.groupId) ?? 0) + 1); });
   const groups = new Map<Id, Id>();
-  const copies = src.map(i => {
+  return src.map(i => {
     let groupId: Id | undefined;
     if (i.groupId && (shared.get(i.groupId) ?? 0) > 1) {
       if (!groups.has(i.groupId)) groups.set(i.groupId, uid('g'));
@@ -110,7 +118,16 @@ export function duplicateAction(p: Project, ids: Id[], offset?: Vec2): Action | 
     taken.push(copy);
     return copy;
   });
-  return { kind: 'duplicate', label: 'Duplicate', ops: [{ t: 'addItems', items: copies }], items: copies, select: copies.map(c => c.id) };
+}
+
+/** Turn items about their common centre by `deg`, returning the turned copies. */
+export const turned = (items: Item[], deg: number): Item[] => (deg ? patched(items, rotatePatches(items, deg)) : items);
+
+/** Drop held copies where they now stand, as new items with fresh labels. */
+export function pasteAction(p: Project, placed: Item[]): Action | null {
+  if (!placed.length) return null;
+  const copies = copiesOf(p, placed, { x: 0, y: 0 });
+  return { kind: 'duplicate', label: 'Paste', ops: [{ t: 'addItems', items: copies }], items: copies, select: copies.map(c => c.id) };
 }
 
 /** Remove unlocked items and drop them from every flow that visits them, in one step. */
@@ -264,3 +281,126 @@ export function removeBuilding(id: Id): boolean {
 }
 
 export const enterBuilding = (id: Id) => { enterBuildingView(id); sfx.pick(); };
+
+// ---- clipboard and the copy in hand ----
+
+/** Items copied with positions relative to their common centre, or a whole building. */
+export type Clip = { kind: 'items'; items: Item[] } | { kind: 'building'; building: Building };
+
+/**
+ * `clip` is what Ctrl+C or Ctrl+X took; `held` is a copy following the pointer (a paste or a duplicated building),
+ * dropped with a click by the interaction layer of the matching view.
+ */
+export const useClip = create<{ clip: Clip | null; held: Clip | null }>(() => ({ clip: null, held: null }));
+
+export const dropHeld = () => { if (useClip.getState().held) useClip.setState({ held: null }); };
+
+/** The selection with its groups and whatever rests on it, centred on the origin. A copy resting on something left behind lands on the floor. */
+export function clipItems(p: Project, ids: Id[]): Clip | null {
+  const sel = withGroups(p.items, ids);
+  const src = pick(p, [...sel, ...ridersOf(p, sel)]);
+  if (!src.length) return null;
+  const c = centreOf(src);
+  const own: Project = { ...p, items: src };
+  const items = src.map(i => {
+    const onCopy = i.elevation >= STACK_TOL && isResting(own, i);
+    const elevation = !onCopy && isResting(p, i) ? 0 : i.elevation;
+    return {
+      ...i, locked: false, elevation, position: { x: r4(i.position.x - c.x), y: r4(i.position.y - c.y) },
+      size: { ...i.size }, props: { ...i.props }, provenance: { ...i.provenance },
+    };
+  });
+  return { kind: 'items', items };
+}
+
+const itemsName = (items: Item[]) => (items.length === 1 ? items[0].name : `${items.length} items`);
+
+export function copyItems(ids: Id[]): boolean {
+  const c = clipItems(now(), ids);
+  if (!c || c.kind !== 'items') return false;
+  useClip.setState({ clip: c });
+  toast(`Copied ${itemsName(c.items)}`);
+  sfx.snap();
+  return true;
+}
+
+/** Copy, then remove the originals in one undo step. */
+export function cutItems(ids: Id[]): boolean {
+  const p = now();
+  const c = clipItems(p, ids);
+  if (!c || c.kind !== 'items') return false;
+  useClip.setState({ clip: c });
+  const sel = withGroups(p.items, ids);
+  if (commit(removeAction(p, [...sel, ...ridersOf(p, sel)]))) toast('Cut · Ctrl+V to paste');
+  return true;
+}
+
+export function copyBuilding(id: Id): boolean {
+  const b = resolvedBuildings(now()).find(x => x.id === id);
+  if (!b) return false;
+  useClip.setState({ clip: { kind: 'building', building: b } });
+  toast(`Copied ${b.name}`);
+  sfx.snap();
+  return true;
+}
+
+export function cutBuilding(id: Id): boolean {
+  return copyBuilding(id) && removeBuilding(id);
+}
+
+/** A name not yet used on the site: "Workshop" -> "Workshop 2", "Workshop 2" -> "Workshop 3". */
+function nextName(p: Project, name: string): string {
+  const base = name.replace(/\s+\d+$/, '') || name;
+  const taken = new Set(p.buildings.map(b => b.name));
+  let n = 2;
+  while (taken.has(`${base} ${n}`)) n++;
+  return `${base} ${n}`;
+}
+
+/** A building copy with fresh ids for it, its items, rooms and flows, and the next free name. */
+export function cloneBuilding(p: Project, b: Building): Building {
+  const ids = new Map<Id, Id>();
+  const groups = new Map<Id, Id>();
+  const items = b.doc.items.map(i => {
+    const id = uid('it');
+    ids.set(i.id, id);
+    let groupId = i.groupId;
+    if (groupId) { if (!groups.has(groupId)) groups.set(groupId, uid('g')); groupId = groups.get(groupId); }
+    return { ...i, id, groupId, position: { ...i.position }, size: { ...i.size }, props: { ...i.props }, provenance: { ...i.provenance } };
+  });
+  const flows = b.doc.flows.map(f => ({
+    ...f, id: uid('f'), steps: f.steps.filter(st => ids.has(st.itemId)).map(st => ({ ...st, itemId: ids.get(st.itemId)! })),
+  }));
+  const zones = b.doc.zones.map(z => ({ ...z, id: uid('z'), polygon: z.polygon.map(v => ({ ...v })) }));
+  return { ...b, id: uid('b'), name: nextName(p, b.name), origin: { ...b.origin }, doc: { ...b.doc, items, flows, zones } };
+}
+
+const insideView = (v: string) => v === 'plan' || v === 'orbit';
+
+/** Put the clipboard in hand at the pointer: items inside a building, a building on the site. */
+export function paste(): boolean {
+  const c = useClip.getState().clip;
+  const s = useStore.getState();
+  if (!c || s.view === 'walk') return false;
+  finishSpringBack();
+  if (c.kind === 'items') {
+    if (!insideView(s.view)) { toast('Open a building to paste'); return true; }
+    s.set({ placing: null, tool: 'select' });
+    useClip.setState({ held: { kind: 'items', items: c.items } });
+  } else {
+    if (s.view !== 'site') { toast('Paste buildings on the site'); return true; }
+    s.set({ placing: null, tool: 'select' });
+    useClip.setState({ held: { kind: 'building', building: cloneBuilding(s.project, c.building) } });
+  }
+  return true;
+}
+
+/** A copy of a building in hand, to drop on a free spot. */
+export function duplicateBuilding(id: Id): boolean {
+  const s = useStore.getState();
+  const b = resolvedBuildings(now()).find(x => x.id === id);
+  if (!b) return false;
+  s.set({ placing: null, tool: 'select' });
+  useClip.setState({ held: { kind: 'building', building: cloneBuilding(s.project, b) } });
+  return true;
+}
