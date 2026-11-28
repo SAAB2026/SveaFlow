@@ -47,13 +47,14 @@ export default function App() {
   const started = useStore(s => s.started);
   const toast = useStore(s => s.toast);
   const [nav, setNav] = useState(false);
+  const [rail, setRail] = useState(true);
   useShortcuts();
   useShareLink();
   return (
-    <div className="app" data-theme={theme} data-nav={nav ? 'open' : undefined}>
+    <div className="app" data-theme={theme} data-nav={nav ? 'open' : undefined} data-rail={rail ? undefined : 'closed'}>
       <div className="stage"><Safe name="Scene"><Scene /></Safe></div>
       {nav && <div className="nav-scrim" onClick={() => setNav(false)} aria-hidden />}
-      <Catalog />
+      <Catalog rail={rail} onRail={() => setRail(r => !r)} />
       <button className="nav-toggle icon-btn float" aria-label={nav ? 'Close library' : 'Open library'} aria-expanded={nav} onClick={() => setNav(n => !n)}>
         {nav ? <X size={18} aria-hidden /> : <Menu size={18} aria-hidden />}
       </button>

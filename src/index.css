@@ -140,11 +140,30 @@ button, input { font: inherit; color: inherit; }
 @keyframes pop { from { opacity: 0; transform: scale(.96) translateY(-4px); } }
 @keyframes rise { from { opacity: 0; transform: translate(-50%, 8px); } }
 
+/* Library retract tab: part of the sidebar, middle of its right edge; the panel slides softly */
+@property --sidebar-w { syntax: '<length>'; inherits: true; initial-value: 280px; }
+.app { transition: --sidebar-w 280ms cubic-bezier(.2, .8, .2, 1); }
+.app > aside[aria-label='Sidebar'] { width: 280px; transition: transform 280ms cubic-bezier(.2, .8, .2, 1); }
+.app[data-rail='closed'] { --sidebar-w: 0px; --stage-left: 0px; }
+.app[data-rail='closed'] > aside[aria-label='Sidebar'] { transform: translateX(-100%); box-shadow: none; }
+.rail-tab {
+  position: absolute; top: 50%; left: 100%; transform: translateY(-50%);
+  display: grid; place-items: center; width: 18px; height: 56px; padding: 0; margin-left: -1px;
+  border: 1px solid var(--line); border-left: 0; border-radius: 0 10px 10px 0;
+  background: inherit; background-color: var(--sb-bg, var(--sidebar)); color: var(--muted); cursor: pointer;
+  transition: color var(--fast), width var(--fast) var(--ease);
+}
+.rail-tab:hover { color: var(--ink); width: 22px; }
+.app[data-rail='closed'] .rail-tab { margin-left: 0; width: 22px; box-shadow: var(--shadow); }
+.rail-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .app, .app > aside[aria-label='Sidebar'] { transition: none; } }
+
 /* Library toggle, small screens only */
 .nav-toggle, .nav-scrim { display: none; }
 
 @media (max-width: 760px) {
   :root { --stage-left: 0px; }
+  .rail-tab { display: none; }
   .nav-toggle { display: inline-grid; position: absolute; top: 10px; left: 10px; z-index: 46; width: 40px; height: 40px; transition: left var(--med) var(--ease); }
   .app[data-nav='open'] .nav-toggle { left: calc(min(var(--sidebar-w, 280px), 100vw - 56px) + 10px); }
   .nav-scrim { display: block; position: absolute; inset: 0; z-index: 44; background: rgba(15, 23, 42, .28); }

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
-import { Search, ChevronRight, Upload, FileImage, Loader2, X, Sparkles, SearchX } from 'lucide-react';
+import { Search, ChevronLeft, ChevronRight, Upload, FileImage, Loader2, X, Sparkles, SearchX } from 'lucide-react';
 import { useStore } from '../core/store';
 import type { AssetDef, Category } from '../core/types';
 import { CATALOG, CAD_ASSETS, SEARCH_KEYWORDS, getAsset } from '../catalog/catalog';
@@ -81,7 +81,7 @@ interface Peek { asset: AssetDef; top: number }
 const Thumb = ({ asset, size }: { asset: AssetDef; size: number }) =>
   isSiteAsset(asset) ? <SiteTile asset={asset} size={size} /> : <AssetThumb asset={asset} size={size} />;
 
-export default function Catalog() {
+export default function Catalog({ rail = true, onRail }: { rail?: boolean; onRail?: () => void } = {}) {
   const library = useStore(st => st.project.library);
   // The world view zooms out past the site, so it offers the site library too.
   const onSite = useStore(st => st.view === 'site' || st.view === 'world');
@@ -263,6 +263,13 @@ export default function Catalog() {
       <header className={s.brand}>
         <ProjectMenu />
       </header>
+
+      {onRail && (
+        <button className="rail-tab" data-chrome aria-label={rail ? 'Hide library' : 'Show library'} title={rail ? 'Hide library' : 'Show library'}
+          aria-expanded={rail} onClick={onRail}>
+          {rail ? <ChevronLeft size={15} aria-hidden /> : <ChevronRight size={15} aria-hidden />}
+        </button>
+      )}
 
       <div className={s.tabs} data-tab={tab} role="tablist" aria-label="Sidebar view">
         <button role="tab" aria-selected={tab === 'library'} className={`${s.tab} ${tab === 'library' ? s.tabOn : ''}`} onClick={() => set({ sidebarTab: 'library' })}>Library</button>
