@@ -136,7 +136,7 @@ async function reflex(id: number, acts: Act[], sp: Spec | null, t0: number, text
 /** Spoken when the brain cannot be reached at all; local commands keep working. */
 export const OFFLINE_LINE = 'No connection. Basic commands only.';
 
-async function none(id: number, text: string, suggestions: string[], t0: number, line = 'Say again.') {
+async function none(id: number, text: string, suggestions: string[], t0: number, line = quiet ? 'Try again.' : 'Say again.') {
   if (id !== seq) return;
   J().set({ route: 'none', gesture: 'shake' });
   lat({ total: now() - t0 });
@@ -278,6 +278,12 @@ async function brain(id: number, text: string, t0: number) {
     noteTurn(text, 'not understood');
     if (unreachable) await none(id, text, suggestionsFor(text), t0, OFFLINE_LINE);
     else await none(id, text, suggestionsFor(text), t0);
+    return;
+  }
+
+  if (!spoken.length && !results.length) {
+    // The model neither acted nor answered: offer the nearest commands instead of a bare retry.
+    await none(id, text, suggestionsFor(text), t0);
     return;
   }
 
