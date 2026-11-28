@@ -489,8 +489,10 @@ function PilotCard({ asked, onPick, onUndone, onClose }: { asked: Asked; onPick:
   const edits = depth - asked.mark;
   // A request he could not take ends in nearby commands, never a dead end.
   const lost = !busy && route === 'none';
-  const text = (lost ? reply.replace(/\s*Try:.*$/, '') : reply) || (busy ? '' : error ?? '');
-  const failed = !reply && !!text;
+  // A failed brain call shows in red and can be retried.
+  const broke = !busy && !!error && route !== 'brain';
+  const text = (lost ? reply.replace(/\s*Try:.*$/, '') : reply) || (broke ? error : '');
+  const failed = broke;
   const near = useMemo(
     () => (lost ? closest(said || asked.text, project, { view, theme }, 3).map(x => x.phrase) : []),
     [lost, said, asked.text, project, view, theme],
@@ -509,8 +511,9 @@ function PilotCard({ asked, onPick, onUndone, onClose }: { asked: Asked; onPick:
       </header>
       {shown.length > 0 && <div className={s.pilotSteps}><Steps steps={shown} /></div>}
       {text && <p className={s.reply} data-error={failed || undefined} aria-live="polite">{text}</p>}
-      {(near.length > 0 || (!busy && edits > 0)) && (
+      {(near.length > 0 || broke || (!busy && edits > 0)) && (
         <div className={s.pilotFoot}>
+          {broke && <button type="button" className={s.chip} onClick={() => onPick(asked.text)}>Retry</button>}
           {near.map(q => <button key={q} type="button" className={s.chip} onClick={() => onPick(q)}>{q}</button>)}
           {!busy && edits > 0 && (
             <button type="button" className={s.undo} onClick={undo}><Undo2 size={13} aria-hidden />Undo</button>
