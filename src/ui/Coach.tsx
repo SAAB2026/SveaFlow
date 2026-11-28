@@ -52,7 +52,8 @@ export default function Coach() {
         const r = document.querySelector('[aria-label="Working day"]')?.getBoundingClientRect();
         x = r ? r.left + 16 : innerWidth / 2 - 90; y = (r?.top ?? innerHeight - 60) - 44;
       }
-      setCur({ h, x: Math.max(8, Math.min(x, innerWidth - 320)), y: Math.max(8, Math.min(y, innerHeight - 44)) });
+      // Below the top bar, so a hint never sits on its buttons.
+      setCur({ h, x: Math.max(8, Math.min(x, innerWidth - 320)), y: Math.max(64, Math.min(y, innerHeight - 44)) });
       clearTimeout(timer);
       timer = setTimeout(hide, 6000);
     };

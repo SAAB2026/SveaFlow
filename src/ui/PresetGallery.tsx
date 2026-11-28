@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { create } from 'zustand';
-import { ArrowRight, X } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { useStore } from '../core/store';
 import { buildingFootprint, resolvedBuildings } from '../core/site';
 import { rect } from '../core/geometry';
@@ -9,6 +9,7 @@ import { PRESETS, getPreset } from '../data/presets';
 import { siteShowcase } from '../render/scene/pose';
 import type { Project, SiteElement, Vec2 } from '../core/types';
 import s from './PresetGallery.module.css';
+import CloseButton from './CloseButton';
 
 // Preset gallery: ready-made sites shown as crisp isometric minis of their real data.
 
@@ -164,7 +165,7 @@ export default function PresetGallery() {
       <div ref={dialog} className={s.dialog} role="dialog" aria-modal="true" aria-labelledby="pg-title">
         <header className={s.head}>
           <h2 id="pg-title" className={s.title}>Select Presets</h2>
-          <button className={s.close} onClick={close} aria-label="Close"><X size={18} aria-hidden /></button>
+          <CloseButton onClick={close} />
         </header>
         <div className={s.grid}>
           {cards.map(({ p, project }, i) => {
