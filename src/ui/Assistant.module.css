@@ -22,8 +22,6 @@
 @keyframes turn { to { transform: rotate(360deg); } }
 .input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font: inherit; font-size: 17px; color: var(--ink); }
 .input::placeholder { color: var(--muted); }
-.close { flex: none; border: 0; background: transparent; color: var(--muted); border-radius: 8px; padding: 6px; display: grid; place-items: center; cursor: pointer; }
-.close:hover { background: var(--line); color: var(--ink); }
 
 .chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
 .chip {
@@ -109,7 +107,7 @@
   box-shadow: 0 6px 20px rgba(15, 23, 42, .1);
   animation: pop .22s cubic-bezier(.2, .8, .2, 1);
 }
-.pilotHead { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pilotHead { display: flex; align-items: center; gap: 8px; min-width: 0; margin-right: -6px; }
 .pilotMark {
   flex: none; width: 24px; height: 24px; border-radius: 999px; display: grid; place-items: center;
   color: var(--accent); background: var(--accent-soft);
@@ -118,13 +116,10 @@
 @keyframes breathe { 50% { box-shadow: 0 0 0 4px var(--accent-soft); } }
 .pilotName { flex: none; font-weight: 700; }
 .pilotAsk { flex: 1; min-width: 0; text-align: right; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.steps { list-style: none; margin: 0; padding: 0 0 0 32px; display: flex; flex-direction: column; gap: 3px; }
-.step { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); line-height: 1.35; }
-.step svg { flex: none; }
-.step[data-status='done'] svg { color: var(--ok); }
-.step[data-status='failed'] { color: var(--warn); }
-.step[data-status='doing'] { color: var(--ink); }
-.reply { margin: 0; padding-left: 32px; font-size: 14px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+/* Steps come from the cam's caption (same component and look); the card only indents them under the mark. */
+.pilotSteps { padding-left: 32px; min-width: 0; }
+.reply { margin: 0; padding-left: 32px; font-size: 14px; font-weight: 500; line-height: 1.45; color: var(--ink); overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto; }
+.reply[data-error] { color: var(--warn); }
 .pilotFoot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-left: 32px; }
 .undo {
   display: inline-flex; align-items: center; gap: 5px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Check, X } from 'lucide-react';
 import { create } from 'zustand';
 import { useJarvis, type ReasonStep } from '../contract';
+import { useAskCard } from '../../ui/handoff';
 import s from './JarvisPanel.module.css';
 
 // What the pilot hears and says: a speech bubble beside his cam, or a pill above the walk chips in walk view.
@@ -9,6 +10,8 @@ import s from './JarvisPanel.module.css';
 
 const QUIET_MS = 4000;
 const GAP = 10;
+/** Timings are for development only, and only with ?debug in the address. */
+const DEBUG = import.meta.env.DEV && typeof location !== 'undefined' && /[?&]debug/.test(location.search);
 
 /** Captions closed by hand, and whether one is on screen (so Esc knows there is something to close). */
 const useCaption = create<{ closed: boolean; shown: boolean }>(() => ({ closed: false, shown: false }));
@@ -85,7 +88,8 @@ function useShownSteps(max: number): ReasonStep[] {
   return steps.filter(st => !echoes(st, reply) && (working || !reply || st.status === 'failed')).slice(-max);
 }
 
-function Steps({ steps }: { steps: ReasonStep[] }) {
+/** Reasoning lines, one style wherever the pilot shows his work (cam bubble, walk pill, Ask). */
+export function Steps({ steps }: { steps: ReasonStep[] }) {
   if (!steps.length) return null;
   return (
     <ul className={s.steps} aria-label="Steps">
@@ -114,7 +118,9 @@ function Reply() {
 export function Announcer() {
   const reply = useJarvis(j => j.reply);
   const error = useJarvis(j => j.error);
-  return <p className="sr-only" aria-live="polite">{reply || error || ''}</p>;
+  // The Ask card announces its own reply.
+  const ask = useAskCard(a => a.on);
+  return <p className="sr-only" aria-live="polite">{ask ? '' : reply || error || ''}</p>;
 }
 
 function Latency() {
@@ -151,7 +157,9 @@ export function Bubble() {
   // What was heard stays up, muted, until the reply replaces it.
   const words = partial || (!reply && !error && phase !== 'idle' ? heardText : '');
   const closed = useCaption(c => c.closed);
-  const shown = !quiet && !closed && !!(words || reply || error || steps.length);
+  // While the Ask card shows his work, the caption would only repeat it.
+  const ask = useAskCard(a => a.on);
+  const shown = !ask && !quiet && !closed && !!(words || reply || error || steps.length);
   useEscCloses(shown);
   return (
     <div className={s.bubble} data-hidden={shown ? undefined : ''}>
@@ -159,7 +167,7 @@ export function Bubble() {
       {words && <Words text={words} live={!!partial} />}
       <Steps steps={steps} />
       <Reply />
-      {import.meta.env.DEV && <Latency />}
+      {DEBUG && <Latency />}
     </div>
   );
 }
@@ -205,7 +213,9 @@ export function WalkPill() {
   const closed = useCaption(c => c.closed);
   const bottom = useAnchor(pickWalk, 16);
   const words = partial || (!reply && !error && phase !== 'idle' ? heardText : '');
-  const shown = !quiet && !closed && !!(words || reply || error || steps.length);
+  // While the Ask card shows his work, the caption would only repeat it.
+  const ask = useAskCard(a => a.on);
+  const shown = !ask && !quiet && !closed && !!(words || reply || error || steps.length);
   useEscCloses(shown);
   if (!shown) return null;
   return (

@@ -17,7 +17,9 @@ import { bottleneck } from '../analysis/station';
 import { heard as hear, useJarvis } from '../jarvis/contract';
 import { startJarvis } from '../jarvis/index';
 import Helmet from '../jarvis/ui/Helmet';
-import { useHandoff, clearHandoff } from './handoff';
+import { Steps } from '../jarvis/ui/Captions';
+import CloseButton from './CloseButton';
+import { useHandoff, clearHandoff, useAskCard } from './handoff';
 import s from './Assistant.module.css';
 
 /** Examples that show the range: placing with judgement, questions, simulation, views and tidying. */
@@ -32,9 +34,6 @@ function hallExamples(p: Project): string[] {
     'Tidy this room',
   ];
 }
-
-/** The pilot's cam is unfolded on screen (folded, it shows as a round avatar). */
-const camOpen = () => typeof document !== 'undefined' && !!document.querySelector('section[data-pilot]:not([data-avatar])');
 
 /**
  * Requests the single-item planner cannot do justice to go straight to the pilot: questions, several items
@@ -232,8 +231,8 @@ function Palette() {
     if (!j.smart || !j.enabled) return false;
     startJarvis();
     j.set({ reply: '' });
-    // Typed requests stay silent unless the pilot's cam is open.
-    hear(query, true, { silent: !camOpen() });
+    // Typed requests are answered on screen only; spoken ones keep his voice.
+    hear(query, true, { silent: true });
     if (useJarvis.getState().heard !== query.trim()) return false;
     preview(null);
     setResult(null);
@@ -350,7 +349,12 @@ function Palette() {
         </p>
       )}
       {asked && !result && (
-        <PilotCard asked={asked} onPick={refill} onUndone={() => setAsked(a => (a ? { ...a, mark: useStore.getState().past.length } : a))} />
+        <PilotCard
+          asked={asked}
+          onPick={refill}
+          onUndone={() => setAsked(a => (a ? { ...a, mark: useStore.getState().past.length } : a))}
+          onClose={() => { setAsked(null); input.current?.focus(); }}
+        />
       )}
       {result && (
         <div className={s.results}>
@@ -426,7 +430,7 @@ function Palette() {
           spellCheck={false}
           autoComplete="off"
         />
-        <button type="button" className={s.close} onClick={close} aria-label="Close"><X size={16} /></button>
+        <CloseButton onClick={close} />
       </form>
 
       <div className={s.below}>
@@ -465,10 +469,16 @@ function Palette() {
 }
 
 /** The pilot's live work on a typed request: the question, his reasoning steps and his reply, with undo for his edits. */
-function PilotCard({ asked, onPick, onUndone }: { asked: Asked; onPick: (q: string) => void; onUndone: () => void }) {
+function PilotCard({ asked, onPick, onUndone, onClose }: { asked: Asked; onPick: (q: string) => void; onUndone: () => void; onClose: () => void }) {
   const said = useJarvis(j => j.heard);
   const steps = useJarvis(j => j.steps);
   const reply = useJarvis(j => j.reply);
+  const error = useJarvis(j => j.error);
+  // The cam's caption bubble stands down while this card shows the same work.
+  useEffect(() => {
+    useAskCard.setState({ on: true });
+    return () => useAskCard.setState({ on: false });
+  }, []);
   const phase = useJarvis(j => j.phase);
   const route = useJarvis(j => j.route);
   const depth = useStore(st => st.past.length);
@@ -481,7 +491,8 @@ function PilotCard({ asked, onPick, onUndone }: { asked: Asked; onPick: (q: stri
   const edits = depth - asked.mark;
   // A request he could not take ends in nearby commands, never a dead end.
   const lost = !busy && route === 'none';
-  const text = lost ? reply.replace(/\s*Try:.*$/, '') : reply;
+  const text = (lost ? reply.replace(/\s*Try:.*$/, '') : reply) || (busy ? '' : error ?? '');
+  const failed = !reply && !!text;
   const near = useMemo(
     () => (lost ? closest(said || asked.text, project, { view, theme }, 3).map(x => x.phrase) : []),
     [lost, said, asked.text, project, view, theme],
@@ -494,22 +505,12 @@ function PilotCard({ asked, onPick, onUndone }: { asked: Asked; onPick: (q: stri
     <section className={s.pilot} aria-label="Pilot" aria-busy={busy}>
       <header className={s.pilotHead}>
         <span className={s.pilotMark} data-busy={busy || undefined}><Helmet size={15} /></span>
-        <span className={s.pilotName}>Pilot</span>
-        <span className={s.pilotAsk}>{said || asked.text}</span>
+        <span className={s.pilotName}>{busy ? 'Thinking' : 'Pilot'}</span>
+        <span className={s.pilotAsk} title={said || asked.text}>{said || asked.text}</span>
+        <CloseButton onClick={onClose} />
       </header>
-      {shown.length > 0 && (
-        <ol className={s.steps}>
-          {shown.map(st => (
-            <li key={st.id} className={s.step} data-status={st.status}>
-              {st.status === 'doing' ? <LoaderCircle size={12} className={s.spin} aria-hidden />
-                : st.status === 'done' ? <Check size={12} strokeWidth={3} aria-hidden /> : <X size={12} strokeWidth={3} aria-hidden />}
-              <span>{st.text}</span>
-              <span className="sr-only">{st.status === 'doing' ? 'in progress' : st.status === 'done' ? 'done' : 'failed'}</span>
-            </li>
-          ))}
-        </ol>
-      )}
-      {text && <p className={s.reply} aria-live="polite">{text}</p>}
+      {shown.length > 0 && <div className={s.pilotSteps}><Steps steps={shown} /></div>}
+      {text && <p className={s.reply} data-error={failed || undefined} aria-live="polite">{text}</p>}
       {(near.length > 0 || (!busy && edits > 0)) && (
         <div className={s.pilotFoot}>
           {near.map(q => <button key={q} type="button" className={s.chip} onClick={() => onPick(q)}>{q}</button>)}
