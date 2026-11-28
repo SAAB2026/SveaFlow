@@ -160,7 +160,7 @@ export function buildAirfield() {
   return makeProject({
     id: 'preset-airfield', name: 'Airfield & flight test',
     site: { width: W, depth: D, elements, flows },
-    location: where(58.4, 15.68, 'East Götaland'),
+    location: where(58.24, 15.86, 'East Götaland'),
     buildings: [
       building('b_mx', 'Maintenance hangar', 'hangar', P(400, 322), '#0b5fff', maintenanceHangar()),
       building('b_shelter', 'Aircraft shelter', 'hangar', P(540, 322), '#64748b', shelter()),
@@ -177,6 +177,6 @@ export const airfield: Preset = {
   tagline: 'Runway, hangars, engine-run pen',
   story: 'Finished aircraft are towed out, run up and flown.',
   next: 'mro',
-  location: { lat: 58.4, lon: 15.68, name: 'East Götaland' },
+  location: { lat: 58.24, lon: 15.86, name: 'East Götaland' },
   build: buildAirfield,
 };

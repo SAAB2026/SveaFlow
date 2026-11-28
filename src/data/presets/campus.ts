@@ -300,7 +300,7 @@ export function buildCampus() {
   return makeProject({
     id: 'preset-campus', name: 'Fighter assembly campus',
     site: { width: W, depth: D, elements, flows },
-    location: where(58.41, 15.62, 'East Götaland'),
+    location: where(58.285, 15.41, 'East Götaland'),
     buildings: [
       building('b_fal', 'Final assembly', 'assembly', P(170, 30), '#0b5fff', finalAssembly()),
       building('b_sb', 'Section build', 'assembly', P(24, 30), '#7c3aed', sectionHall()),
@@ -318,6 +318,6 @@ export const campus: Preset = {
   tagline: 'Section build, takt line, paint',
   story: 'Sections from 24 jigs become a finished aircraft one takt at a time.',
   next: 'airfield',
-  location: { lat: 58.41, lon: 15.62, name: 'East Götaland' },
+  location: { lat: 58.285, lon: 15.41, name: 'East Götaland' },
   build: buildCampus,
 };

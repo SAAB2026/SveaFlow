@@ -111,7 +111,7 @@ export default function Walls() {
   return (
     <group>
       <group ref={group}>
-        <mesh geometry={geo.body} renderOrder={see ? 8 : 0} ref={m => { m?.layers.enable(SHADOW_LAYER); }}>
+        <mesh name="walls" geometry={geo.body} renderOrder={see ? 8 : 0} ref={m => { m?.layers.enable(SHADOW_LAYER); }}>
           {plan
             ? <meshBasicMaterial key="plan" color={pal.plan} toneMapped={false} />
             : <meshStandardMaterial key={see ? 'see' : 'solid'} color={pal.body} roughness={0.92} metalness={0}
@@ -119,14 +119,14 @@ export default function Walls() {
                 ref={(m: THREE.MeshStandardMaterial | null) => { if (m) patchLook(m); }} />}
         </mesh>
         {geo.cap && !walk && (
-          <mesh geometry={geo.cap} renderOrder={see ? 9 : 0}>
+          <mesh name="wall-tops" geometry={geo.cap} renderOrder={see ? 9 : 0}>
             <meshBasicMaterial color={plan ? pal.plan : pal.cap} transparent={see} opacity={op} depthWrite={!see} toneMapped={false}
               ref={(m: THREE.MeshBasicMaterial | null) => { if (m) patchLookFlat(m); }} />
           </mesh>
         )}
       </group>
       {geo.sills && (
-        <mesh geometry={geo.sills} renderOrder={2}>
+        <mesh name="door-sills" geometry={geo.sills} renderOrder={2}>
           <meshBasicMaterial vertexColors toneMapped={false} polygonOffset polygonOffsetFactor={-2} polygonOffsetUnits={-2} />
         </mesh>
       )}

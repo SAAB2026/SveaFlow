@@ -122,3 +122,10 @@
   .panel *, .panel *::before, .peek { transition: none !important; animation: none !important; }
   .spin { animation: spin 1s linear infinite !important; }
 }
+
+.spark { margin-left: 2px; color: var(--accent); opacity: .8; flex: none; }
+.empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 28px 12px; color: var(--muted); font-size: 12.5px; text-align: center; }
+.empty p { margin: 0; overflow-wrap: anywhere; }
+.askBtn { height: 28px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--accent); font-size: 12px; font-weight: 600; cursor: pointer; transition: background .15s; }
+.askBtn:hover { background: var(--accent-soft); }
+.askBtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

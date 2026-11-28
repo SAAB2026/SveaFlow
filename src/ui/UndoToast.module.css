@@ -1,0 +1,17 @@
+.toast {
+  position: absolute; left: var(--stage-mid); bottom: 88px; z-index: 71; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 8px; max-width: min(420px, calc(100vw - 32px));
+  padding: 6px 6px 6px 16px; border-radius: 999px; font-size: 13px;
+  background: var(--ink); color: var(--bg); box-shadow: var(--shadow-lg);
+  animation: undoIn 160ms ease-out;
+}
+.label { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dot { opacity: .5; }
+.btn {
+  display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 12px; border: 0; border-radius: 999px;
+  background: var(--accent); color: var(--accent-ink, #fff); font: inherit; font-weight: 600; cursor: pointer;
+}
+.btn:hover { filter: brightness(1.1); }
+.btn:focus-visible { outline: 2px solid var(--bg); outline-offset: 2px; }
+@keyframes undoIn { from { opacity: 0; transform: translate(-50%, 6px); } }
+@media (prefers-reduced-motion: reduce) { .toast { animation: none; } }

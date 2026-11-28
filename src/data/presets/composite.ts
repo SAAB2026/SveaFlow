@@ -107,7 +107,7 @@ export function buildComposite() {
   return makeProject({
     id: 'preset-composite', name: 'Composite parts plant',
     site: { width: W, depth: D, elements, flows },
-    location: where(57.71, 11.95, 'West Coast'),
+    location: where(57.90, 12.38, 'West Coast'),
     buildings: [
       building('b_comp', 'Composite hall', 'composite', P(20, 20), '#0ea5e9', compositeHall()),
       building('b_wh', 'Warehouse', 'warehouse', P(130, 20), '#d97706', templateDoc('warehouse')),
@@ -123,6 +123,6 @@ export const composite: Preset = {
   tagline: 'Layup, autoclave, ultrasonic scan',
   story: 'Skins and spars are laid up, cured and scanned before assembly.',
   next: 'campus',
-  location: { lat: 57.71, lon: 11.95, name: 'West Coast' },
+  location: { lat: 57.90, lon: 12.38, name: 'West Coast' },
   build: buildComposite,
 };

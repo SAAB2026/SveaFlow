@@ -5,7 +5,7 @@ import { where, type Preset } from './kit';
 
 export function buildWorkshop() {
   const p = sampleSite();
-  return { ...p, site: { ...p.site, location: where(57.78, 14.16, 'Småland') } };
+  return { ...p, site: { ...p.site, location: where(57.66, 14.46, 'Småland') } };
 }
 
 export const workshop: Preset = {
@@ -14,6 +14,6 @@ export const workshop: Preset = {
   tagline: 'Measured from the drawing',
   story: 'Machined parts leave the workshop for assembly and paint.',
   next: 'composite',
-  location: { lat: 57.78, lon: 14.16, name: 'Småland' },
+  location: { lat: 57.66, lon: 14.46, name: 'Småland' },
   build: buildWorkshop,
 };

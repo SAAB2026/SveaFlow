@@ -113,7 +113,7 @@ export default function Floor() {
         <planeGeometry args={[hall.width + DROP * 2, hall.depth + DROP * 2]} />
         <meshBasicMaterial color="#000000" alphaMap={drop} transparent opacity={pal.drop} depthWrite={false} toneMapped={false} />
       </mesh>
-      <mesh position={[cx, -SLAB / 2, cz]} raycast={() => {}}>
+      <mesh name="floor" position={[cx, -SLAB / 2, cz]} raycast={() => {}}>
         <boxGeometry args={[hall.width, SLAB, hall.depth]} />
         <meshBasicMaterial attach="material-0" color={pal.side} toneMapped={false} />
         <meshBasicMaterial attach="material-1" color={pal.side} toneMapped={false} />

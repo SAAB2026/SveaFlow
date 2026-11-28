@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import { sceneRef } from '../render/sceneRef';
-import { SHADOW_LAYER } from '../render/scene/Shadows';
 import { useStore } from '../core/store';
 import { downloadBlob } from './download';
 
@@ -79,39 +78,21 @@ function prune(o: THREE.Object3D, cloned: THREE.Material[]): THREE.Object3D | nu
   return keep ? c : null;
 }
 
-const close = (a: number, b: number) => Math.abs(a - b) <= Math.max(0.05, b * 0.02);
+/** Stable mesh names set by the hall renderer (Walls.tsx, Floor.tsx), shown with readable names in the file. */
+const HALL_PARTS: Record<string, string> = { walls: 'Walls', 'wall-tops': 'Wall tops', 'door-sills': 'Door sills', floor: 'Floor slab' };
 
 /** Names an engineer can find in any glTF viewer: equipment labels, buildings, walls, floor. */
-function nameNodes(root: THREE.Object3D, hall: { width: number; depth: number } | null) {
+function nameNodes(root: THREE.Object3D) {
   const st = useStore.getState();
   const labels = new Map(st.project.items.map(i => [i.id, i.label || i.name]));
   const buildings = new Map(st.project.buildings.map(b => [b.id, b.name]));
   const insideItem = (o: THREE.Object3D) => { for (let x: THREE.Object3D | null = o; x; x = x.parent) if (x.userData?.itemId) return true; return false; };
-  const box = new THREE.Box3(), size = new THREE.Vector3();
-  root.updateMatrixWorld(true);
   root.traverse(o => {
     const itemId = o.userData?.itemId as string | undefined;
     const buildingId = o.userData?.buildingId as string | undefined;
     if (itemId && labels.has(itemId)) { o.name = labels.get(itemId)!; return; }
     if (buildingId && buildings.has(buildingId)) { o.name = buildings.get(buildingId)!; return; }
-    const m = o as THREE.Mesh;
-    if (!hall || !m.isMesh || o.name || insideItem(o)) return;
-    const g = m.geometry as THREE.BufferGeometry & { parameters?: { width?: number; depth?: number } };
-    if (g.type === 'BoxGeometry' && g.parameters && close(g.parameters.width ?? 0, hall.width) && close(g.parameters.depth ?? 0, hall.depth)) {
-      o.name = 'Floor slab';
-      return;
-    }
-    if (!m.layers.isEnabled(SHADOW_LAYER)) return;
-    size.copy(box.setFromObject(m).getSize(size));
-    if (size.x < hall.width * 0.9 || size.z < hall.depth * 0.9) return;
-    o.name = 'Walls';
-    // Walls.tsx: the cap sits beside the body; door and gate sills one level up.
-    const shell = o.parent;
-    if (!shell || shell === root) return;
-    for (const s of shell.children) if (s !== o && (s as THREE.Mesh).isMesh && !s.name) s.name = 'Wall tops';
-    for (const s of shell.parent && shell.parent !== root ? shell.parent.children : []) {
-      if (s !== shell && (s as THREE.Mesh).isMesh && !s.name && materialsOf(s as THREE.Mesh).some(mat => mat.vertexColors)) s.name = 'Door sills';
-    }
+    if ((o as THREE.Mesh).isMesh && HALL_PARTS[o.name] && !insideItem(o)) o.name = HALL_PARTS[o.name];
   });
 }
 
@@ -135,7 +116,7 @@ export async function exportGlb() {
     if (c) root.add(c);
   }
   if (!root.children.length) { st.set({ toast: 'Nothing to export in this view' }); return; }
-  nameNodes(root, siteLevel ? null : st.project.hall);
+  nameNodes(root);
 
   try {
     const result = await new GLTFExporter().parseAsync(root, { binary: true, onlyVisible: true });

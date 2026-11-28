@@ -22,6 +22,10 @@ import VRButton from './ui/VRButton';
 import JigFocus from './ui/JigFocus';
 import Coach from './ui/Coach';
 import Insights from './ui/Insights';
+import ViewCube from './ui/ViewCube';
+import MiniMap from './ui/MiniMap';
+import UndoToast from './ui/UndoToast';
+import SiteTools from './ui/SiteTools';
 import { useShortcuts } from './ui/useShortcuts';
 import { useAutosave } from './services/useAutosave';
 const ImportPlan = lazy(() => import('./ui/ImportPlan'));
@@ -72,6 +76,10 @@ export default function App() {
       <Safe name="JigFocus"><JigFocus /></Safe>
       <Safe name="Coach"><Coach /></Safe>
       <Safe name="Insights"><Insights /></Safe>
+      <Safe name="ViewCube"><ViewCube /></Safe>
+      <Safe name="MiniMap"><MiniMap /></Safe>
+      <Safe name="UndoToast"><UndoToast /></Safe>
+      <Safe name="SiteTools"><SiteTools /></Safe>
       <Safe name="Jump"><Suspense fallback={null}><Jump /></Suspense></Safe>
       {!started && <StartScreen />}
       {toast && <div className="toast" role="status" key={toast}>{toast}</div>}

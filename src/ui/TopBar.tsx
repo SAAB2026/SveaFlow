@@ -138,7 +138,7 @@ export default function TopBar() {
             <span className="txt">Ask</span>
           </button>
         )}
-        <div className={showShare ? 'tr-slot' : 'tr-slot ghost'}><ExportMenu /></div>
+        <div className={showShare ? 'tr-slot' : 'tr-slot ghost'}><ExportMenu folded={!showShare} /></div>
         <OverflowMenu folded={folded} onPresent={startTour} onAsk={ask} onShare={() => document.querySelector<HTMLButtonElement>('.tr-slot.ghost button[aria-haspopup]')?.click()} />
       </div>
     </>

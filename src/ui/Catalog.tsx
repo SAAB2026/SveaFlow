@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
-import { Search, ChevronRight, Upload, FileImage, Loader2, X } from 'lucide-react';
+import { Search, ChevronRight, Upload, FileImage, Loader2, X, Sparkles, SearchX } from 'lucide-react';
 import { useStore } from '../core/store';
 import type { AssetDef, Category } from '../core/types';
-import { CATALOG, CAD_ASSETS } from '../catalog/catalog';
+import { CATALOG, CAD_ASSETS, SEARCH_KEYWORDS, getAsset } from '../catalog/catalog';
+import { useHotbar } from './Hotbar';
 import { sizeClass, SIZE_HINT } from '../analysis/status';
-import { siteGroups, isSiteAsset, moverOf, type SiteGroupId } from '../catalog/siteCatalog';
+import { siteGroups, isSiteAsset, moverOf, siteKeywords, type SiteGroupId } from '../catalog/siteCatalog';
 import { importCadFile, type CadStage } from '../import/cad';
 import { needsRehydrate, rehydrateImportedAssets } from '../import/assetStore';
 import AssetThumb from '../render/AssetThumb';
@@ -12,13 +13,13 @@ import ProjectMenu from './ProjectMenu';
 import Outliner, { SiteTile } from './Outliner';
 import s from './Catalog.module.css';
 
-type GroupId = 'cad' | 'machines' | 'jigs' | 'products' | 'benches' | 'storage' | 'robots' | 'logistics' | SiteGroupId;
-const GROUPS: { id: Exclude<GroupId, SiteGroupId>; name: string }[] = [
+type GroupId = 'suggested' | 'recent' | 'cad' | 'machines' | 'jigs' | 'products' | 'benches' | 'storage' | 'robots' | 'logistics' | SiteGroupId;
+const GROUPS: { id: Exclude<GroupId, SiteGroupId | 'suggested' | 'recent'>; name: string }[] = [
   { id: 'cad', name: 'CAD' }, { id: 'machines', name: 'Machines' }, { id: 'jigs', name: 'Jigs' }, { id: 'products', name: 'Aircraft' },
   { id: 'benches', name: 'Benches' }, { id: 'storage', name: 'Storage' }, { id: 'robots', name: 'Robots' },
   { id: 'logistics', name: 'Logistics' },
 ];
-const GROUP_OF: Record<Category, Exclude<GroupId, 'cad' | SiteGroupId>> = {
+const GROUP_OF: Record<Category, Exclude<GroupId, 'cad' | 'suggested' | 'recent' | SiteGroupId>> = {
   machine: 'machines', utility: 'machines', jig: 'jigs', bench: 'benches', storage: 'storage', cabinet: 'storage',
   generic: 'storage', robot: 'robots', safety: 'robots', transport: 'logistics', product: 'products',
 };
@@ -39,6 +40,41 @@ function sizeText(a: { size: { w: number; d: number } }, withH?: number) {
 const sourceTag = (a: AssetDef) =>
   a.provenance.source === 'cad' || a.model.kind === 'glb' ? 'CAD' : a.provenance.source === 'catalog' ? '' : a.provenance.source === 'drawing' ? 'Drawing' : 'Custom';
 
+/** Lowercase and strip diacritics, so "fras" finds "fräs". */
+const fold = (x: string) => x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+/** True when a is within one edit (insert, delete, substitute, swap) of b. */
+function near(a: string, b: string) {
+  if (a === b) return true;
+  const d = a.length - b.length;
+  if (Math.abs(d) > 1) return false;
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  if (d === 0) return a.slice(i + 1) === b.slice(i + 1) || (a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2));
+  return d > 0 ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
+}
+/** Every query word must appear in the text or be a near typo of one of its words. */
+function matches(hay: string, query: string) {
+  const words = hay.split(/[^a-z0-9]+/).filter(Boolean);
+  return query.split(/\s+/).filter(Boolean).every(w =>
+    hay.includes(w) || (w.length >= 4 && words.some(h => near(w, h) || (h.length > w.length && near(w, h.slice(0, w.length))))));
+}
+
+const SUGGEST: Record<string, string[]> = {
+  jig: ['tool-cart', 'parts-rack', 'work-platform', 'person'],
+  machine: ['cabinet', 'person', 'bin', 'trolley'],
+  utility: ['person', 'cabinet', 'bin', 'trolley'],
+  bench: ['cabinet', 'trolley', 'bin', 'person'],
+  storage: ['pallet', 'forklift', 'person', 'trolley'],
+  cabinet: ['bench', 'person', 'bin', 'trolley'],
+  transport: ['pallet', 'rack', 'person', 'bin'],
+  robot: ['person', 'bin', 'cabinet', 'pallet'],
+  product: ['jig-wing', 'work-platform', 'tool-cart', 'person'],
+  safety: ['bench', 'cabinet', 'bin', 'trolley'],
+  generic: ['bench', 'cabinet', 'person', 'bin'],
+};
+const SITE_SUGGEST = ['site-parking', 'site-dock', 'site-tree', 'site-container'];
+const SPARK = 'Suggested for the selection';
+
 interface Peek { asset: AssetDef; top: number }
 
 const Thumb = ({ asset, size }: { asset: AssetDef; size: number }) =>
@@ -50,6 +86,9 @@ export default function Catalog() {
   const onSite = useStore(st => st.view === 'site' || st.view === 'world');
   const placing = useStore(st => st.placing);
   const tab = useStore(st => st.sidebarTab);
+  const selKey = useStore(st => st.project.items.filter(i => st.selection.includes(i.id)).map(i => i.assetId).join('|'));
+  const siteSel = useStore(st => st.selection.length > 0 && st.project.buildings.some(b => st.selection.includes(b.id)));
+  const recentIds = useHotbar(h => (onSite ? h.lists.site : h.lists.building));
   const set = useStore(st => st.set);
   const apply = useStore(st => st.apply);
 
@@ -113,9 +152,11 @@ export default function Catalog() {
     scroller.current?.querySelector<HTMLElement>(`[data-asset="${CSS.escape(placing.id)}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [placing, tab]);
 
+  const searching = q.trim().length > 0;
   const groups = useMemo(() => {
-    const t = q.trim().toLowerCase();
-    const match = (a: AssetDef, g: string) => !t || a.name.toLowerCase().includes(t) || a.category.includes(t) || g.toLowerCase().includes(t);
+    const t = fold(q.trim());
+    const match = (a: AssetDef, g: string) =>
+      !t || matches(fold(`${a.name} ${a.category} ${g} ${isSiteAsset(a) ? siteKeywords(a) : SEARCH_KEYWORDS[a.id] ?? ''}`), t);
     if (onSite) return siteGroups().map(g => ({ ...g, items: g.items.filter(a => match(a, g.name)) })).filter(g => g.items.length > 0);
     const seen = new Set<string>();
     const cad = [...CAD_ASSETS, ...library].filter(a => !seen.has(a.id) && !!seen.add(a.id));
@@ -124,7 +165,29 @@ export default function Catalog() {
       return { ...g, items: pool.filter(a => match(a, g.name)) };
     }).filter(g => g.items.length > 0);
   }, [library, q, onSite]);
-  const searching = q.trim().length > 0;
+
+  // Suggested (needs a selection) and Recent sit above the groups; both hide while searching.
+  const top = useMemo(() => {
+    if (searching) return [];
+    const lookup = (ids: string[]) => ids.map(id => getAsset(id, library) ?? siteGroups().flatMap(g => g.items).find(a => a.id === id)).filter((a): a is AssetDef => !!a);
+    const out: { id: 'suggested' | 'recent'; name: string; items: AssetDef[] }[] = [];
+    const sug: string[] = [];
+    if (onSite) { if (siteSel) sug.push(...SITE_SUGGEST); }
+    else if (selKey) {
+      const own = new Set(selKey.split('|'));
+      for (const id of own) {
+        const c = getAsset(id, library)?.category;
+        for (const x of (c && SUGGEST[c]) || []) if (!own.has(x) && !sug.includes(x)) sug.push(x);
+      }
+    }
+    const items = lookup(sug).slice(0, 4);
+    if (items.length) out.push({ id: 'suggested', name: 'Suggested', items });
+    const used = new Set(items.map(a => a.id));
+    const rec = lookup(recentIds).filter(a => !used.has(a.id)).slice(0, 4);
+    if (rec.length) out.push({ id: 'recent', name: 'Recent', items: rec });
+    return out;
+  }, [searching, onSite, siteSel, selKey, library, recentIds]);
+  const allGroups = [...top, ...groups];
 
   const toast = (msg: string) => {
     set({ toast: msg });
@@ -223,13 +286,14 @@ export default function Catalog() {
           </label>
 
           <div className={s.scroll} ref={scroller} onScroll={hidePeek}>
-            {groups.map(g => {
+            {allGroups.map(g => {
               const open = searching || !closed.has(g.id);
               return (
                 <section key={g.id} className={s.group}>
                   <button className={`${s.groupHead} ${open ? s.open : ''}`} onClick={() => toggle(g.id)} aria-expanded={open}>
                     <ChevronRight size={14} className={s.chev} />
                     <span>{g.name}</span>
+                    {g.id === 'suggested' && <Sparkles size={12} className={s.spark} aria-label={SPARK} />}
                   </button>
                   {open && g.items.map(a => {
                     const mover = !!moverOf(a.id);
@@ -256,6 +320,13 @@ export default function Catalog() {
                 </section>
               );
             })}
+            {searching && groups.length === 0 && (
+              <div className={s.empty}>
+                <SearchX size={18} aria-hidden="true" />
+                <p>Nothing matches “{q.trim()}”.</p>
+                <button className={s.askBtn} onClick={() => set({ modal: 'assistant' })}>Ask instead</button>
+              </div>
+            )}
           </div>
         </>
       ) : (

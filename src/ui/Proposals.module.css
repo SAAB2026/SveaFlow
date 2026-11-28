@@ -1,6 +1,6 @@
 .drawer { position: absolute; top: 66px; right: 16px; max-height: calc(100% - 100px); overflow-y: auto; width: 300px; display: flex; flex-direction: column; background: var(--panel, #fff); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 6px 24px rgba(15,23,42,.08); font-size: 13px; color: var(--ink); z-index: 20; animation: slideIn 180ms ease-out; }
 :global([data-theme="dark"]) .drawer { background: #141820; }
-@keyframes slideIn { from { transform: translateX(16px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes slideIn { from { transform: translateX(12px); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .drawer { animation: none; } }
 .head { display: flex; align-items: center; justify-content: space-between; padding: 14px 14px 10px 16px; font-weight: 600; font-size: 15px; }
 .iconBtn { border: 0; background: transparent; color: var(--muted); cursor: pointer; border-radius: 8px; padding: 4px; display: grid; place-items: center; }

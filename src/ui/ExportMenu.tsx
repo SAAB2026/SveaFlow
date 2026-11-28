@@ -11,7 +11,8 @@ import s from './ExportMenu.module.css';
 
 const slug = (n: string) => n.trim().replace(/[^\w-]+/g, '_').replace(/^_+|_+$/g, '') || 'plan';
 
-export default function ExportMenu() {
+/** `folded`: the trigger is hidden (Share lives in the More menu) and only the menu it opens is shown. */
+export default function ExportMenu({ folded = false }: { folded?: boolean } = {}) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -69,7 +70,7 @@ export default function ExportMenu() {
 
   return (
     <div className={s.wrap} ref={ref}>
-      <button className={s.btn} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(o => !o)}>
+      <button className={s.btn} aria-haspopup="menu" aria-expanded={open} aria-hidden={folded || undefined} tabIndex={folded ? -1 : undefined} onClick={() => setOpen(o => !o)}>
         <Share size={15} aria-hidden /> Share
       </button>
       {open && (

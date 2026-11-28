@@ -98,7 +98,7 @@ export function buildMro() {
   return makeProject({
     id: 'preset-mro', name: 'MRO hangar',
     site: { width: W, depth: D, elements, flows },
-    location: where(59.62, 16.55, 'Mälaren Valley'),
+    location: where(59.72, 16.24, 'Mälaren Valley'),
     buildings: [
       building('b_mro', 'MRO hangar', 'hangar', P(20, 20), '#0b5fff', mroHangar()),
       building('b_stores', 'Stores', 'warehouse', P(155, 20), '#d97706', templateDoc('warehouse')),
@@ -114,6 +114,6 @@ export const mro: Preset = {
   tagline: 'Three bays: strip, inspect, return',
   story: 'Aircraft come back for strip, inspection and a quick return to the line.',
   next: 'workshop',
-  location: { lat: 59.62, lon: 16.55, name: 'Mälaren Valley' },
+  location: { lat: 59.72, lon: 16.24, name: 'Mälaren Valley' },
   build: buildMro,
 };

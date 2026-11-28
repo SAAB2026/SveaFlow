@@ -72,3 +72,25 @@ export const buildingKindOf = (assetId: string): BuildingKind | null => {
   const id = templateIdOf(assetId);
   return (id && TEMPLATES.find(t => t.id === id)?.kind) || null;
 };
+
+/** Extra search terms for site assets (Swedish and common synonyms). */
+export const SITE_KEYWORDS: Record<string, string> = {
+  'site-tree': 'träd tree',
+  'site-parking': 'parkering p-plats bil parking car',
+  'site-container': 'container frakt shipping',
+  'site-dock': 'lastkaj lastbrygga kaj lossning dock loading ramp',
+  'site-truck': 'lastbil lastbilar truck lorry',
+  'site-forklift': 'truck gaffeltruck gaffel forklift',
+  'site-agv': 'agv autonom truck automated guided vehicle',
+  'site-tugger': 'dragtåg tugger tåg train',
+  'site-person': 'person operatör människa gångväg walker',
+  'site-aircraft': 'flygplan aircraft plane taxi',
+};
+const BUILDING_WORDS: Record<string, string> = {
+  workshop: 'verkstad workshop', assembly: 'montering monteringshall assembly', warehouse: 'lager lagerbyggnad warehouse',
+  office: 'kontor office', paint: 'lackering målning paint', utility: 'teknik utility', hangar: 'hangar hall', composite: 'komposit composite',
+};
+export const siteKeywords = (a: Pick<AssetDef, 'id'>): string => {
+  const k = buildingKindOf(a.id);
+  return SITE_KEYWORDS[a.id] ?? (k ? `byggnad hall building ${BUILDING_WORDS[k] ?? ''}` : '');
+};

@@ -122,7 +122,10 @@ test('product journey', async ({ page }) => {
   await expect.poll(() => S(page, 's => s.project.proposals.length')).toBeGreaterThanOrEqual(1);
   await page.screenshot({ path: `${SHOTS}/j9-versions.png` });
   await drawer.getByRole('button', { name: 'Close' }).click();
-  await page.getByRole('button', { name: /Share/ }).click();
+  // Share sits in the top-right cluster on wide screens and folds into the More menu on narrower ones.
+  const share = page.getByRole('button', { name: /^Share/ });
+  if (await share.isVisible().catch(() => false)) await share.click();
+  else { await page.getByRole('button', { name: 'More' }).click(); await page.getByRole('menuitem', { name: /Share/ }).click(); }
   const [dl] = await Promise.all([
     page.waitForEvent('download', { timeout: 15_000 }),
     page.getByRole('menuitem', { name: /Project file/ }).click(),

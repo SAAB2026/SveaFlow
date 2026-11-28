@@ -9,7 +9,9 @@ import { patchLookFlat } from './look/patchLook';
 import { useLens } from './look/lensStore';
 import { zoneNameRect } from './scene/Zones';
 import { useAnalysis } from '../analysis/useAnalysis';
-import { allStatuses, clearanceSides, corridorStretches, STATUS_COLOR, type Status } from '../analysis/status';
+import { allStatuses, clearanceSides, corridorStretches, sizeClass, REASON_ICON, REASON_LABEL, STATUS_COLOR, type ItemStatus, type Status } from '../analysis/status';
+import { stationLoad } from '../analysis/station';
+import { icons } from 'lucide-react';
 
 // Categorical overlays: colour and shape say ok / tight / blocked. No numbers in the default view.
 
@@ -305,6 +307,54 @@ function Pill({ item, selected, named, dark, plan }: { item: Item; selected: boo
   );
 }
 
+// ---------------------------------------------------------------- hover peek
+
+const PEEK_DELAY = 350;
+const PEEK_WORD: Record<Status, string> = { ok: 'Ready', tight: 'Tight', blocked: 'Blocked' };
+
+/** Compact card over an item the pointer has rested on: name, status, size class, station load. */
+function HoverPeek({ item, status, dark, plan }: { item: Item; status: ItemStatus | undefined; dark: boolean; plan: boolean }) {
+  const [on, setOn] = useState(false);
+  useEffect(() => { const r = requestAnimationFrame(() => setOn(true)); return () => cancelAnimationFrame(r); }, []);
+  const project = useStore(s => s.project);
+  const load = useMemo(() => stationLoad(project, item.id), [project, item.id]);
+  const st = status?.status ?? 'ok';
+  const color = STATUS_COLOR[st];
+  const at: [number, number, number] = plan
+    ? [item.position.x, item.elevation + item.size.h, bounds(footprint(item)).y0]
+    : [item.position.x, item.elevation + item.size.h + 0.12, item.position.y];
+  const util = load ? Math.min(1, load.utilisation) : 0;
+  const barColor = load && load.utilisation > 1 ? STATUS_COLOR.blocked : load && load.utilisation > 0.85 ? STATUS_COLOR.tight : ACCENT;
+  return (
+    <Html position={at} zIndexRange={[9, 0]} style={{ pointerEvents: 'none' }}>
+      <div role="status" style={{
+        ...pillStyle(dark), flexDirection: 'column', alignItems: 'stretch', gap: 6, padding: '8px 10px', borderRadius: 12, minWidth: 150,
+        transform: 'translate(-50%, calc(-100% - 38px))', opacity: on ? 1 : 0, transition: 'opacity 120ms ease-out',
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <span style={chipStyle(false, dark)}>{item.label}</span>
+          <span style={{ fontWeight: 600 }}>{item.name}</span>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '1px 7px', borderRadius: 999, background: color, color: '#fff', fontWeight: 650, fontSize: 10.5 }}>
+            {PEEK_WORD[st]}
+          </span>
+          {(status?.reasons ?? []).map(r => {
+            const Icon = icons[REASON_ICON[r]];
+            return <span key={r} title={REASON_LABEL[r]} style={{ display: 'inline-flex' }}><Icon size={13} color={color} aria-label={REASON_LABEL[r]} /></span>;
+          })}
+          <span style={{ marginLeft: 'auto', opacity: 0.6, fontWeight: 600 }}>{sizeClass(item)}</span>
+        </div>
+        {load && (
+          <div style={{ height: 4, borderRadius: 2, background: dark ? 'rgba(255,255,255,.12)' : '#e6eaf0', overflow: 'hidden' }} aria-label="Station load">
+            <div style={{ width: `${Math.max(4, util * 100)}%`, height: '100%', background: barColor, borderRadius: 2 }} />
+          </div>
+        )}
+      </div>
+    </Html>
+  );
+}
+
 type Bands = Record<Status, { fill: number[]; edge: number[] }>;
 const BAND_Y = 0.03;
 
@@ -317,6 +367,14 @@ export default function Overlays() {
   const dark = useStore(s => s.theme === 'dark');
   const { conflicts } = useAnalysis();
   const plan = view === 'plan';
+  const busy = useStore(s => s.gestureBase !== null || s.placing !== null);
+  const [peekId, setPeekId] = useState<string | null>(null);
+  useEffect(() => {
+    setPeekId(null);
+    if (!hover || busy) return;
+    const t = window.setTimeout(() => setPeekId(hover), PEEK_DELAY);
+    return () => window.clearTimeout(t);
+  }, [hover, busy]);
   const orthoLive = useThree(s => (s.camera as THREE.OrthographicCamera).isOrthographicCamera === true);
 
   // Plan zoom in quarter-octave steps, so pills keep a steady pixel size without re-laying out every frame.
@@ -426,6 +484,9 @@ export default function Overlays() {
     <group>
       {showLabels && <PlanLabels labels={visibleLabels} mpp={mpp} dark={dark} />}
       {view !== 'walk' && pills.map(p => <Pill key={p.item.id} item={p.item} selected={p.selected} named={p.named} dark={dark} plan={plan} />)}
+      {view !== 'walk' && peekId && peekId === hover && !busy && !selection.includes(peekId) && !document.body.dataset.presenting && byId.get(peekId) && (
+        <HoverPeek key={peekId} item={byId.get(peekId)!} status={statuses.get(peekId)} dark={dark} plan={plan} />
+      )}
       {view !== 'walk' && badges.map(b => <Badge key={b.item.id} item={b.item} status={b.status} dark={dark} />)}
 
       <Lines segs={selSegs} color={ACCENT} opacity={0.75} onTop lens />
