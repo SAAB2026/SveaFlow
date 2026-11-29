@@ -67,6 +67,15 @@ export function opLabel(ops: Op | Op[]): string {
   return OP_LABEL[first.t] ?? 'Edit';
 }
 
+/** Ops that only move between buildings: navigation, which stays out of undo history. */
+const isNavigation = (ops: Op | Op[]) => {
+  const list = Array.isArray(ops) ? ops : [ops];
+  return list.length > 0 && list.every(o => o.t === 'enterBuilding');
+};
+
+/** `p` seen from building `id` (as it was when that history step was taken). */
+const within = (p: Project, id: Id) => (id === p.activeBuildingId ? p : enterBuilding(p, id));
+
 export interface Ghost { items: Item[]; label: string }
 
 interface State {
@@ -96,8 +105,13 @@ interface State {
   sidebarTab: 'library' | 'hall';
   focus: { kind: 'zone' | 'item' | 'building' | 'hall' | 'pose'; id?: string; t: number; pose?: { position: [number, number, number]; target: [number, number, number] } } | null; // camera target request
   muted: boolean;
+  /** Deck shown and edited in a multi-deck building (null: the top deck). A view setting, outside history and files. */
+  activeLevel: number | null;
 
-  /** One history step. `merge` folds it into the previous step when that one has the same label (a held key's repeats). */
+  /**
+   * One history step. `merge` folds it into the previous step when that one has the same label (a held key's repeats).
+   * Moving between buildings is not a step: it leaves undo and redo as they are.
+   */
   apply: (ops: Op | Op[], label?: string, merge?: boolean) => void;
   /** Live edit without a history entry (drag in progress). Call endGesture when done. */
   preview: (ops: Op | Op[]) => void;
@@ -105,14 +119,23 @@ interface State {
   endGesture: (label?: string) => void;
   /** Move through history by n steps (negative = undo). */
   travel: (n: number) => void;
+  /** Undo and redo land in the building where the step was taken. */
   undo: () => void;
   redo: () => void;
   load: (p: Project) => void;
+  /** Open another project. When the current one has history, one undo step brings it back (with its own history). */
+  replace: (p: Project, label: string) => void;
   select: (ids: Id[], additive?: boolean) => void;
-  set: (patch: Partial<Pick<State, 'hover' | 'view' | 'tool' | 'xray' | 'showFlow' | 'animateFlow' | 'snap' | 'theme' | 'ghost' | 'started' | 'toast' | 'placing' | 'panel' | 'modal' | 'intro' | 'sidebarTab' | 'muted' | 'focus'>>) => void;
+  set: (patch: Partial<Pick<State, 'hover' | 'view' | 'tool' | 'xray' | 'showFlow' | 'animateFlow' | 'snap' | 'theme' | 'ghost' | 'started' | 'toast' | 'placing' | 'panel' | 'modal' | 'intro' | 'sidebarTab' | 'muted' | 'focus' | 'activeLevel'>>) => void;
 }
 
 const run = (p: Project, ops: Op | Op[]) => (Array.isArray(ops) ? ops : [ops]).reduce(applyOp, p);
+
+/** A history step taken in another building: drop what was picked there and frame the building it lands in. */
+function landing(s: State, to: Project): Partial<State> {
+  if (to.activeBuildingId === s.project.activeBuildingId) return {};
+  return { selection: [], hover: null, ...(s.view === 'plan' || s.view === 'orbit' ? { focus: { kind: 'hall', t: Date.now() } } : {}) };
+}
 
 export const useStore = create<State>((set, get) => ({
   project: sampleSite(),
@@ -121,10 +144,11 @@ export const useStore = create<State>((set, get) => ({
   view: 'site', tool: 'select',
   xray: false, showFlow: false, animateFlow: false, snap: true,
   theme: 'light', ghost: null, started: false, toast: null,
-  placing: null, panel: 'none', modal: 'none', intro: 0, sidebarTab: 'library', muted: false, focus: null,
+  placing: null, panel: 'none', modal: 'none', intro: 0, sidebarTab: 'library', muted: false, focus: null, activeLevel: null,
 
   apply: (ops, label, merge) => {
     const s = get();
+    if (isNavigation(ops)) { set({ project: run(s.project, ops) }); return; }
     const name = label ?? opLabel(ops);
     if (merge && !s.gestureBase && s.past.length && s.pastLabels[s.pastLabels.length - 1] === name) {
       set({ project: run(s.project, ops), future: [], futureLabels: [] });
@@ -151,20 +175,35 @@ export const useStore = create<State>((set, get) => ({
     const prev = s.past[s.past.length - 1];
     if (!prev) return;
     const label = s.pastLabels[s.pastLabels.length - 1] ?? 'Edit';
-    set({ project: prev, past: s.past.slice(0, -1), future: [s.project, ...s.future], pastLabels: s.pastLabels.slice(0, -1), futureLabels: [label, ...s.futureLabels], selection: s.selection.filter(id => prev.items.some(i => i.id === id)) });
+    set({
+      project: prev, past: s.past.slice(0, -1), future: [within(s.project, prev.activeBuildingId), ...s.future],
+      pastLabels: s.pastLabels.slice(0, -1), futureLabels: [label, ...s.futureLabels],
+      selection: s.selection.filter(id => prev.items.some(i => i.id === id)), ...landing(s, prev),
+    });
   },
   redo: () => {
     const s = get();
     const next = s.future[0];
     if (!next) return;
     const label = s.futureLabels[0] ?? 'Edit';
-    set({ project: next, future: s.future.slice(1), past: [...s.past, s.project], futureLabels: s.futureLabels.slice(1), pastLabels: [...s.pastLabels, label] });
+    set({
+      project: next, future: s.future.slice(1), past: [...s.past, within(s.project, next.activeBuildingId)],
+      futureLabels: s.futureLabels.slice(1), pastLabels: [...s.pastLabels, label], ...landing(s, next),
+    });
   },
   travel: (n) => {
     const st = get();
     for (let i = 0; i < Math.abs(n); i++) (n < 0 ? st.undo : st.redo)();
   },
   load: (p) => set({ project: p, past: [], future: [], pastLabels: [], futureLabels: [], selection: [], ghost: null }),
+  replace: (p, label) => {
+    const s = get();
+    if (!s.past.length) return s.load(p);
+    set({
+      project: p, past: [...s.past, s.project].slice(-200), pastLabels: [...s.pastLabels, label].slice(-200),
+      future: [], futureLabels: [], gestureBase: null, selection: [], ghost: null,
+    });
+  },
   select: (ids, additive) => {
     const cur = get().selection;
     if (!additive) return set({ selection: ids });

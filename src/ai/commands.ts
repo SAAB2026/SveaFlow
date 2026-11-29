@@ -94,7 +94,8 @@ const MOVER_WORDS: [RegExp, Mover][] = [
 ];
 
 function findStop(phrase: string, p: Project, mover: Mover): SiteStop | undefined {
-  const words = strip(phrase).split(' ').filter(w => w.length > 1);
+  // Numbers stay: "dock 3" must not land on Dock 1.
+  const words = strip(phrase).split(' ').filter(w => w.length > 1 || /^\d$/.test(w));
   if (!words.length) return undefined;
   let best: { stop: SiteStop; s: number; usable: boolean } | undefined;
   for (const pl of allPlaces(p, mover)) {

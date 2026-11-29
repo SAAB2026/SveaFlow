@@ -17,7 +17,8 @@ type Ic = ComponentType<{ size?: number; strokeWidth?: number }>;
 const ICON: Record<string, Ic> = {
   Move, Rotate: RotateCw, Add: Plus, Delete: Trash2, Edit: Pencil, Flows: Waypoints, Hall: Warehouse, Site: MapIcon,
   'Switch building': Repeat, 'Add building': Building2, 'Move building': Building2, 'Remove building': Building2,
-  Rooms: Square, Import: Download, Notes: StickyNote, Versions: Layers, Drawing: ImageIcon, Rename: Type,
+  Rooms: Square, Import: Download, Notes: StickyNote, Versions: Layers, 'Save version': Layers, 'Delete version': Layers,
+  Drawing: ImageIcon, Rename: Type,
 };
 const WORDS: Record<string, string> = { 'Switch building': 'Switch', 'Add building': 'Add', 'Move building': 'Move', 'Remove building': 'Remove' };
 const MAX = 30;

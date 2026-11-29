@@ -1,5 +1,6 @@
 import type { Building, BuildingDoc, BuildingKind, Flow, Hall, Item, Opening, Size3, Vec2, Wall, Zone, ZoneKind } from '../core/types';
 import { rect } from '../core/geometry';
+import { MAX_LEVELS, levelHeight, parkingLayout, type Rect } from '../core/levels';
 import { CATALOG } from '../catalog/catalog';
 import { sampleWorkshop } from './sampleWorkshop';
 
@@ -42,6 +43,11 @@ export const TEMPLATES: BuildingTemplate[] = [
     tags: ['Desks', 'Lockers', 'Staff'],
   },
   {
+    id: 'parking', name: 'Parking garage', kind: 'parking', size: { w: 60, d: 32, h: 12 },
+    description: 'Two-way aisles, 2.5 × 5 m bays, ramp, stairs and EV charging.',
+    tags: ['Cars', 'Ramp'],
+  },
+  {
     id: 'blank', name: 'Empty hall', kind: 'utility', size: { w: 30, d: 20, h: 8 },
     description: 'A clear 30 × 20 m hall with one gate, ready to furnish.',
     tags: ['Blank'],
@@ -50,6 +56,7 @@ export const TEMPLATES: BuildingTemplate[] = [
 
 const ACCENT: Record<string, string> = {
   assembly: '#7c3aed', machining: '#0b5fff', warehouse: '#d97706', paint: '#db2777', office: '#0d9488', blank: '#64748b',
+  parking: '#65a30d',
 };
 
 // ---------------------------------------------------------------- builders
@@ -386,6 +393,43 @@ function officeDoc(): BuildingDoc {
   };
 }
 
+// ---------------------------------------------------------------- parking garage 60 × 32, four decks of 3 m
+
+/** Decks a new parking garage gets unless told otherwise. */
+export const PARKING_DECKS = 4;
+const DECK_HEIGHT = 3;
+const CAR_COLORS = ['#e8eaed', '#1f2329', '#9aa3ad', '#5b6470', '#2b4a7a', '#a32a2a', '#3f6db3'];
+
+function parkingDoc(): BuildingDoc {
+  const W = 60, D = 32, H = 1.1;
+  const h: Hall = {
+    ...hall(W, D, H, [
+      opening('o_in', 'gate', 'Vehicle entrance', 0, 5, 0, 11, 2.2),
+      opening('o_out', 'gate', 'Vehicle exit', W, 21, W, 27, 2.2),
+      opening('o_door', 'door', 'Pedestrian door', 0, 15, 0, 16.2, 2.1),
+      opening('o_exit', 'emergency', 'Emergency exit', W, 15, W, 15.9, 2.1),
+    ]),
+    height: PARKING_DECKS * DECK_HEIGHT, levels: PARKING_DECKS, levelHeight: DECK_HEIGHT,
+  };
+  const lay = parkingLayout(h);
+  const box = (id: string, name: string, kind: ZoneKind, r: Rect, extra: Partial<Zone> = {}) => zone(id, name, kind, r.x0, r.y0, r.x1, r.y1, extra);
+  const zones: Zone[] = lay.aisles.map((a, i) => box(`z_aisle${i + 1}`, 'Driving aisle', 'corridor', a, { minClearWidth: 5.5, hard: true }));
+  if (lay.ramp) zones.push(box('z_ramp', 'Ramp', 'keepout', lay.ramp));
+  if (lay.stairs) zones.push(box('z_stairs', 'Stairs', 'keepout', lay.stairs));
+
+  // The ground deck is about two thirds full; the last bay by the stairs holds the pay station.
+  const items: Item[] = [];
+  const bays = lay.bays.filter(b => !(b.position.y < 5 && b.position.x > W - 10));
+  bays.forEach((b, i) => {
+    if ((i * 7) % 10 >= 6) return;
+    const n = items.length + 1;
+    items.push(place(`it_car${n}`, 'car', `P${n}`, 'Car', b.position.x, b.position.y, b.rotation, { color: CAR_COLORS[(i * 5) % CAR_COLORS.length] }));
+  });
+  items.push(place('it_pay', 'pay-station', 'U1', 'Pay station', W - 8.6, 0.35, 0));
+  [2.5, 5, 7.5, 10].forEach((x, k) => items.push(place(`it_ev${k + 1}`, 'ev-charger', `U${k + 2}`, 'EV charger', x, D - 0.25, 180)));
+  return { hall: h, zones, items, flows: [] };
+}
+
 // ---------------------------------------------------------------- the rest
 
 function machiningDoc(): BuildingDoc {
@@ -399,6 +443,7 @@ function blankDoc(): BuildingDoc {
 
 const DOCS: Record<string, () => BuildingDoc> = {
   assembly: assemblyDoc, machining: machiningDoc, warehouse: warehouseDoc, paint: paintDoc, office: officeDoc, blank: blankDoc,
+  parking: parkingDoc,
 };
 
 /** A template's furnished contents, freshly built (safe to mutate). */
@@ -410,15 +455,20 @@ export function templateDoc(templateId: string): BuildingDoc {
 
 let counter = 0;
 
-/** A new building from a template, its local (0,0) corner at `origin` on the site. */
-export function buildingFromTemplate(templateId: string, origin: Vec2): Building {
+/** A new building from a template, its local (0,0) corner at `origin` on the site. `levels` restacks a multi-deck template. */
+export function buildingFromTemplate(templateId: string, origin: Vec2, opts: { levels?: number } = {}): Building {
   const t = TEMPLATES.find(x => x.id === templateId);
   if (!t) throw new Error(`Unknown building template ${templateId}`);
   counter++;
   const suffix = `${counter.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  const doc = templateDoc(t.id);
+  if (opts.levels && doc.hall.levels) {
+    const n = Math.max(2, Math.min(MAX_LEVELS, Math.round(opts.levels)));
+    doc.hall = { ...doc.hall, levels: n, height: n * levelHeight(doc.hall) };
+  }
   return {
     id: `b_${t.id}_${suffix}`, name: t.name, kind: t.kind,
     origin: { x: origin.x, y: origin.y }, rotation: 0, color: ACCENT[t.id] ?? '#0b5fff',
-    doc: templateDoc(t.id),
+    doc,
   };
 }

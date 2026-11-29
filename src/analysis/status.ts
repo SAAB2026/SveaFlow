@@ -1,7 +1,8 @@
 import type { icons } from 'lucide-react';
 import type { Item, Opening, Project, Size3, Vec2 } from '../core/types';
 import { bounds, footprint, polygonArea, rad, rect, toPlan } from '../core/geometry';
-import { clipConvex, corridorWidth, defaultClearance, findConflicts, type Conflict } from './checks';
+import { levelCount, levelOf } from '../core/levels';
+import { clipConvex, corridorWidth, defaultClearance, findConflicts, itemIndex, type Conflict } from './checks';
 
 // Categorical status: every item, corridor and hall is ok, tight or blocked. No numbers.
 
@@ -28,7 +29,7 @@ export const REASON_STATUS: Record<Reason, Status> = {
 const RANK: Record<Status, number> = { ok: 0, tight: 1, blocked: 2 };
 export const worst = (a: Status, b: Status): Status => (RANK[b] > RANK[a] ? b : a);
 
-/** Items mounted at or above this height leave the floor, corridors and doorways free (same rule as the checks). */
+/** Items mounted at or above this height (over their deck floor) leave the floor, corridors and doorways free (same rule as the checks). */
 const OVERHEAD = 2.1;
 const MIN_AREA = 1e-3;
 /** Clear landing kept on both sides of an opening, in metres. */
@@ -156,11 +157,12 @@ export function clearanceSides(p: Project, item: Item): { poly: Vec2[]; status: 
     return { x: dx * cs - dy * sn, y: dx * sn + dy * cs };
   };
   const zoneBox = bounds(sides.flatMap(s => s.r.map(v => toPlan(item, v.x, v.y))));
-  const others = p.items
-    .filter(o => o.id !== item.id && o.elevation < OVERHEAD)
-    .map(o => footprint(o))
-    .filter(fp => touch(bounds(fp), zoneBox))
-    .map(fp => fp.map(toLocal));
+  // Only equipment on the item's own deck can stand in its way.
+  const { fps, level, rel, near } = itemIndex(p);
+  const deck = levelCount(p.hall) > 1 ? levelOf(item, p.hall) : 0;
+  const others = near(zoneBox)
+    .filter(j => p.items[j].id !== item.id && level[j] === deck && rel[j] < OVERHEAD)
+    .map(j => fps[j].map(toLocal));
 
   return sides.map(s => {
     let status: Status = 'ok';
@@ -193,17 +195,16 @@ function longAxis(poly: Vec2[]): Vec2 {
  */
 export function corridorStretches(p: Project): { zoneId: string; poly: Vec2[]; status: Status }[] {
   const out: { zoneId: string; poly: Vec2[]; status: Status }[] = [];
-  const items = p.items.filter(i => i.elevation < OVERHEAD);
+  const { fps, rel, near } = itemIndex(p);
   for (const z of p.zones) {
     if (z.kind !== 'corridor') continue;
-    const zb = bounds(z.polygon);
     const u = longAxis(z.polygon), v = { x: -u.y, y: u.x };
     const along = (q: Vec2) => q.x * u.x + q.y * u.y;
     const spans: { s0: number; s1: number }[] = [];
-    for (const it of items) {
-      const fp = footprint(it);
-      if (!touch(bounds(fp), zb)) continue;
-      const q = clipConvex(z.polygon, fp);
+    // Corridors are marked on the plan, so equipment on any deck narrows them there.
+    for (const i of near(bounds(z.polygon))) {
+      if (rel[i] >= OVERHEAD) continue;
+      const q = clipConvex(z.polygon, fps[i]);
       if (q.length < 3 || polygonArea(q) < MIN_AREA) continue;
       const s = q.map(along);
       spans.push({ s0: Math.min(...s), s1: Math.max(...s) });

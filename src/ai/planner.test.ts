@@ -45,6 +45,11 @@ describe('parseCommand', () => {
     expect(i.target?.kind).toBe('zone');
     expect(i.keepCorridor).toBe(true);
   });
+  it('keeps the sign of a turn', () => {
+    expect(parseCommand('rotate M4 -90', p)).toMatchObject({ kind: 'rotate', itemId: 'it_m4', angle: -90 });
+    expect(parseCommand('rotate M4 minus 90', p)).toMatchObject({ kind: 'rotate', angle: -90 });
+    expect(parseCommand('rotate M4 90', p)).toMatchObject({ kind: 'rotate', angle: 90 });
+  });
   it('reads moves, rotations, flows and corridor checks', () => {
     const mv = parseCommand('Move M4 next to M3', p);
     expect(mv).toMatchObject({ kind: 'move', itemId: 'it_m4', target: { kind: 'item', id: 'it_m3' } });

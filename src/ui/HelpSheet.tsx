@@ -6,11 +6,12 @@ import {
 import Helmet from '../jarvis/ui/Helmet';
 import s from './HelpSheet.module.css';
 import CloseButton from './CloseButton';
+import { useFocusTrap } from './useFocusTrap';
 
 type Tile = [ReactNode, string, string[]?];
 const COLS: [string, Tile[]][] = [
   ['Move around', [
-    [<Move3d size={16} />, 'Drag to orbit'],
+    [<Move3d size={16} />, 'Drag ground to orbit'],
     [<ZoomIn size={16} />, 'Wheel to zoom'],
     [<Layers size={16} />, 'Switch views', ['Tab']],
     [<MousePointerClick size={16} />, 'Double-click to enter'],
@@ -41,6 +42,8 @@ export function openHelp() { window.dispatchEvent(new Event('sveaflow:help')); }
 export default function HelpSheet() {
   const [open, setOpen] = useState(false);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const card = useRef<HTMLDivElement>(null);
+  useFocusTrap(card, open);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -69,7 +72,7 @@ export default function HelpSheet() {
   return (
     <div className={s.layer}>
       <div className={s.scrim} onMouseDown={() => setOpen(false)} />
-      <div className={s.card} role="dialog" aria-modal="true" aria-label="Help">
+      <div ref={card} className={s.card} role="dialog" aria-modal="true" aria-label="Help">
         <div className={s.head}>
           <h2 className={s.title}>How it works</h2>
           <span className={s.close}>

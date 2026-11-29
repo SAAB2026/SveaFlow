@@ -554,14 +554,21 @@ export function routeSite(p: Project): SiteRoute[] {
   });
 }
 
-let routeCache: { site: Site; buildings: Project['buildings']; hall: Project['hall']; active: string; routes: SiteRoute[] } | null = null;
+type RouteEntry = { site: Site; buildings: Project['buildings']; hall: Project['hall']; active: string; routes: SiteRoute[] };
+/** The latest layouts routed, newest first: two, so a view of the layout before a gesture and one of the live layout both stay cached. */
+const routeCache: RouteEntry[] = [];
 
 /** routeSite cached on the identity of the site, the buildings and the active building's hall. */
 export function routeSiteMemo(p: Project): SiteRoute[] {
-  const c = routeCache;
-  if (c && c.site === p.site && c.buildings === p.buildings && c.hall === p.hall && c.active === p.activeBuildingId) return c.routes;
+  const at = routeCache.findIndex(c => c.site === p.site && c.buildings === p.buildings && c.hall === p.hall && c.active === p.activeBuildingId);
+  if (at >= 0) {
+    const [hit] = routeCache.splice(at, 1);
+    routeCache.unshift(hit);
+    return hit.routes;
+  }
   const routes = routeSite(p);
-  routeCache = { site: p.site, buildings: p.buildings, hall: p.hall, active: p.activeBuildingId, routes };
+  routeCache.unshift({ site: p.site, buildings: p.buildings, hall: p.hall, active: p.activeBuildingId, routes });
+  routeCache.length = Math.min(routeCache.length, 2);
   return routes;
 }
 

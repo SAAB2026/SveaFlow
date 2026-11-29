@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { create } from 'zustand';
 import { ArrowRight } from 'lucide-react';
-import { useStore } from '../core/store';
+import { replaceProject } from './UndoToast';
 import { buildingFootprint, resolvedBuildings } from '../core/site';
 import { rect } from '../core/geometry';
 import { clipConvex } from '../analysis/checks';
@@ -10,6 +10,7 @@ import { siteShowcase } from '../render/scene/pose';
 import type { Project, SiteElement, Vec2 } from '../core/types';
 import s from './PresetGallery.module.css';
 import CloseButton from './CloseButton';
+import { useFocusTrap } from './useFocusTrap';
 
 // Preset gallery: ready-made sites shown as crisp isometric minis of their real data.
 
@@ -21,9 +22,7 @@ export const openPresets = () => presetStore.getState().set({ open: true });
 export function loadPreset(id: string) {
   const preset = getPreset(id);
   if (!preset) return;
-  const st = useStore.getState();
-  st.load(preset.build());
-  st.set({ started: true, view: 'site', focus: null, modal: 'none', panel: 'none', placing: null });
+  replaceProject(preset.build(), { started: true, view: 'site', focus: null, modal: 'none', panel: 'none', placing: null });
   // Present the site even when the same preset is opened again.
   siteShowcase.request();
 }
@@ -139,6 +138,7 @@ export default function PresetGallery() {
   const cards = useMemo(() => (open ? PRESETS.map(p => ({ p, project: p.build() })) : []), [open]);
 
   const close = () => presetStore.getState().set({ open: false });
+  useFocusTrap(dialog, open);
 
   useEffect(() => {
     if (!open) return;
@@ -148,7 +148,13 @@ export default function PresetGallery() {
       if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); close(); }
     };
     window.addEventListener('keydown', onKey, true);
-    return () => { window.removeEventListener('keydown', onKey, true); back.current?.focus?.(); };
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      // Opened from the project menu, whose item is gone by now: go back to the menu button.
+      const from = back.current;
+      const to = from && from !== document.body && from.isConnected ? from : document.querySelector<HTMLElement>('[data-preset-anchor]');
+      to?.focus?.();
+    };
   }, [open]);
 
   if (!open) return null;

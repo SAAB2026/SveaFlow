@@ -3,16 +3,18 @@ import { Mic, MicOff, Volume2, VolumeX, X } from 'lucide-react';
 import { useStore } from '../../core/store';
 import { stopSpeaking, useJarvis } from '../contract';
 import { currentVoice, loadVoice, onVoice, startJarvis, startVoiceNow, type VoiceModule } from '../index';
-import { Announcer, Bubble, WalkPill } from './Captions';
+import { Announcer, Bubble, MODE_LINE, WalkPill, useMode } from './Captions';
+import { useCamSpot } from './camSpot';
 import Helmet from './Helmet';
 import Meter from './Meter';
 import { useSpot } from './place';
 import s from './JarvisPanel.module.css';
 
 // The pilot's cam: a talking bust in the bottom-right corner of the stage, with his speech bubble to its left.
-// Hold V (or hold the cam) to talk. The X folds it to a round avatar; a tap on the avatar or holding V brings it
-// back. It also folds when there is no room, and in walk view (where the pilot walks in the world and his words
-// show as a pill above the walk chips). A small "Hold V" hint shows until the first time he is spoken to.
+// Hold V (or hold the cam) to talk; / opens the conversation beside it to type. The X folds it to a round avatar;
+// a tap on the avatar or holding V brings it back. It also folds when there is no room, and in walk view (where the
+// pilot walks in the world and his words show as a pill above the walk chips). A small "Hold V" hint shows until
+// the first time he is spoken to.
 
 type CamProps = { width: number; height: number };
 type PilotModule = { PilotCam?: ComponentType<CamProps>; PilotCorner?: ComponentType<CamProps> };
@@ -183,6 +185,7 @@ export default function JarvisPanel() {
 type Live = 'listen' | 'speak' | 'busy' | undefined;
 
 const LIVE_LABEL: Record<NonNullable<Live>, string> = { listen: 'Listening', speak: 'Speaking', busy: 'Thinking' };
+const liveLabel = (live: NonNullable<Live>, acting: boolean) => (live === 'busy' && acting ? 'Working' : LIVE_LABEL[live]);
 
 function Cam({ walk }: { walk: boolean }) {
   const [open, setOpen] = useState(readOpen);
@@ -201,6 +204,9 @@ function Cam({ walk }: { walk: boolean }) {
     if (!open) toggle(true);
     if (hint) { setHint(false); try { localStorage.setItem(HINT_PREF, 'done'); } catch { /* storage unavailable */ } }
   });
+  // The conversation opens beside the cam wherever it sits.
+  useEffect(() => { useCamSpot.setState({ spot }); }, [spot]);
+  useEffect(() => () => useCamSpot.setState({ spot: null }), []);
   const style = { right: spot.right, bottom: spot.bottom, ['--cam' as string]: `${spot.size}px` };
   const showHint = hint && usable && !live;
 
@@ -245,20 +251,22 @@ function TalkSurface({ usable, listening, live, hint, mode, level }: {
   usable: boolean; listening: boolean; live: Live; hint: boolean; mode: 'off' | 'mic' | 'speech'; level: () => number;
 }) {
   const press = usePress(usable, listening);
-  const smart = useJarvis(j => j.smart);
+  const reach = useMode();
+  const acting = useJarvis(j => j.phase === 'acting');
   const statusId = useId();
+  const limited = reach === 'smart' ? undefined : MODE_LINE[reach];
   return (
     <button type="button" className={s.talk} disabled={!usable} {...press}
-      aria-pressed={listening} aria-label={listening ? 'Stop listening' : 'Talk'} aria-describedby={statusId}
-      title={usable ? `Hold ${KEY}` : 'No mic'}>
-      <span className={s.badge} data-on={listening || undefined} data-off={usable ? undefined : ''} title={smart ? 'Smart' : 'Basic'}>
+      aria-pressed={listening} aria-label={listening ? 'Stop listening' : 'Talk'} aria-describedby={limited ? statusId : undefined}
+      title={usable ? `Hold ${KEY} to talk, / to type` : 'No mic · / to type'}>
+      <span className={s.badge} data-on={listening || undefined} data-off={usable ? undefined : ''} title={limited}>
         {usable ? <Mic size={13} aria-hidden /> : <MicOff size={13} aria-hidden />}
-        {!smart && <i className={s.status} />}
+        {limited && <i className={s.status} />}
       </span>
-      <span id={statusId} className="sr-only">{smart ? 'Smart' : 'Basic'}</span>
+      {limited && <span id={statusId} className="sr-only">{limited}</span>}
       <span className={s.tag} data-state={live}>
         {!live && <i className={s.live} />}
-        {live ? LIVE_LABEL[live] : 'Pilot'}
+        {live ? liveLabel(live, acting) : 'Pilot'}
         {mode !== 'off' && <Meter mode={mode} mic={level} />}
         {hint && <span className={s.hint} aria-hidden>Hold <kbd className="kbd">{KEY}</kbd></span>}
       </span>

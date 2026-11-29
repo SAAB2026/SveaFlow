@@ -8,6 +8,8 @@ import { downloadText } from '../export/download';
 import { sampleSite } from '../data/sampleSite';
 import { openGallery, toast } from './TemplateGallery';
 import { openPresets } from './PresetGallery';
+import { markSaved } from './useLeaveGuard';
+import { replaceProject } from './UndoToast';
 import s from './ProjectMenu.module.css';
 
 // Sidebar header: product mark, project name and the project menu (new, open, save, rename).
@@ -50,15 +52,14 @@ const slug = (name: string) => name.trim().replace(/[^\w\- ]+/g, '').replace(/\s
 export function saveProjectFile() {
   const p = commitActive(useStore.getState().project);
   downloadText(serialize(p), `${slug(p.name)}.sveaflow.json`, 'application/json');
+  markSaved();
   toast('Saved to your downloads');
 }
 
 export async function openFromFile() {
   try {
     const p = await openProjectFile();
-    const st = useStore.getState();
-    st.load(p);
-    st.set({ started: true, intro: Date.now(), view: p.buildings.length > 1 ? 'site' : 'orbit', focus: null, modal: 'none', placing: null });
+    replaceProject(p, { started: true, intro: Date.now(), view: p.buildings.length > 1 ? 'site' : 'orbit', focus: null, modal: 'none', placing: null });
     toast(`${p.name} opened`);
   } catch (err) {
     const msg = err instanceof Error ? err.message : '';
@@ -67,9 +68,7 @@ export async function openFromFile() {
 }
 
 export function openSampleSite() {
-  const st = useStore.getState();
-  st.load(sampleSite());
-  st.set({ started: true, intro: Date.now(), view: 'site', focus: null, modal: 'none', placing: null });
+  replaceProject(sampleSite(), { started: true, intro: Date.now(), view: 'site', focus: null, modal: 'none', placing: null });
 }
 
 export default function ProjectMenu() {

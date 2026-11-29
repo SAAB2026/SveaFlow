@@ -1,9 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { ClientInfo } from './handlers.js';
+import { MAX_BODY, type ClientInfo } from './handlers.js';
 
 // Bridges Node's http objects to the Web standard Request/Response the handlers use.
 
-const MAX_BODY = 64_000;
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 const FORWARDED = ['x-forwarded-for', 'x-real-ip', 'forwarded'];
 

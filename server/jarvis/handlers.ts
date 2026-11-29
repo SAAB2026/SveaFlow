@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { brainProvider, runBrain } from './brain.js';
 import { claudeWorstCaseUsd } from './claude.js';
 import { pickTier, readConfig, type Env, type JarvisConfig } from './config.js';
+import { checkConversation, oneShot, type Checked } from './conversation.js';
 import { Guards } from './guards.js';
 import { empty, json, sse } from './http.js';
 import { TTS_MAX_CHARS, speak, sttToken } from './voice.js';
@@ -10,7 +11,7 @@ import { TTS_MAX_CHARS, speak, sttToken } from './voice.js';
 // The Vite dev middleware and the serverless functions both call `handle`.
 //
 // GET  /api/jarvis/status     -> { smart, tts, stt, brain, locked }
-// POST /api/jarvis/brain      -> text/event-stream of BrainEvent (503 off or unconfigured, 429 limits)
+// POST /api/jarvis/brain      -> text/event-stream of BrainEvent (503 off or unconfigured, 429 limits, 413 conversation too long)
 // POST /api/jarvis/tts        -> audio/mpeg stream (204 off, 429 limits)
 // GET  /api/jarvis/stt-token  -> { token } (204 off, 429 limits)
 
@@ -37,10 +38,22 @@ export interface Jarvis {
   guards: Guards;
 }
 
-const MAX_BODY = 64_000;
+/** Room for the largest conversation the checks accept, in JSON. */
+export const MAX_BODY = 400_000;
 const MAX_TEXT = 500;
 const MAX_STATE = 12_000;
 const MAX_CONTEXT = 12_000;
+/** The 429 body when the day's brain budget is spent; the browser says so and stays on local commands. */
+export const BUDGET_REACHED = 'Daily budget reached.';
+const TOO_LONG = 'Conversation too long.';
+
+/** The conversation of a brain request: sent by the browser, or built from a one-shot { text, state, context }. */
+function brainMessages(body: Record<string, unknown>, text: string): Checked {
+  if (body.messages !== undefined) return checkConversation(body.messages);
+  const state = typeof body.state === 'string' ? body.state.slice(0, MAX_STATE) : '';
+  const context = typeof body.context === 'string' ? body.context.slice(0, MAX_CONTEXT) : '';
+  return { ok: true, messages: oneShot(text, state, context), chars: text.length + state.length + context.length };
+}
 
 export function createJarvis(opts: JarvisOptions): Jarvis {
   const now = opts.now ?? Date.now;
@@ -79,17 +92,21 @@ export function createJarvis(opts: JarvisOptions): Jarvis {
           if (!brainProvider(cfg, health, now())) return json(503, { error: 'Brain not configured.' });
           const text = typeof body.text === 'string' ? body.text.trim().slice(0, MAX_TEXT) : '';
           if (!text) return json(400, { error: 'Missing text.' });
-          const state = typeof body.state === 'string' ? body.state.slice(0, MAX_STATE) : '';
-          const context = typeof body.context === 'string' ? body.context.slice(0, MAX_CONTEXT) : '';
-          if (!guards.underSpendCap(cfg.dailyCapUsd)) return json(429, { error: 'Daily budget reached.' });
+          const conversation = brainMessages(body, text);
+          if (!conversation.ok) return json(conversation.error === TOO_LONG ? 413 : 400, { error: conversation.error });
+          const round = Number.isInteger(body.round) && (body.round as number) >= 1 ? (body.round as number) : 1;
+          if (!guards.underSpendCap(cfg.dailyCapUsd)) return json(429, { error: BUDGET_REACHED });
           if (!guards.take('brain', ip)) return json(429, { error: 'Too many requests.' });
-          // Spend is only known once a call ends, so its worst case is held against the cap while it runs.
-          const held = claudeWorstCaseUsd(text.length + state.length + context.length, pickTier(text));
+          // Spend is only known once a call ends, so its worst case, the whole conversation included, is held
+          // against the cap while it runs.
+          const tier = pickTier(text);
+          const held = claudeWorstCaseUsd(conversation.chars, tier);
           guards.hold(held);
           const deps = { cfg, guards, fetch: opts.fetch, now, log, health, firstTokenMs: opts.firstTokenMs, deadlineMs: opts.deadlineMs };
+          const input = { messages: conversation.messages, tier, round };
           return sse(async (emit, signal) => {
             try {
-              await runBrain(text, state, emit, signal, deps, context);
+              await runBrain(input, emit, signal, deps);
             } finally {
               guards.release(held);
             }

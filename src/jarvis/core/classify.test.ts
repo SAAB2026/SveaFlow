@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { sampleWorkshopProject } from '../../data/sampleWorkshop';
+import { sampleSite } from '../../data/sampleSite';
+import { commitActive } from '../../core/site';
 import { classify, commandKey, kindOf, parseNudge, speculative, type Act, type ClassifyContext } from './classify';
 import type { DeixisRefs } from './deixis';
 import { isQuestion, splitCompound, stripWake } from './text';
@@ -105,7 +107,7 @@ const TABLE: [string, 'reflex' | 'brain', string][] = [
   ['duplicate the lathe', 'reflex', 'duplicate'],
   ['align A2 A3 A5', 'reflex', 'align'],
   ['align A2 and A3', 'reflex', 'align'],
-  ['tidy this room', 'reflex', 'tidy'],
+  ['tidy the welding zone', 'reflex', 'tidy'],
   ['shorten the flow', 'reflex', 'optimiseFlow'],
   ['what blocks the corridor', 'reflex', 'checkCorridor'],
   ['is the corridor clear', 'reflex', 'checkCorridor'],
@@ -137,6 +139,8 @@ const TABLE: [string, 'reflex' | 'brain', string][] = [
   ['what time is sunset', 'brain', ''],
   ['remove the cabinet', 'brain', ''],
   ['play a day and make it faster', 'brain', ''],
+  // nothing named or selected to tidy: the planner could only say so
+  ['tidy this room', 'brain', ''],
 ];
 
 const summarise = (acts: Act[]) => acts.map(kindOf).join('+');
@@ -310,5 +314,79 @@ describe('spoken requests as recognisers write them', () => {
     expect(classify('add two tool trolleys and paint them red', P, ctx).route).toBe('brain');
     expect(one('fit two workbenches near storage without reducing the corridor', { ...ctx, smart: false })?.[0]).toMatchObject({ kind: 'layout', count: 2, intent: { kind: 'place', assetId: 'bench' } });
     expect(one('place a workbench near M4', { ...ctx, smart: false })?.[0]).not.toHaveProperty('count');
+  });
+});
+
+describe('only exact reflexes while the brain is available', () => {
+  const S = commitActive(sampleSite());
+  const site = { view: 'site' as const, theme: 'light' as const, smart: true };
+  const offline = { ...ctx, smart: false };
+  const route = (t: string, p = P, c: ClassifyContext = ctx) => { const d = classify(t, p, c); return d.route === 'reflex' ? `reflex${d.exact ? '' : '~'}` : `${d.route}:${d.why}`; };
+
+  it('never reads a negative, zero, fractional, vague or absurd count as another number', () => {
+    for (const t of ['place minus five benches', 'place -5 benches', 'place negative two benches', 'place zero benches', 'place 0 benches',
+      'place half a bench', 'place a few benches', 'place some benches', 'place benches', 'place 500 benches', 'add a billion pallets', 'add a dozen racks']) {
+      expect(route(t), t).toBe('brain:count');
+      expect(route(t, P, offline), t).toBe('none:count');
+    }
+    expect(classify('place two benches', P, ctx)).toMatchObject({ route: 'reflex', exact: true, acts: [{ kind: 'layout', count: 2 }] });
+    expect(classify('add one more bench near M4', P, ctx)).toMatchObject({ route: 'reflex', exact: true });
+    // Beyond a dozen the brain plans it; without the brain the arranger still places exactly that many or says how many fit.
+    expect(route('place twenty benches')).toBe('brain:count');
+    expect(classify('place twenty benches', P, offline)).toMatchObject({ route: 'reflex', acts: [{ kind: 'layout', count: 20 }] });
+  });
+
+  it('does not add a building because the request mentions one', () => {
+    expect(route('put a jet on the office roof', S, site)).toBe('brain:unknown');
+    expect(route('put a jet on the office roof', S, { ...site, smart: false })).toBe('none:unknown');
+    expect(route('add a billion pallets to the warehouse', S, { ...site, view: 'orbit' })).toBe('brain:count');
+    expect(route('add a pallet to the warehouse', P)).toBe('brain:partial'); // the warehouse is not the open building
+    expect(classify('add an office near the main gate', S, site)).toMatchObject({ route: 'reflex', exact: true, acts: [{ intent: { kind: 'sitePlace', template: 'office' } }] });
+  });
+
+  it('takes a site route only with both stops, read to the right dock', () => {
+    const d = classify('add a truck route from the main gate to dock 3', S, site);
+    expect(d).toMatchObject({ route: 'reflex', exact: true, acts: [{ kind: 'app', cmd: { kind: 'route', mover: 'truck', from: { elementId: 'e_gate' }, to: { elementId: 'e_dock3' } } }] });
+    expect(route('add a truck route', S, site)).toBe('brain:vague');
+    expect(route('add a truck route', S, { ...site, smart: false })).toBe('reflex~');
+  });
+
+  it('hands a compound with a question or a part it cannot do to the brain, whole', () => {
+    expect(route('turn on the solar overlay and tell me which roof is best for panels', S, site)).toBe('brain:partial');
+    expect(route('turn on the solar overlay and tell me which roof is best for panels', S, { ...site, smart: false })).toBe('none:partial');
+    expect(route('turn on the solar overlay', S, site)).toBe('reflex');
+    expect(classify('show traffic and tell me the bottleneck', P, ctx)).toMatchObject({ route: 'reflex', exact: true, acts: [{ kind: 'app' }, { kind: 'ask', topic: 'bottleneck' }] });
+    expect(route('put a bench next to A2 and paint it red')).toBe('brain:partial');
+    expect(route('place a bench near M4 and keep the corridor clear')).toBe('brain:vague');
+    expect(route('place a bench near M4 and keep the corridor clear', P, offline)).toBe('reflex~');
+  });
+
+  it('sends vague requests to the brain and reads them safely without it', () => {
+    expect(route('clean up this mess')).toBe('brain:partial');
+    expect(route('clean up this mess', P, offline)).toBe('none:partial');
+    expect(route('tidy this room', P, offline)).toBe('reflex~');
+    const refs: DeixisRefs = { selection: [{ kind: 'item', id: 'it_a5', label: 'A5' }], hover: null, last: null, point: null };
+    expect(route('tidy this room', P, { ...ctx, refs })).toBe('reflex');
+    expect(route('move M4', P, offline)).toBe('reflex~');
+    expect(route('move the warehouse', S, site)).toBe('brain:vague');
+    expect(classify('move the warehouse next to the main gate', S, site)).toMatchObject({ route: 'reflex', exact: true, acts: [{ intent: { kind: 'siteMove', buildingId: 'b_warehouse', target: { id: 'e_gate' } } }] });
+  });
+
+  it('refuses a reading that would drop a word of the request', () => {
+    for (const t of ['move the benches next to M1', 'duplicate A2 three times', 'rotate M4 to face north', 'put a bench behind M4',
+      'add two machines', 'simulate a day where M4 breaks down', 'how does the bottleneck change if I add a second mill']) {
+      expect(classify(t, P, ctx).route, t).toBe('brain');
+      expect(classify(t, P, offline).route, t).toBe('none');
+    }
+    const them: DeixisRefs = { selection: ['A2', 'A3', 'A5'].map(l => ({ kind: 'item' as const, id: `it_${l.toLowerCase()}`, label: l })), hover: null, last: null, point: null };
+    expect(route('move them 2 m east', P, { ...ctx, refs: them })).toBe('brain:partial');
+  });
+
+  it('keeps clear commands instant and exact', () => {
+    for (const t of ['plan view', 'show traffic', 'go to the tool store', 'enter mechanical workshop', 'play a day', 'what is the score',
+      'rotate M4 90', 'move M4 2 m left', 'undo the last 3', 'put a bench next to A2', 'fit a 6 x 3 m jig in zone 4']) expect(route(t), t).toBe('reflex');
+    expect(classify('rotate M4 minus 90', P, ctx)).toMatchObject({ route: 'reflex', acts: [{ intent: { kind: 'rotate', angle: -90 } }] });
+    expect(classify('put a bench along the north wall', P, ctx)).toMatchObject({ route: 'reflex', exact: true, acts: [{ arrange: 'wall', side: 'north', intent: { assetId: 'bench' } }] });
+    expect(speculative('show traffic for the welded frame', P, ctx)).toBeNull();
   });
 });

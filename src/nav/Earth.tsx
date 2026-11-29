@@ -525,6 +525,9 @@ function Globe() {
 
   const enter = () => {
     if (leaving) return;
+    // A place picked in the card but not applied yet is where the user means to go.
+    const draft = usePlace.getState().draft, cur = useStore.getState().project.site.location;
+    if (draft && (!cur || draft.lat !== cur.lat || draft.lon !== cur.lon)) commitLocation(draft);
     const loc = useStore.getState().project.site.location ?? siteLocation();
     let gone = false, timer = 0;
     // A stale room or machine focus would pull the camera straight back into a building.

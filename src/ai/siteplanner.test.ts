@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Project, Vec2 } from '../core/types';
 import { applyOp, useStore } from '../core/store';
-import { bounds } from '../core/geometry';
+import { bounds, polysOverlap } from '../core/geometry';
 import { buildingFootprint, resolvedBuildings } from '../core/site';
 import { routeSite } from '../analysis/siteRoute';
 import { sampleSite } from '../data/sampleSite';
@@ -44,6 +44,15 @@ function assertSiteValid(p: Project, pr: PlanProposal) {
     const gap = Math.hypot(Math.max(0, ob.x0 - bb.x1, bb.x0 - ob.x1), Math.max(0, ob.y0 - bb.y1, bb.y0 - ob.y1));
     expect(gap, `${b.name} keeps 4 m from ${o.name}`).toBeGreaterThanOrEqual(4 - 1e-6);
   }
+  const fp = buildingFootprint(b);
+  for (const e of q.site.elements) {
+    if (['parking', 'yard', 'apron'].includes(e.kind) && e.polygon) expect(polysOverlap(fp, e.polygon), `${b.name} off ${e.name}`).toBe(false);
+    if (e.kind === 'container' && e.position && e.size) {
+      const t = ((e.rotation ?? 0) * Math.PI) / 180, c = Math.cos(t), s = Math.sin(t), { w, d } = e.size, at = e.position;
+      const box = [[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2]].map(([x, y]) => ({ x: at.x + x * c + y * s, y: at.y - x * s + y * c }));
+      expect(polysOverlap(fp, box), `${b.name} off ${e.name}`).toBe(false);
+    }
+  }
   for (const e of q.site.elements) {
     if (!['road', 'runway', 'taxiway'].includes(e.kind) || !e.path) continue;
     const half = (e.width ?? 6) / 2;
@@ -64,6 +73,14 @@ describe('site commands', () => {
     expect(parseCommand('Shorten the truck route', p, { view: 'site' })).toMatchObject({ kind: 'siteShorten', flowIds: ['sf_truck'] });
     expect(parseCommand('Fix the crossings', p, { view: 'site' })).toMatchObject({ kind: 'siteCrossings' });
     expect(parseCommand('Turn the warehouse to face the road', p, { view: 'site' })).toMatchObject({ kind: 'siteRotate', buildingId: 'b_warehouse', face: { kind: 'road' } });
+  });
+
+  it('adds a building only when the building is what is added', () => {
+    expect(parseCommand('put a jet on the office roof', p, { view: 'site' }).kind).not.toBe('sitePlace');
+    expect(parseCommand('add a billion pallets to the warehouse', p, { view: 'orbit' }).kind).not.toBe('sitePlace');
+    expect(parseCommand('add a pallet rack to the warehouse', p, { view: 'site' }).kind).not.toBe('sitePlace');
+    expect(parseCommand('add a new office near the gate', p, { view: 'site' })).toMatchObject({ kind: 'sitePlace', template: 'office' });
+    expect(parseCommand('build a second hangar next to the road', p, { view: 'site' })).toMatchObject({ kind: 'sitePlace', template: 'hangar' });
   });
 
   it('keeps equipment commands working, at the site and inside a building', () => {
@@ -98,6 +115,22 @@ describe('site planner', () => {
     expect(r.proposals.length).toBeGreaterThan(0);
     expect(r.proposals.length).toBeLessThanOrEqual(3);
     for (const pr of r.proposals) assertSiteValid(p, pr);
+  });
+
+  it('moves a building only where its routes still work, and says why when no spot does', () => {
+    const p = site();
+    const r = ask(p, 'Move the warehouse next to the main gate');
+    expect(r.proposals).toHaveLength(0);
+    // By the gate there is only lawn and fence for the warehouse docks to face: trucks could not reach them.
+    expect(r.infeasible?.reason).toBe('Every free spot by Main gate makes a route worse');
+    const free = { ...p, site: { ...p.site, flows: [] } };
+    const moved = ask(free, 'Move the warehouse next to the main gate');
+    expect(moved.proposals.length).toBeGreaterThan(0);
+    for (const pr of moved.proposals) {
+      assertSiteValid(free, pr);
+      const bb = bounds(buildingFootprint(resolvedBuildings(after(free, pr)).find(b => b.id === 'b_warehouse')!));
+      expect(Math.hypot(Math.max(0, bb.x0 - 30, 30 - bb.x1), Math.max(0, bb.y0 - 129, 129 - bb.y1))).toBeLessThanOrEqual(30);
+    }
   });
 
   it('shortens the truck route with a real routed improvement', () => {

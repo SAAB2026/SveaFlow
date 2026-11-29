@@ -1,8 +1,11 @@
-import type { AssetDef, Clearance, Item, Project, Vec2, Wall, Zone } from '../core/types';
+import type { AssetDef, Clearance, Hall, Item, Project, Vec2, Wall, Zone } from '../core/types';
 import { bounds, footprint, polygonArea, polysOverlap, rad, rect, toPlan } from '../core/geometry';
+import { elevationFor, levelCount, levelOf } from '../core/levels';
 import { shareHeight } from '../core/snap';
 
 // Layout checks. Pure functions of the project so every view and the planner agree.
+// Decks of a multi-deck building share the plan (outline, walls, zones) but never their equipment:
+// items on different decks never conflict, and heights count from each item's own deck floor.
 
 export type Conflict = {
   id: string;
@@ -28,7 +31,7 @@ const C = (front: number, back = 0, left = 0, right = 0): Clearance => ({ front,
 // Service and operator access per side, matched on the asset id (then the item name).
 // Order matters: "cabinet" contains "bin" and "compressor" contains "press".
 const RULES: [RegExp, Clearance][] = [
-  [/pallet|agv|forklift|\bcart\b/, C(0)],
+  [/pallet|agv|forklift|\bcart\b|\bcar\b|\bvan\b/, C(0)],
   [/drill/, C(0.8, 0.3, 0.3, 0.3)],
   [/rack|shel/, C(1.0)],
   [/cabinet|locker|trolley|switchboard/, C(0.6)],
@@ -56,7 +59,10 @@ const hasClearance = (c: Clearance) => c.front > 0 || c.back > 0 || c.left > 0 |
 
 /** Footprint grown by the clearance on each side, in plan coordinates. */
 export function clearanceZone(item: Item, library: AssetDef[] = []): Vec2[] {
-  const c = defaultClearance(item, library);
+  return zoneOf(item, defaultClearance(item, library));
+}
+
+function zoneOf(item: Item, c: Clearance): Vec2[] {
   const hw = item.size.w / 2, hd = item.size.d / 2;
   return [
     toPlan(item, -hw - c.left, -hd - c.back),
@@ -104,6 +110,79 @@ const centroid = (pts: Vec2[]): Vec2 => {
 
 type Box = { x0: number; y0: number; x1: number; y1: number };
 const boxesTouch = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+
+// ---------------------------------------------------------------- spatial index
+
+/** Grid cell coordinates are clamped to ±HALF so far-off items still land in a cell. */
+const HALF = 1 << 15;
+/** Items covering more grid cells than this are tested against every lookup instead. */
+const MAX_CELLS = 256;
+const cellOf = (v: number, size: number) => Math.min(HALF - 1, Math.max(-HALF, Math.floor(v / size)));
+
+/** Uniform grid over bounding boxes, sized to a typical box. Returns a lookup of the boxes overlapping a query box, ascending. */
+function boxGrid(boxes: Box[]): (b: Box) => number[] {
+  const ext = boxes.map(b => Math.max(b.x1 - b.x0, b.y1 - b.y0)).filter(Number.isFinite).sort((a, b) => a - b);
+  const size = Math.max(0.5, ext.length ? ext[ext.length >> 1] : 1);
+  const cells = new Map<number, number[]>();
+  const wide: number[] = [];
+  boxes.forEach((b, i) => {
+    const x0 = cellOf(b.x0, size), x1 = cellOf(b.x1, size), y0 = cellOf(b.y0, size), y1 = cellOf(b.y1, size);
+    if ((x1 - x0 + 1) * (y1 - y0 + 1) > MAX_CELLS) { wide.push(i); return; }
+    for (let x = x0; x <= x1; x++) {
+      for (let y = y0; y <= y1; y++) {
+        const k = (x + HALF) * 2 * HALF + y + HALF;
+        const list = cells.get(k);
+        if (list) list.push(i); else cells.set(k, [i]);
+      }
+    }
+  });
+  const seen = new Uint32Array(boxes.length);
+  let stamp = 0;
+  return q => {
+    const x0 = cellOf(q.x0, size), x1 = cellOf(q.x1, size), y0 = cellOf(q.y0, size), y1 = cellOf(q.y1, size);
+    const out: number[] = [];
+    if ((x1 - x0 + 1) * (y1 - y0 + 1) > boxes.length) {
+      for (let i = 0; i < boxes.length; i++) if (boxesTouch(boxes[i], q)) out.push(i);
+      return out;
+    }
+    stamp++;
+    const take = (i: number) => {
+      if (seen[i] === stamp) return;
+      seen[i] = stamp;
+      if (boxesTouch(boxes[i], q)) out.push(i);
+    };
+    wide.forEach(take);
+    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) cells.get((x + HALF) * 2 * HALF + y + HALF)?.forEach(take);
+    return out.sort((a, b) => a - b);
+  };
+}
+
+/** Footprints, decks and a grid over the items of a layout, shared by every check of the same items. */
+export interface ItemIndex {
+  fps: Vec2[][];
+  boxes: Box[];
+  /** Deck each item stands on (0 in a single-deck hall). */
+  level: number[];
+  /** Height of each item's base above its deck floor (its elevation in a single-deck hall). */
+  rel: number[];
+  /** Items whose footprint bounds overlap `b` (touching edges excluded), in layout order. */
+  near: (b: Box) => number[];
+}
+
+const indexes = new WeakMap<Item[], { hall: Hall; n: number; index: ItemIndex }>();
+
+export function itemIndex(p: Pick<Project, 'items' | 'hall'>): ItemIndex {
+  const hit = indexes.get(p.items);
+  if (hit && hit.hall === p.hall && hit.n === p.items.length) return hit.index;
+  const fps = p.items.map(i => footprint(i));
+  const boxes = fps.map(bounds);
+  const decked = levelCount(p.hall) > 1;
+  const level = p.items.map(i => (decked ? levelOf(i, p.hall) : 0));
+  const rel = p.items.map((i, k) => (decked ? i.elevation - elevationFor(level[k], p.hall) : i.elevation));
+  const index = { fps, boxes, level, rel, near: boxGrid(boxes) };
+  indexes.set(p.items, { hall: p.hall, n: p.items.length, index });
+  return index;
+}
 
 function toLocal(item: Item, p: Vec2): Vec2 {
   const t = rad(item.rotation), c = Math.cos(t), s = Math.sin(t);
@@ -156,17 +235,18 @@ function crossings(poly: Vec2[], s: number): number[] {
   return out.sort((a, b) => a - b);
 }
 
-function widthWith(zone: Zone, items: Item[]) {
+/** Free width along the corridor with the given footprints standing in it. */
+function widthWith(zone: Zone, fps: Vec2[][]) {
   const required = zone.minClearWidth ?? 0;
   const f = longAxis(zone.polygon);
   const zp = zone.polygon.map(f.to);
-  const zb = bounds(zone.polygon);
   const zu = bounds(zp);
-  const blockers = items
-    .filter(i => i.elevation < OVERHEAD)
-    .map(i => footprint(i))
-    .filter(fp => boxesTouch(bounds(fp), zb))
-    .map(fp => fp.map(f.to));
+  // Blockers in the corridor frame, ordered by where they start along it; a sweep keeps only those spanning the sample line.
+  const blockers = fps
+    .map(fp => { const q = fp.map(f.to), b = bounds(q); return { q, u0: b.x0, u1: b.x1 }; })
+    .sort((a, b) => a.u0 - b.u0);
+  let next = 0;
+  let spanning: typeof blockers = [];
 
   const len = zu.x1 - zu.x0;
   const n = Math.max(1, Math.ceil(len / 0.1 - 1e-9));
@@ -175,9 +255,11 @@ function widthWith(zone: Zone, items: Item[]) {
     const s = zu.x0 + Math.min(Math.max((k * len) / n, 1e-4), len - 1e-4);
     const zc = crossings(zp, s);
     if (zc.length < 2) continue;
+    while (next < blockers.length && blockers[next].u0 <= s) spanning.push(blockers[next++]);
+    spanning = spanning.filter(b => b.u1 > s);
     const blocked: [number, number][] = [];
-    for (const b of blockers) {
-      const c = crossings(b, s);
+    for (const b of spanning) {
+      const c = crossings(b.q, s);
       if (c.length >= 2) blocked.push([c[0], c[c.length - 1]]);
     }
     blocked.sort((a, b) => a[0] - b[0]);
@@ -200,9 +282,12 @@ function widthWith(zone: Zone, items: Item[]) {
   return { min, at, required, ok: min >= required - 1e-6 };
 }
 
-/** Narrowest free width across a corridor band, sampled every 0.1 m along its long axis. */
-export function corridorWidth(p: Project, zone: Zone): { min: number; at: Vec2; required: number; ok: boolean } {
-  return widthWith(zone, p.items);
+/** Narrowest free width across a corridor band, sampled every 0.1 m along its long axis (on the tightest deck). */
+export function corridorWidth(p: Pick<Project, 'items' | 'hall'>, zone: Zone): { min: number; at: Vec2; required: number; ok: boolean } {
+  const { fps, level, rel, near } = itemIndex(p);
+  const inZone = near(bounds(zone.polygon)).filter(i => rel[i] < OVERHEAD);
+  const decks = Array.from({ length: levelCount(p.hall) }, (_, k) => widthWith(zone, inZone.filter(i => level[i] === k).map(i => fps[i])));
+  return decks.reduce((a, b) => (b.min < a.min ? b : a));
 }
 
 // ---------------------------------------------------------------- conflicts
@@ -233,20 +318,30 @@ function clearanceHit(item: Item, c: Clearance, other: Vec2[]) {
   return worst;
 }
 
+const memo = new WeakMap<Project, { items: Item[]; zones: Zone[]; hall: Hall; library: AssetDef[]; out: Conflict[] }>();
+
+/** Every conflict in the layout. Cached on project identity: every edit produces a new project object. */
 export function findConflicts(p: Project): Conflict[] {
+  const hit = memo.get(p);
+  if (hit && hit.items === p.items && hit.zones === p.zones && hit.hall === p.hall && hit.library === p.library) return hit.out.slice();
+  const out = conflictsOf(p);
+  memo.set(p, { items: p.items, zones: p.zones, hall: p.hall, library: p.library, out });
+  return out.slice();
+}
+
+function conflictsOf(p: Project): Conflict[] {
   const out: Conflict[] = [];
   const { width: W, depth: D } = p.hall;
   const items = p.items;
-  const fps = items.map(i => footprint(i));
-  const boxes = fps.map(bounds);
+  const { fps, boxes, level, rel, near } = itemIndex(p);
   // Pairs already reported as overlapping, or stacked one on the other: neither blocks the other's access.
   const overlapping = new Set<string>();
 
-  // Footprint overlaps, only when the items share height: one resting on the other's top (within 1 cm) is stacked, not clashing.
+  // Footprint overlaps on the same deck, only when the items share height: one resting on the other's top (within 1 cm) is stacked, not clashing.
   for (let i = 0; i < items.length; i++) {
-    for (let j = i + 1; j < items.length; j++) {
+    for (const j of near(boxes[i])) {
+      if (j <= i || level[i] !== level[j]) continue;
       const a = items[i], b = items[j];
-      if (!boxesTouch(boxes[i], boxes[j])) continue;
       if (!shareHeight(a, b)) {
         if (polysOverlap(fps[i], fps[j])) overlapping.add(`${a.id}|${b.id}`).add(`${b.id}|${a.id}`);
         continue;
@@ -263,7 +358,7 @@ export function findConflicts(p: Project): Conflict[] {
     }
   }
 
-  // Outside the hall, or across an inner wall.
+  // Outside the hall, or across an inner wall (walls stand on every deck).
   const inner = p.hall.walls.filter(w => !isPerimeter(w, W, D));
   items.forEach((it, i) => {
     const b = boxes[i];
@@ -276,7 +371,7 @@ export function findConflicts(p: Project): Conflict[] {
       return;
     }
     for (const w of inner) {
-      if (it.elevation >= w.height) continue;
+      if (rel[i] >= w.height) continue;
       if (polysOverlap(fps[i], wallRect(w))) {
         out.push({
           id: `outside:${it.id}:${w.id}`, kind: 'outside', ids: [it.id], severity: 'error', at: it.position,
@@ -287,43 +382,42 @@ export function findConflicts(p: Project): Conflict[] {
     }
   });
 
-  // Corridors, keep-out areas and hard zones.
+  // Corridors, keep-out areas and hard zones (marked on the plan, so they hold on every deck).
   for (const z of p.zones) {
     const corridor = z.kind === 'corridor';
     if (!corridor && z.kind !== 'keepout' && !z.hard) continue;
-    const zb = bounds(z.polygon);
-    items.forEach((it, i) => {
-      if (it.elevation >= OVERHEAD || !boxesTouch(boxes[i], zb)) return;
+    for (const i of near(bounds(z.polygon))) {
+      if (rel[i] >= OVERHEAD) continue;
+      const it = items[i];
       const clip = clipConvex(z.polygon, fps[i]);
       const area = clip.length >= 3 ? polygonArea(clip) : 0;
-      if (area < MIN_AREA) return;
+      if (area < MIN_AREA) continue;
       let message = corridor ? 'In corridor' : z.kind === 'keepout' ? 'In keep-out' : 'In no-go zone';
       if (corridor && (z.minClearWidth ?? 0) > 0) {
-        const w = widthWith(z, [it]);
+        const w = widthWith(z, [fps[i]]);
         if (!w.ok) message = 'Corridor blocked';
       }
       out.push({
         id: `${corridor ? 'corridor' : 'keepout'}:${it.id}:${z.id}`, kind: corridor ? 'corridor' : 'keepout',
         ids: [it.id], severity: 'error', message, at: centroid(clip),
       });
-    });
+    }
   }
 
-  // Something standing in another item's service or operator access zone.
+  // Something standing in another item's service or operator access zone, on the same deck.
   items.forEach((a, i) => {
     const c = defaultClearance(a, p.library);
     if (!hasClearance(c)) return;
-    const zb = bounds(clearanceZone(a, p.library));
-    items.forEach((b, j) => {
-      if (i === j || b.elevation >= OVERHEAD || overlapping.has(`${a.id}|${b.id}`)) return;
-      if (!boxesTouch(zb, boxes[j])) return;
+    for (const j of near(bounds(zoneOf(a, c)))) {
+      const b = items[j];
+      if (i === j || level[i] !== level[j] || rel[j] >= OVERHEAD || overlapping.has(`${a.id}|${b.id}`)) continue;
       const hit = clearanceHit(a, c, fps[j]);
-      if (!hit || hit.need - hit.gap < 1e-3) return;
+      if (!hit || hit.need - hit.gap < 1e-3) continue;
       out.push({
         id: `clearance:${a.id}:${b.id}`, kind: 'clearance', ids: [a.id, b.id], severity: 'warn', at: hit.at,
         message: 'Access tight',
       });
-    });
+    }
   });
 
   // Errors first; otherwise keep the order above so results are stable.
@@ -332,23 +426,26 @@ export function findConflicts(p: Project): Conflict[] {
 
 // ---------------------------------------------------------------- live dimensions
 
-/** Clear distance from the item's bounding box to the nearest footprint or wall in each direction. */
+/** Clear distance from the item's bounding box to the nearest footprint (on its deck) or wall in each direction. */
 export function nearestGaps(p: Project, itemId: string): Gap[] {
-  const item = p.items.find(i => i.id === itemId);
-  if (!item) return [];
-  const fp = footprint(item);
-  const b = bounds(fp);
+  const k = p.items.findIndex(i => i.id === itemId);
+  if (k < 0) return [];
+  const { fps, boxes, level } = itemIndex(p);
+  const fp = fps[k];
+  const b = boxes[k];
   const { width: W, depth: D } = p.hall;
   const E = 1e-6;
 
-  const targets: { poly: Vec2[]; label: string }[] = [];
-  for (const o of p.items) {
-    if (o.id === itemId) continue;
-    const ofp = footprint(o);
-    if (polysOverlap(fp, ofp)) continue;
-    targets.push({ poly: ofp, label: tag(o) });
+  const targets: { poly: Vec2[]; box: Box; label: string }[] = [];
+  p.items.forEach((o, j) => {
+    if (o.id === itemId || level[j] !== level[k] || polysOverlap(fp, fps[j])) return;
+    targets.push({ poly: fps[j], box: boxes[j], label: tag(o) });
+  });
+  for (const w of p.hall.walls) {
+    if (isPerimeter(w, W, D)) continue;
+    const poly = wallRect(w);
+    targets.push({ poly, box: bounds(poly), label: 'Wall' });
   }
-  for (const w of p.hall.walls) if (!isPerimeter(w, W, D)) targets.push({ poly: wallRect(w), label: 'Wall' });
 
   const dirs = [
     { dir: 'n' as const, band: rect(b.x0, -BIG, b.x1, b.y0 + E), axis: 'y' as const, edge: b.y0, sign: -1, hall: 0 },
@@ -363,7 +460,9 @@ export function nearestGaps(p: Project, itemId: string): Gap[] {
     const c0 = d.axis === 'x' ? b.y0 : b.x0, c1 = d.axis === 'x' ? b.y1 : b.x1;
     let best = { distance: (d.hall - d.edge) * d.sign, mid: (c0 + c1) / 2, label: 'Wall' };
     if (best.distance < -E) best = { distance: Infinity, mid: best.mid, label: '' };
+    const reach = bounds(d.band);
     for (const t of targets) {
+      if (!boxesTouch(t.box, reach)) continue;
       const q = clipConvex(t.poly, d.band);
       if (q.length < 3 || polygonArea(q) < 1e-6) continue;
       const along = q.map(v => v[d.axis]);

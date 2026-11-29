@@ -65,22 +65,34 @@ function sse(events: unknown[]) {
   return events.map(e => `data: ${JSON.stringify(e)}\n\n`).join('');
 }
 
-/** Canned brain: answers questions, otherwise runs the phrase as one app command. */
+/** Canned brain: answers questions, otherwise runs the phrase as one app command. A request that says "slowly" hangs. */
 async function stubServer(page: Page) {
   await page.route('**/api/jarvis/status', r => r.fulfill({ json: { smart: true, tts: false, stt: false, brain: 'claude' } }));
   await page.route('**/api/jarvis/tts', r => r.fulfill({ status: 204 }));
   await page.route('**/api/jarvis/stt-token', r => r.fulfill({ status: 204 }));
+  let brainCalls = 0;
   await page.route('**/api/jarvis/brain', async r => {
-    let text = '';
-    try { text = String((r.request().postDataJSON() as { text?: string }).text ?? ''); } catch { /* not json */ }
-    const events = /\b(what|which|where|why|how)\b|\?$/i.test(text)
-      ? [{ type: 'step', text: 'Read layout status' }, { type: 'step', text: 'Compare station loads' }, { type: 'say', text: 'M4 band saw. Queue builds before noon.' }, { type: 'done', ms: 120, model: 'stub' }]
-      : [{ type: 'tool', id: 't1', name: 'command', input: { phrase: text, why: 'Run the request' } }, { type: 'say', text: 'Done.' }, { type: 'done', ms: 90, model: 'stub' }];
+    let body: { text?: string; round?: number } = {};
+    try { body = r.request().postDataJSON() as typeof body; } catch { /* not json */ }
+    const text = String(body.text ?? '');
+    if (/\bslowly\b/i.test(text)) { await new Promise(res => setTimeout(res, 20_000)); await r.abort().catch(() => {}); return; }
+    // Each answer ends with its `turn`, which the page keeps as the conversation; a follow-up round
+    // (tool results coming back) just ends the request.
+    const answer = 'M4 band saw. Queue builds before noon.';
+    const id = `toolu_stub_${++brainCalls}`;
+    const input = { phrase: text, why: 'Run the request' };
+    const events = (body.round ?? 1) > 1
+      ? [{ type: 'turn', content: [{ type: 'text', text: 'Done.' }], stop: 'end_turn' }, { type: 'done', ms: 60, model: 'stub' }]
+      : /\b(what|which|where|why|how)\b|\?$/i.test(text)
+        ? [{ type: 'step', text: 'Read layout status' }, { type: 'step', text: 'Compare station loads' }, { type: 'say', text: answer },
+          { type: 'turn', content: [{ type: 'text', text: answer }], stop: 'end_turn' }, { type: 'done', ms: 120, model: 'stub' }]
+        : [{ type: 'tool', id, name: 'command', input }, { type: 'say', text: 'Done.' },
+          { type: 'turn', content: [{ type: 'tool_use', id, name: 'command', input }, { type: 'text', text: 'Done.' }], stop: 'tool_use' }, { type: 'done', ms: 90, model: 'stub' }];
     await r.fulfill({ status: 200, headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' }, body: sse(events) });
   });
 }
 
-/** Pilot cam, avatar, bubble and walk pill against the other chrome: returns the names of anything they overlap. */
+/** Pilot cam, avatar, bubble, walk pill and conversation against the other chrome: returns the names of anything they overlap. */
 async function overlaps(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const mine = Array.from(document.querySelectorAll('[data-pilot], [data-pilot] > *'))
@@ -190,9 +202,15 @@ test('pilot follows spoken commands', async ({ page }, info) => {
       await page.waitForTimeout(1200);
       await page.screenshot({ path: join(shots, 'panel-1440x900.png') });
       const o2 = await overlaps(page);
+      await page.setViewportSize({ width: 1920, height: 1080 });
+      await page.waitForTimeout(1200);
+      await page.screenshot({ path: join(shots, 'panel-1920x1080.png') });
+      const o3 = await overlaps(page);
+      await page.setViewportSize({ width: 1440, height: 900 });
       expect.soft(o1, 'panel overlaps at 1280x720').toEqual([]);
       expect.soft(o2, 'panel overlaps at 1440x900').toEqual([]);
-      writeFileSync(join(shots, 'overlaps.json'), JSON.stringify({ '1280x720': o1, '1440x900': o2 }, null, 2));
+      expect.soft(o3, 'panel overlaps at 1920x1080').toEqual([]);
+      writeFileSync(join(shots, 'overlaps.json'), JSON.stringify({ '1280x720': o1, '1440x900': o2, '1920x1080': o3 }, null, 2));
     }
   }
 
@@ -213,5 +231,77 @@ test('pilot follows spoken commands', async ({ page }, info) => {
   console.log('\nphrase | ok | route | route ms | total ms | wall ms | reply');
   for (const r of results) console.log(`${r.phrase} | ${r.ok ? 'PASS' : 'FAIL'}${r.rendered ? '' : ' (not rendered)'} | ${r.route} | ${r.routeMs ?? '-'} | ${r.totalMs ?? '-'} | ${r.wallMs} | ${r.reply}`);
   console.log('console errors:', JSON.stringify(errors));
+  expect.soft(errors, 'console errors').toEqual([]);
+});
+
+test('typed requests share the pilot conversation', async ({ page }, info) => {
+  test.setTimeout(120_000);
+  const shots = String((info.config.metadata as { shots?: string })?.shots ?? 'test-results/jarvis');
+  mkdirSync(shots, { recursive: true });
+  const errors: string[] = [];
+  page.on('pageerror', e => errors.push(`pageerror: ${e.message}`));
+  page.on('console', m => { if (m.type() === 'error') errors.push(`console: ${m.text()}`); });
+  if (!LIVE) await stubServer(page);
+
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/');
+  const start = page.getByRole('button', { name: 'Start building' });
+  try { await start.waitFor({ timeout: 10_000 }); await start.click(); } catch { /* already started */ }
+  await expect(page.locator('canvas').first()).toBeVisible();
+  await page.waitForFunction(() => (window as unknown as { __jarvisReady?: boolean }).__jarvisReady === true, null, { timeout: 20_000 });
+  await page.waitForTimeout(1000);
+  const idle = () => page.waitForFunction(() => (window as unknown as { __jarvis: { getState: () => Pilot } }).__jarvis.getState().phase === 'idle', null, { timeout: 15_000 });
+
+  // One keystroke opens it; an empty conversation offers three requests.
+  await page.keyboard.press('/');
+  const chat = page.getByRole('dialog', { name: 'Pilot conversation' });
+  await expect(chat).toBeVisible();
+  const box = chat.getByRole('combobox', { name: 'Ask the pilot' });
+  await expect(box).toBeFocused();
+  await expect(chat.getByRole('group', { name: 'Examples' }).getByRole('button')).toHaveCount(3);
+  const sizes = [[1280, 720], [1440, 900], [1920, 1080]] as const;
+  const check = async (label: string) => {
+    for (const [w, h] of sizes) {
+      await page.setViewportSize({ width: w, height: h });
+      await page.waitForTimeout(900);
+      await page.screenshot({ path: join(shots, `chat-${label}-${w}x${h}.png`) });
+      expect.soft(await overlaps(page), `conversation (${label}) overlaps at ${w}x${h}`).toEqual([]);
+    }
+    await page.setViewportSize({ width: 1280, height: 720 });
+  };
+  await check('empty');
+
+  // Typed requests go to the pilot: a local command, then a question for the model, in one scrollback.
+  await box.fill('plan view');
+  await box.press('Enter');
+  await idle();
+  expect.soft(await page.evaluate(() => (window as unknown as { __svea: { getState: () => { view: string } } }).__svea.getState().view)).toBe('plan');
+  await box.fill('why is the morning shift slower than the afternoon');
+  await box.press('Enter');
+  await idle();
+  const log = chat.getByRole('list', { name: 'Conversation' });
+  await expect(log.getByText('You: plan view', { exact: true })).toBeVisible();
+  if (!LIVE) await expect(log.getByText('M4 band saw. Queue builds before noon.')).toBeVisible();
+  const turns = await page.evaluate(() => (window as unknown as { __jarvis: { getState: () => { turns: { role: string; typed?: boolean }[] } } }).__jarvis.getState().turns);
+  expect.soft(turns.filter(t => t.role === 'user').every(t => t.typed), 'typed turns are marked typed').toBe(true);
+  // The cam's caption stands down while the conversation shows the same answer.
+  await expect(page.locator('section[aria-label="Pilot"] [aria-label="Steps"]')).toHaveCount(0);
+  await check('answered');
+
+  // A request that runs on can be stopped; it is marked as such and typing carries on.
+  if (!LIVE) {
+    await box.fill('think this through slowly');
+    await box.press('Enter');
+    const stop = chat.getByRole('button', { name: 'Stop' });
+    await expect(stop).toBeVisible();
+    await page.screenshot({ path: join(shots, 'chat-working-1280x720.png') });
+    await stop.click();
+    await idle();
+    await expect(log.getByText('Stopped', { exact: true })).toBeVisible();
+    await expect(box).toBeFocused();
+  }
+
+  await box.press('Escape');
+  await expect(chat).toHaveCount(0);
   expect.soft(errors, 'console errors').toEqual([]);
 });

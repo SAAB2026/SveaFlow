@@ -30,11 +30,14 @@ const selectedBuilding = (): Id | null => {
 
 const onControl = (t: EventTarget | null) => !!(t as HTMLElement | null)?.closest?.('button, a, [role="button"], [role="option"], [role="menuitem"], [role="tab"]');
 
-/** Tab cycles the views only while nothing in particular has focus (the page or the 3D view). */
+/** Nothing in particular has focus: the page or the 3D view. */
 const onStage = (t: EventTarget | null) => {
   const el = t as HTMLElement | null;
   return !el || el === document.body || el === document.documentElement || el.tagName === 'CANVAS';
 };
+
+/** The 3D view itself has focus (it takes focus when clicked). */
+const inStage = (t: EventTarget | null) => !!(t as HTMLElement | null)?.closest?.('.stage');
 
 const VIEW_CYCLE: ViewMode[] = ['site', 'plan', 'orbit', 'walk'];
 
@@ -85,8 +88,9 @@ export function useShortcuts() {
       }
       if (e.altKey) return;
 
+      // Tab cycles the views while the 3D view has focus; elsewhere it walks the controls.
       if (e.key === 'Tab') {
-        if (!onStage(e.target) || hand.cancel) return;
+        if (!inStage(e.target) || hand.cancel) return;
         handled();
         const i = VIEW_CYCLE.indexOf(s.view);
         const next = i < 0 ? VIEW_CYCLE[0] : VIEW_CYCLE[(i + (e.shiftKey ? -1 : 1) + VIEW_CYCLE.length) % VIEW_CYCLE.length];
@@ -178,7 +182,14 @@ export function useShortcuts() {
           return;
       }
     };
+    // A click in the 3D view focuses it, so keys typed next belong to the view.
+    const stage = document.querySelector<HTMLElement>('.stage');
+    if (stage) stage.tabIndex = -1;
+    const onDown = (e: PointerEvent) => {
+      if (stage && (e.target as HTMLElement | null)?.tagName === 'CANVAS' && stage.contains(e.target as Node)) stage.focus({ preventScroll: true });
+    };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    document.addEventListener('pointerdown', onDown, true);
+    return () => { window.removeEventListener('keydown', onKey); document.removeEventListener('pointerdown', onDown, true); };
   }, []);
 }

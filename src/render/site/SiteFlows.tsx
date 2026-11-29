@@ -5,7 +5,9 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { Mover } from '../../core/types';
 import { useStore } from '../../core/store';
 import { dedupe, offsetPolyline, ribbonGeometry, roundCorners, sampleInto, track, type Pose, type Track } from '../flow/path';
-import type { SiteRoute } from '../../analysis/siteRoute';
+import { routeSiteMemo, siteCrossingsMemo, type SiteRoute } from '../../analysis/siteRoute';
+import { STATUS_COLOR } from '../../analysis/status';
+import { StatusMark } from '../Overlays';
 import { boxAt, hash, noRaycast, rng, tint, yawOf } from './util';
 
 // Site-level flows: glowing ground ribbons with travelling chevrons, and instanced vehicles and people
@@ -143,6 +145,40 @@ function loopS(r: Run, t: number): number {
   u -= dw;
   if (u < tB) return r.legA + u * v;
   return r.total;
+}
+
+/**
+ * Frame crossing `i` (where a vehicle route meets a walking route) with the routes shown.
+ * Returns false when the site has no such crossing.
+ */
+export function focusCrossing(i = 0): boolean {
+  const s = useStore.getState();
+  const c = siteCrossingsMemo(routeSiteMemo(s.project))[i];
+  if (!c) return false;
+  const { x, y } = c.at;
+  s.set({ showFlow: true, focus: { kind: 'pose', t: Date.now(), pose: { target: [x, 0, y], position: [x + 16, 30, y + 26] } } });
+  return true;
+}
+
+const CROSS_RING = new THREE.RingGeometry(2.3, 3.1, 40).rotateX(-Math.PI / 2);
+
+/** Where a vehicle route crosses a walking route: a ring on the ground in its status colour and a status mark above it. */
+function Crossings({ routes }: { routes: SiteRoute[] }) {
+  const crossings = siteCrossingsMemo(routes);
+  const dark = useStore(s => s.theme === 'dark');
+  return (
+    <group>
+      {crossings.map((c, i) => (
+        <group key={i} position={[c.at.x, 0, c.at.y]}>
+          <mesh geometry={CROSS_RING} position-y={0.14} renderOrder={5} raycast={noRaycast}>
+            <meshBasicMaterial color={STATUS_COLOR[c.severity]} transparent opacity={0.95} depthWrite={false} toneMapped={false}
+              polygonOffset polygonOffsetFactor={-6} polygonOffsetUnits={-6} />
+          </mesh>
+          <StatusMark position={[0, 3.2, 0]} status={c.severity} dark={dark} />
+        </group>
+      ))}
+    </group>
+  );
 }
 
 export default function SiteFlows({ routes }: { routes: SiteRoute[] }) {
@@ -294,6 +330,7 @@ export default function SiteFlows({ routes }: { routes: SiteRoute[] }) {
   return (
     <group>
       {ribbons.map((r, i) => <mesh key={i} geometry={r.geo} material={r.material} raycast={noRaycast} renderOrder={3} />)}
+      {showFlow && <Crossings routes={routes} />}
       {ribbons.length > 0 && (
         <instancedMesh key={`pin${ribbons.length}`} ref={pinRef} args={[pinGeo, mats.pin, ribbons.length * 2]} raycast={noRaycast} renderOrder={4} />
       )}

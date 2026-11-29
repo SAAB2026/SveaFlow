@@ -92,3 +92,21 @@ describe('labels and size classes', () => {
     for (const c of ['S', 'M', 'L', 'XL'] as const) expect(SIZE_HINT[c]).toMatch(/^Size: footprint .*m²/);
   });
 });
+
+describe('decks', () => {
+  const base = sampleWorkshop();
+  const mill = (id: string, x: number, y: number, elevation: number): Item => ({
+    id, assetId: 'cnc-mill', label: id, name: 'CNC mill', position: { x, y }, rotation: 0, elevation,
+    size: { w: 2.6, d: 1.8, h: 2.2 }, props: {}, provenance: { source: 'catalog' },
+  });
+  const garage = (items: Item[]): Project => ({
+    ...base, hall: { ...base.hall, width: 30, depth: 20, height: 9, levels: 3, levelHeight: 3, walls: [], openings: [] }, zones: [], items,
+  });
+
+  it('keeps access sides free of equipment on other decks', () => {
+    const a = mill('a', 5, 5, 3);
+    expect(clearanceSides(garage([a, mill('b', 5, 6.5, 0)]), a).map(s => s.status)).toEqual(['ok', 'ok', 'ok', 'ok']);
+    expect(clearanceSides(garage([a, mill('b', 5, 6.5, 3)]), a)[0].status).toBe('blocked');
+    expect(allStatuses(garage([a, mill('b', 5, 5, 0), mill('c', 5, 5, 6)])).get('a')).toEqual({ status: 'ok', reasons: [] });
+  });
+});

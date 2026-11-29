@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
 import { ArrowLeft, Check, FileText, LoaderCircle, Ruler, SquareDashed, Upload } from 'lucide-react';
 import { useStore, uid, type Op } from '../core/store';
+import { replaceProject } from './UndoToast';
 import { asSiteProject } from '../core/site';
 import type { Hall, Item, Project, Underlay, Vec2, Zone } from '../core/types';
 import { rect } from '../core/geometry';
@@ -9,6 +10,7 @@ import type { Box } from '../import/detect';
 import { loadDrawing, loadSample, type Drawing } from '../import/pdf';
 import s from './ImportPlan.module.css';
 import CloseButton from './CloseButton';
+import { useFocusTrap } from './useFocusTrap';
 
 type Tool = 'none' | 'measure' | 'hall';
 type Equip = 'detected' | 'keep' | 'empty';
@@ -50,6 +52,7 @@ export default function ImportPlan() {
   const dialogRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const job = useRef(0);
+  useFocusTrap(dialogRef, open);
 
   useEffect(() => {
     if (!open) return;
@@ -184,7 +187,8 @@ export default function ImportPlan() {
         hall: hallM, underlay, zones, items, flows: [],
         library: st.project.library, comments: [], proposals: [],
       });
-      st.load(project);
+      replaceProject(project, { modal: 'none', started: true, view: 'orbit', intro: Date.now() });
+      return;
     }
     set({ modal: 'none', started: true, view: 'orbit', intro: Date.now() });
   };

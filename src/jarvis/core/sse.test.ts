@@ -6,6 +6,7 @@ const EVENTS: BrainEvent[] = [
   { type: 'step', text: 'Checking corridor' },
   { type: 'tool', id: 'tu_1', name: 'place', input: { asset: 'workbench', near: 'M4', why: 'Bench beside the saw' } },
   { type: 'say', text: 'Bench placed. Corridor kept.' },
+  { type: 'turn', stop: 'tool_use', content: [{ type: 'thinking', thinking: '', signature: 'c2ln\nbmF0dXJl' }, { type: 'tool_use', id: 'tu_1', name: 'place', input: { asset: 'workbench' } }] },
   { type: 'done', ms: 812, model: 'm', costUsd: 0.0012 },
 ];
 

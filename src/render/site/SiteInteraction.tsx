@@ -388,7 +388,7 @@ export default function SiteInteraction({ children }: { children?: ReactNode }) 
       if (d.kind === 'building') {
         if (!d.active) { s.select([`b:${d.id}`]); return; }
         if (bad) { sfx.invalid(); latest.current.returnBuilding(d.id); return; }
-        s.endGesture();
+        s.endGesture('Move building');
         const b = resolvedBuildings(useStore.getState().project).find(x => x.id === d.id);
         if (b) ringFx(buildingCentre(b), Math.hypot(b.doc.hall.width, b.doc.hall.depth) / 2 + 1.5);
         sfx.drop();
@@ -428,7 +428,7 @@ export default function SiteInteraction({ children }: { children?: ReactNode }) 
       canvas.removeEventListener('pointerleave', onLeave);
       if (drag.current) {
         const d = latest.current.release();
-        if (d?.kind === 'building' && d.active) useStore.getState().endGesture();
+        if (d?.kind === 'building' && d.active) useStore.getState().endGesture('Move building');
       }
       const s = useStore.getState();
       if (buildingKey(s.hover)) s.set({ hover: null });

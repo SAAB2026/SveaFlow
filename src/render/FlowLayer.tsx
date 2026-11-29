@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useStore } from '../core/store';
+import { activeDeck, deckFrame, elevationFor } from '../core/levels';
 import { useSimStore } from '../sim/simStore';
 import { routeFlowsMemo, portPoint } from '../analysis/route';
 import type { Vec2 } from '../core/types';
@@ -28,7 +29,11 @@ const s3 = new THREE.Vector3();
 const qI = new THREE.Quaternion();
 
 export default function FlowLayer() {
-  const project = useStore(s => s.project);
+  const full = useStore(s => s.project);
+  const deck = useStore(activeDeck);
+  // In a multi-deck building the routes run on the deck in view, between its stations.
+  const project = useMemo(() => deckFrame(full, deck), [full, deck]);
+  const deckY = elevationFor(deck, full.hall);
   const showFlow = useStore(s => s.showFlow);
   const simOn = useSimStore(s => s.on);
   // While the day simulation runs, its movers replace the looping flow animation.
@@ -135,7 +140,7 @@ export default function FlowLayer() {
   if (!showFlow) return null;
 
   return (
-    <group name="flow-layer">
+    <group name="flow-layer" position-y={deckY}>
       {data.flows.map((f, i) => <mesh key={f.id} geometry={f.geo} material={f.mat} renderOrder={2 + i * 0.01} />)}
       {nHits > 0 && <mesh geometry={data.warnGeo} material={data.warnMat} renderOrder={3} />}
       {nHits > 0 && <instancedMesh key={`c${nHits}`} ref={coneRef} args={[coneGeometry(), coneMat, nHits]} frustumCulled={false} />}

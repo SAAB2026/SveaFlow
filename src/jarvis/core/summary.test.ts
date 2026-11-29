@@ -3,7 +3,7 @@ import type { Item, Project, Zone } from '../../core/types';
 import { rect } from '../../core/geometry';
 import { sampleWorkshopProject } from '../../data/sampleWorkshop';
 import type { Weather } from '../../env/weather';
-import { buildContext, buildSummary, MAX } from './summary';
+import { buildContext, buildSummary, fullState, MAX, splitSummary, stateDelta } from './summary';
 import { confirmTools } from './confirm';
 
 const P = sampleWorkshopProject();
@@ -58,9 +58,33 @@ describe('layout summary', () => {
     expect(big).toContain('Sim playing, 3x demand, two shifts, clock 10:00');
   });
 
-  it('carries the last turns so follow-ups make sense', () => {
-    const s = buildSummary(P, { ...base, recent: ['"four benches on the north wall" -> Four workbenches placed. A7-A10'] });
-    expect(s).toContain('Recent: "four benches on the north wall" -> Four workbenches placed. A7-A10');
+  it('sends only what changed since the brain last looked', () => {
+    const before = splitSummary(buildSummary(P, base));
+    expect(stateDelta(before, before)).toBe('');
+    const moved: Project = { ...P, items: P.items.map(i => (i.label === 'M4' ? { ...i, position: { x: i.position.x + 1, y: i.position.y } } : i)) };
+    const after = splitSummary(buildSummary(moved, { ...base, view: 'orbit', selection: [] }));
+    const d = stateDelta(before, after);
+    expect(d).toMatch(/^Layout changes:\n- M4 Band saw\|.*8\.2,3\.1/m);
+    expect(d).toMatch(/^\+ M4 Band saw\|.*9\.2,3\.1/m);
+    expect(d).toMatch(/^Now:\nView orbit\. Open building Mechanical workshop\.\nSelected: none\./m);
+    expect(d.length).toBeLessThan(after.layout.length / 2);
+    expect(d).not.toContain('H1 Storage rack');
+  });
+
+  it('resends the whole layout when most of it changed', () => {
+    const before = splitSummary(buildSummary(P, base));
+    const after = splitSummary(buildSummary(bigProject(), base));
+    const d = stateDelta(before, after);
+    expect(d.startsWith(`Layout now:\n${after.layout}`)).toBe(true);
+    expect(fullState(after)).toBe(`Layout:\n${after.layout}\n\nNow:\n${after.live}`);
+  });
+
+  it('summarises a thousand items by group within the bound', () => {
+    const p = sampleWorkshopProject();
+    const items: Item[] = Array.from({ length: 1000 }, (_, k) => ({ ...p.items[0], id: `it_jet_${k}`, label: `J${k + 1}`, name: 'Fighter jet', position: { x: (k % 40) * 0.5 + 0.5, y: Math.floor(k / 40) * 0.5 + 0.5 } }));
+    const s = buildSummary({ ...p, items: [...p.items, ...items] }, base);
+    expect(s.length).toBeLessThanOrEqual(MAX);
+    expect(s.match(/^ Fighter jet \d+ \w+ J\d+-J\d+/gm)?.length).toBeGreaterThanOrEqual(3); // one count per zone, not a line per jet
   });
 
   it('is deterministic and independent of the order things were added', () => {
@@ -94,6 +118,8 @@ describe('tool confirmations', () => {
     expect(confirmTools([{ ok: true, line: 'M4 moved.', edit: true }, { ok: true, line: 'A2 moved.', edit: true }, { ok: true, line: 'A3 moved.', edit: true }], true)).toBe('Three moved. Corridor kept.');
     expect(confirmTools([{ ok: true, line: 'Plan view.' }, { ok: true, line: 'Traffic lens.' }])).toBe('Plan view. Traffic lens.');
     expect(confirmTools([{ ok: true, line: 'Plan view.' }, { ok: false, line: 'No room there.' }])).toBe('Plan view. No room there.');
+    const placed = [{ ok: true, line: 'Zone added.' }, { ok: true, line: 'Quality control placed in Assembly & service.' }, { ok: true, line: 'Two workbenches placed in Assembly & service.' }];
+    expect(confirmTools(placed)).toBe('One added. Two placed.');
     expect(confirmTools([{ ok: false, line: 'No room there.' }])).toBe('No room there.');
     expect(confirmTools([])).toBe('Say again.');
     for (const r of [[{ ok: true, line: 'Sub-assembly jig placed.', edit: true }, { ok: true, line: 'Workbench placed.', edit: true }, { ok: true, line: 'M4 turned.', edit: true }]]) {

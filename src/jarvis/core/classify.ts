@@ -2,14 +2,17 @@ import type { Id, Project, ViewMode } from '../../core/types';
 import type { PlanPoint } from '../contract';
 import { closest, parseAppCommand, type AppCommand } from '../../ai/commands';
 import { norm, parseCommand, resolveTarget, type Intent } from '../../ai/parse';
+import { appExplains, arranged, askExplains, assetNamed, intentExplains, leftover, names, nudgeExplains, type Explains } from '../../ai/coverage';
 import { NO_REFS, resolveDeixis, type DeixisRefs, type Ref } from './deixis';
 import { isQuestion, plain, splitCompound, stripWake } from './text';
-import { dropFillers, repairSpeech } from './asr';
+import { dropFillers, repairSpeech, wordsToNumber } from './asr';
 import { assetGrounded } from './grounded';
 import type { Arrange, Side } from './arrange';
 
 // The routing decision for one utterance, made by the app's own deterministic parsers.
 // Pure: no stores are read, so the same text and project always route the same way.
+// A reflex is exact when the parsers account for every word and do just what was asked. With the brain available
+// only exact reflexes run here; anything uncertain, compound, oddly counted, questioning or vague goes to the brain.
 
 export type AskTopic = 'score' | 'bottleneck' | 'weather' | 'status';
 
@@ -20,10 +23,19 @@ export type Act =
   | { kind: 'nudge'; itemId: Id; label: string; dx: number; dy: number; text: string }
   | { kind: 'ask'; topic: AskTopic; text: string; itemId?: Id };
 
-export type NotUnderstood = 'empty' | 'question' | 'unknown' | 'vague';
+/**
+ * Why the parsers did not take a request: `question` asks something they cannot answer, `vague` has no clear
+ * target, `count` asks for a number of things they cannot place as asked (minus, zero, half, "a few", a billion),
+ * `partial` would drop part of what was said, `unknown` is not theirs at all.
+ */
+export type NotUnderstood = 'empty' | 'question' | 'unknown' | 'vague' | 'count' | 'partial';
 
+/**
+ * `exact`: the acts do the whole request, just as said. A reflex that is not exact (only without the brain) is the
+ * parsers' best safe reading of a vague request, such as moving M4 when no destination was named.
+ */
 export type Decision =
-  | { route: 'reflex'; acts: Act[] }
+  | { route: 'reflex'; acts: Act[]; exact: boolean }
   | { route: 'brain'; why: NotUnderstood }
   | { route: 'none'; why: NotUnderstood; suggestions: string[] };
 
@@ -35,7 +47,7 @@ export interface ClassifyContext {
   refs?: DeixisRefs;
 }
 
-type One = { ok: true; act: Act; subject?: Ref } | { ok: false; why: NotUnderstood };
+type One = { ok: true; act: Act; exact: boolean; subject?: Ref } | { ok: false; why: NotUnderstood };
 
 // ---------------------------------------------------------------- local answers
 
@@ -125,14 +137,62 @@ const REPHRASE: [RegExp, string][] = [
 const rephrase = (t: string) => { for (const [re, to] of REPHRASE) if (re.test(t.trim())) return t.trim().replace(re, to); return t; };
 
 const NUMBER: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, twice: 2, thrice: 3 };
-const COUNTED = /\b(two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|[2-9]|1[0-2]|a couple of|a pair of)\s+(?!(m|metres?|meters?|cm|centimet\w*|degrees?|minutes?|hours?|days?|times?|percent|shifts?)\b)(?:[a-z-]+\s+){0,2}?[a-z-]+s\b/;
 
-/** "Two workbenches near storage": how many of the item to place (the parsers read one). */
-function countOf(p: string): number | undefined {
-  const m = COUNTED.exec(p);
-  if (!m) return undefined;
-  const n = /^\d+$/.test(m[1]) ? parseInt(m[1], 10) : /couple|pair/.test(m[1]) ? 2 : NUMBER[m[1]];
-  return n && n > 1 ? n : undefined;
+// ---------------------------------------------------------------- counts
+
+const NUMBER_WORD = /^(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)$/;
+const ODD_WORD = /^(minus|negative|zero|none|half|dozens?|hundreds?|thousands?|millions?|billions?|trillions?|zillions?|gazillions?|infinite|infinity|countless|unlimited|endless|umpteen|myriad)$/;
+const VAGUE_WORD = /^(few|several|many|some|lots|lot|loads|bunch|plenty|multiple|numerous|more|enough|all|every|each|various)$/;
+/** A number before one of these is a size or a time, not a count: "a 15 m jig", "6 x 3 m". */
+const MEASURE = /^(m|mm|cm|metres?|meters?|centimet\w*|millimet\w*|x|by|gånger|degrees?|deg|grader|percent|minutes?|hours?|days?|times?|shifts?|am|pm|h|tonnes?|t|kg)$/;
+/** A number after one of these is a name or an amount of something else: "zone 4", "keep 2 m", "6 x 3". */
+const NUMBER_HEAD = /^(zone|dock|bay|level|deck|floor|line|cell|row|column|aisle|gate|door|hall|warehouse|room|area|plot|version|step|keep|least|minst|x|by)$/;
+
+/** Counted placements the arranger runs here: a dozen while the brain can take bigger jobs, more when it cannot. */
+const LOCAL_MAX = 12, OFFLINE_MAX = 50;
+
+type Quantity = { n: number; words: string[] } | { odd: true };
+
+/**
+ * How many of an item a placement asks for. "A bench" is one, "two benches" two; minus, zero, half, "a few",
+ * a billion or a plural with no number are odd, never read as some other number.
+ */
+export function quantity(raw: string, p: string, plural: boolean): Quantity {
+  if (/(^|\s)[-−]\s?\d/.test(raw)) return { odd: true };
+  const w = p.split(' ');
+  const found: { n: number; words: string[]; end: number }[] = [];
+  for (let k = 0; k < w.length; k++) {
+    const x = w[k], prev = w[k - 1] ?? '', next = w[k + 1] ?? '';
+    if (ODD_WORD.test(x)) return { odd: true };
+    if (VAGUE_WORD.test(x)) {
+      // "two more benches", "one more": more of a stated number.
+      const last = found[found.length - 1];
+      if (x === 'more' && last?.end === k) { last.words.push(x); continue; }
+      return { odd: true };
+    }
+    if (/^\d+(\.\d+)?$/.test(x)) {
+      if (MEASURE.test(next) || NUMBER_HEAD.test(prev)) continue;
+      const n = Number(x);
+      if (!Number.isInteger(n) || n < 1) return { odd: true };
+      found.push({ n, words: [x], end: k + 1 });
+      continue;
+    }
+    if (NUMBER_WORD.test(x)) {
+      let e = k + 1;
+      while (e < w.length && NUMBER_WORD.test(w[e])) e++;
+      if (!MEASURE.test(w[e] ?? '')) {
+        const n = wordsToNumber(w.slice(k, e).join(' '));
+        if (n === undefined || n < 1) return { odd: true };
+        found.push({ n, words: w.slice(k, e), end: e });
+      }
+      k = e - 1;
+      continue;
+    }
+    if ((x === 'couple' || x === 'pair') && next === 'of') found.push({ n: 2, words: [x], end: k + 2 });
+  }
+  if (found.length > 1) return { odd: true };
+  if (found.length) return { n: found[0].n, words: found[0].words };
+  return plural ? { odd: true } : { n: 1, words: [] };
 }
 
 const SIDES = '(north ?east|north ?west|south ?east|south ?west|north|south|east|west|left|right|top|bottom|back|front|far)';
@@ -176,26 +236,32 @@ export function parseHistory(p: string): { steps: number; redo: boolean } | null
 
 const UNDO_ONE = /^(undo|redo|revert|take back)\s+(?:that|it|this|the last (?:one|change|step|thing|edit))$/;
 
+/** A corridor check the user asked for; "keep the corridor clear" is a condition on something else. */
+const CHECK_ASKED = /^(check|what|which|whats|is|are|any|anything|does|do|how)\b|\b(block|blocks|blocking|blocked)\b/;
+
 function classifyOne(text: string, project: Project, ctx: ClassifyContext, refs: DeixisRefs): One {
   const raw = plain(text);
   const u = UNDO_ONE.exec(raw);
-  if (u) return { ok: true, act: { kind: 'history', steps: 1, redo: u[1] === 'redo', text: raw } };
+  if (u) return { ok: true, act: { kind: 'history', steps: 1, redo: u[1] === 'redo', text: raw }, exact: true };
   const d = resolveDeixis(rephrase(text), refs);
   const p = plain(d.text);
   if (!p) return { ok: false, why: 'empty' };
   const question = isQuestion(d.text);
+  /** The reading stands only when it accounts for every word; `sure` is false for a vague but safe reading. */
+  const read = (act: Act, explains: Explains[], subject?: Ref, sure = true): One =>
+    (leftover(p, ...explains).length ? { ok: false, why: question ? 'question' : 'partial' } : { ok: true, act, exact: sure, subject });
 
   const topic = askTopic(p, question);
   if (topic) {
     const itemId = topic === 'status' ? askedItem(p, project, d.used) : undefined;
-    return { ok: true, act: { kind: 'ask', topic, text: p, ...(itemId ? { itemId } : {}) } };
+    return read({ kind: 'ask', topic, text: p, ...(itemId ? { itemId } : {}) }, askExplains(project, itemId));
   }
 
   if (!question) {
     const h = parseHistory(p);
-    if (h) return { ok: true, act: { kind: 'history', ...h, text: p } };
+    if (h) return { ok: true, act: { kind: 'history', ...h, text: p }, exact: true };
     const nudge = parseNudge(p, project);
-    if (nudge) return { ok: true, act: nudge, subject: { kind: 'item', id: nudge.itemId, label: nudge.label } };
+    if (nudge) return read(nudge, nudgeExplains(project, nudge.itemId), { kind: 'item', id: nudge.itemId, label: nudge.label });
   }
 
   const cmd = parseAppCommand(d.text, project, { view: ctx.view, theme: ctx.theme });
@@ -203,31 +269,51 @@ function classifyOne(text: string, project: Project, ctx: ClassifyContext, refs:
     if (question && !(cmd.kind === 'goto' && /^where\b/.test(p))) return { ok: false, why: 'question' };
     const subject: Ref | undefined = cmd.kind === 'goto' && cmd.place.kind === 'item'
       ? { kind: 'item', id: cmd.place.id, label: cmd.place.tag || cmd.place.label } : undefined;
-    return { ok: true, act: { kind: 'app', cmd, text: p }, subject };
+    // A route without both stops only opens a draft to finish by hand.
+    return read({ kind: 'app', cmd, text: p }, appExplains(cmd), subject, cmd.kind !== 'route' || !!(cmd.from && cmd.to));
   }
 
   // "Four benches along the north wall": the parsers read the item and the anchor, the arranger the layout words.
-  const arr = !question && countOf(p) ? arrangement(p) : { text: p };
-  const parsedText = arr.text !== p ? arr.text : d.text;
-  const intent = parseCommand(parsedText, project, { view: ctx.view });
+  const arr = question ? { text: p } : arrangement(p);
+  const laid = arr.text !== p ? parseCommand(arr.text, project, { view: ctx.view }) : null;
+  const intent = laid?.kind === 'place' ? laid : parseCommand(d.text, project, { view: ctx.view });
   if (intent.kind === 'unknown') {
     const byName = question ? undefined : removeByName(p, project);
-    if (byName) return { ok: true, act: { kind: 'layout', intent: { kind: 'delete', itemIds: [byName.id] }, text: p }, subject: { kind: 'item', id: byName.id, label: byName.label || byName.name } };
-    return { ok: false, why: question ? 'question' : 'unknown' };
+    if (!byName) return { ok: false, why: question ? 'question' : 'unknown' };
+    const del = { kind: 'delete' as const, itemIds: [byName.id] };
+    return read({ kind: 'layout', intent: del, text: p }, intentExplains(del, project), { kind: 'item', id: byName.id, label: byName.label || byName.name });
   }
   if (intent.kind === 'checkCorridor') {
     if (!CORRIDOR_WORDS.test(p)) return { ok: false, why: question ? 'question' : 'unknown' };
   } else if (question) return { ok: false, why: 'question' };
 
-  // The catalogue lookup is loose: "a crane on the roof" must not become whatever shares the word "on".
-  if (intent.kind === 'place' && !assetGrounded(d.text, intent.assetId, project)) return { ok: false, why: 'unknown' };
+  const explains = intentExplains(intent, project);
+  let count: number | undefined;
+  let layout: { arrange?: Arrange; side?: Side } = {};
+  if (intent.kind === 'place') {
+    // The catalogue lookup is loose: "a crane on the roof" must not become whatever shares the word "on".
+    if (!assetGrounded(d.text, intent.assetId, project)) return { ok: false, why: 'unknown' };
+    const asset = assetNamed(p, intent.assetId, project);
+    const q = quantity(d.text, p, asset.plural);
+    if ('odd' in q || q.n > (ctx.smart ? LOCAL_MAX : OFFLINE_MAX)) return { ok: false, why: 'count' };
+    if (q.n > 1) count = q.n;
+    explains.push(names([...asset.said, ...q.words]));
+    if (laid === intent) {
+      layout = { ...(arr.arrange ? { arrange: arr.arrange } : {}), ...(arr.side ? { side: arr.side } : {}) };
+      explains.push(arranged);
+    }
+  }
 
   const point = d.point;
-  if (intent.kind === 'move' && !intent.target && !point && ctx.smart) return { ok: false, why: 'vague' };
   const usesPoint = point && ((intent.kind === 'place' && !intent.target) || (intent.kind === 'move' && !intent.target));
-  const count = intent.kind === 'place' ? countOf(p) : undefined;
-  const extra = intent.kind === 'place' && count ? { ...(arr.arrange ? { arrange: arr.arrange } : {}), ...(arr.side ? { side: arr.side } : {}) } : {};
-  return { ok: true, act: { kind: 'layout', intent, text: p, ...(usesPoint ? { point } : {}), ...(count ? { count } : {}), ...extra }, subject: subjectOf(intent, project) };
+  // The planner's own guess is safe but not what was asked: a move with nowhere named, a tidy with nothing named
+  // or selected, a corridor check nobody asked for.
+  const sure = !((intent.kind === 'move' && !intent.target && !point)
+    || (intent.kind === 'siteMove' && !intent.target)
+    || (intent.kind === 'tidy' && !intent.itemIds?.length && !intent.zoneId && !refs.selection.length)
+    || (intent.kind === 'checkCorridor' && !CHECK_ASKED.test(p)));
+  const act: Act = { kind: 'layout', intent, text: p, ...(usesPoint ? { point } : {}), ...(count ? { count } : {}), ...layout };
+  return read(act, explains, subjectOf(intent, project), sure);
 }
 
 /** "Remove the swarf bin": the parser wants a tag, so accept a name that fits exactly one item. */
@@ -240,13 +326,7 @@ function removeByName(p: string, project: Project) {
   return hits.length === 1 ? hits[0] : undefined;
 }
 
-/** A part of a compound request that is itself an order, not a name ("the dock", "A3"). */
-const ACTION_START = /^(make|let|set|change|play|run|stop|start|show|hide|open|close|go|turn|move|shift|rotate|put|place|add|fit|remove|delete|align|tidy|copy|duplicate|export|save|zoom|switch|find|check|increase|decrease|speed|slow|reduce|shorten|improve|keep|lock|unlock|group|ungroup|swap|replace|rename|pin|note|create|mark|clear|undo|redo|extend|resize|fill|line)\b/;
-
 const isBareGoto = (a: Act) => a.kind === 'app' && a.cmd.kind === 'goto' && !NAV_VERB.test(a.text);
-
-/** Route one utterance: reflex acts when the local parsers are sure, otherwise the brain (or nothing). */
-const MANY = /\b(two|three|four|five|six|seven|eight|nine|ten|several|couple of|few|[2-9]|1[0-9])\s+(?!(m|metres?|meters?|cm|centimet\w*|degrees?|minutes?|hours?|days?|times?|percent|shifts?)\b)(?:[a-z-]+\s+){0,2}?[a-z-]+s\b/;
 
 const NEW_THING = /\b(?:create|add|make|define|set up|draw|pin|put|mark|leave)\s+(?:an?\s+|the\s+|another\s+|new\s+|one\s+)?(?:[a-z-]+\s+){0,2}?(?:flow|process|zone|note|comment|door|gate|opening)s?\b|\b(?:make|extend|enlarge|grow|shrink|widen|lengthen|resize)\s+(?:the\s+)?(?:hall|building|room|floor)\b/;
 
@@ -255,46 +335,40 @@ export function heardText(text: string, project: Pick<Project, 'items'>): string
   return repairSpeech(stripWake(dropFillers(text)), project);
 }
 
+/**
+ * Route one utterance. With `smart` (the brain is available) only exact reflexes come back; everything else goes
+ * to the brain. Without it, the parsers also take vague requests they can read safely (`exact: false`), and a
+ * request they would get wrong (an odd count, a dropped part, a question they cannot answer) gets `none`.
+ */
 export function classify(text: string, project: Project, ctx: ClassifyContext = {}): Decision {
   const t = heardText(text, project);
   const refs = ctx.refs ?? NO_REFS;
   const miss = (why: NotUnderstood): Decision => (ctx.smart && why !== 'empty'
     ? { route: 'brain', why }
     : { route: 'none', why, suggestions: closest(t, project, { view: ctx.view, theme: ctx.theme }, 2).map(s => s.label) });
+  const run = (acts: Act[], exact: boolean): Decision => (exact || !ctx.smart ? { route: 'reflex', acts, exact } : { route: 'brain', why: 'vague' });
   if (!plain(t)) return miss('empty');
   // New flows, zones, notes, doors and hall sizes: the parsers would read these as other edits.
   if (ctx.smart && NEW_THING.test(plain(t))) return { route: 'brain', why: 'unknown' };
-  // Counted requests stay local only when the parsers read one item to place, a count up to twelve and nothing else.
-  if (ctx.smart && MANY.test(plain(t))) {
-    const one = splitCompound(t).length === 1 ? classifyOne(t, project, ctx, refs) : null;
-    const sure = one?.ok && one.act.kind === 'layout' && one.act.intent.kind === 'place' && (one.act.count ?? 0) > 1 && (one.act.count ?? 0) <= 12;
-    return sure && one?.ok ? { route: 'reflex', acts: [one.act] } : { route: 'brain', why: 'unknown' };
-  }
 
   const parts = splitCompound(t);
-  let partial = false;
   if (parts.length >= 2) {
     const acts: Act[] = [];
+    let exact = true;
     let r = refs;
     for (const part of parts) {
       const one = classifyOne(part, project, ctx, r);
-      if (!one.ok || (acts.length && isBareGoto(one.act))) {
-        // "Play a day and make it faster": an order the parsers cannot do; running half of it would be wrong.
-        partial = !one.ok && one.why !== 'empty' && ACTION_START.test(plain(part));
-        acts.length = 0;
-        break;
-      }
+      if (!one.ok || (acts.length && isBareGoto(one.act))) break;
       acts.push(one.act);
+      exact &&= one.exact;
       if (one.subject) r = { ...r, last: one.subject, selection: [], hover: null };
     }
-    if (acts.length === parts.length) return { route: 'reflex', acts };
+    if (acts.length === parts.length) return run(acts, exact);
   }
+  // The whole text as one request ("align A2 and A3"), taken only when it accounts for every word: a part the
+  // parsers cannot do ("play a day and make it faster") or a question ("and tell me which roof") is never dropped.
   const one = classifyOne(t, project, ctx, refs);
-  // One part is an order the parsers cannot do ("rotate A2 and lock M1"): a whole-text match would drop it.
-  // Layout parsers read lists of names themselves ("align A2 and A3"), so those keep the whole text.
-  const list = one.ok && one.act.kind === 'layout' && 'itemIds' in one.act.intent && (one.act.intent.itemIds?.length ?? 0) >= 2;
-  if (partial && ctx.smart && !list) return { route: 'brain', why: 'unknown' };
-  return one.ok ? { route: 'reflex', acts: [one.act] } : miss(one.why);
+  return one.ok ? run([one.act], one.exact) : miss(one.why);
 }
 
 /** The command kind of an act, for logs and tests. */
@@ -311,7 +385,7 @@ export function speculative(text: string, project: Project, ctx: ClassifyContext
   const t = heardText(text, project);
   if (!plain(t) || isQuestion(t) || splitCompound(t).length > 1) return null;
   const cmd = parseAppCommand(t, project, { view: ctx.view, theme: ctx.theme });
-  if (!cmd) return null;
+  if (!cmd || leftover(plain(t), ...appExplains(cmd)).length) return null;
   if (cmd.kind === 'view') return cmd.view === 'walk' ? null : cmd;
   if (cmd.kind === 'lens') return cmd;
   if (cmd.kind === 'goto' && (cmd.place.kind === 'building' || cmd.place.kind === 'site' || cmd.place.kind === 'world')) return cmd;

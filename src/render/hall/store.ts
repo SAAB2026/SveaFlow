@@ -14,12 +14,12 @@ interface HallEditState {
 
 export const useHallEdit = create<HallEditState>(() => ({ on: false, tool: 'resize', note: null, busy: false }));
 
-/** Start editing the active building's shell. Switches to the plan when the stage is not showing the hall. */
+/** Start editing the active building's shell: the plan unless the hall is already on stage, framed whole so every handle shows. */
 export function openHallEditor() {
   const s = useStore.getState();
   if (s.view !== 'plan' && s.view !== 'orbit') s.set({ view: 'plan' });
   s.select([]);
-  s.set({ hover: null, placing: null, tool: 'select' });
+  s.set({ hover: null, placing: null, tool: 'select', focus: { kind: 'hall', t: Date.now() } });
   useHallEdit.setState({ on: true, tool: 'resize', note: null, busy: false });
 }
 

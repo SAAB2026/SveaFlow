@@ -11,10 +11,11 @@ import type { SiteLocation, Vec2 } from '../core/types';
 export interface LatLon { lat: number; lon: number }
 export interface GeoResult { name: string; lat: number; lon: number; detail?: string; kind?: string }
 
-export const OSM_CREDIT = '© OpenStreetMap contributors · Esri';
-// Label-free light basemap (Esri Light Gray Canvas base, built on OpenStreetMap and other data; free, no key):
-// street and place names never show through the site.
-export const OSM_TILE_URL = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}';
+export const OSM_CREDIT = '© OpenStreetMap contributors · OpenMapTiles · OpenFreeMap';
+// Ground map source: OpenStreetMap vector tiles (OpenMapTiles schema) from OpenFreeMap, free and without a key.
+// This tile JSON names the current tile set. The map is painted locally from shapes only, so no street or
+// place name ever shows through the site.
+export const MAP_TILE_JSON = 'https://tiles.openfreemap.org/planet';
 
 const RAD = Math.PI / 180;
 const EARTH_RADIUS = 6371008.8; // mean radius, m
@@ -265,9 +266,9 @@ export function tileSizeM(lat: number, z: number): number {
   return (2 * Math.PI * 6378137 * Math.cos(lat * RAD)) / 2 ** z;
 }
 
-/** Tile image URL (label-free light basemap; show OSM_CREDIT wherever they appear). */
-export function tileUrl(x: number, y: number, z: number): string {
+/** Tile URL from a `{z}/{x}/{y}` template, wrapping x across the antimeridian (show OSM_CREDIT wherever tiles appear). */
+export function tileUrl(template: string, x: number, y: number, z: number): string {
   const n = 2 ** z;
   const wx = ((x % n) + n) % n;
-  return OSM_TILE_URL.replace('{z}', String(z)).replace('{x}', String(wx)).replace('{y}', String(y));
+  return template.replace('{z}', String(z)).replace('{x}', String(wx)).replace('{y}', String(y));
 }

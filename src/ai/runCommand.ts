@@ -2,7 +2,7 @@ import LZString from 'lz-string';
 import { uid, useStore } from '../core/store';
 import { commitActive, resolvedBuildings } from '../core/site';
 import { goTo } from '../nav/goTo';
-import { jumpPlaces, type AppCommand, type ExportKind } from './commands';
+import { jumpPlaces, proposeRoute, type AppCommand, type ExportKind } from './commands';
 import type { Place } from '../nav/place';
 import { LENSES, availableLenses, useLens } from '../render/look/lensStore';
 import { useSimStore } from '../sim/simStore';
@@ -180,9 +180,14 @@ export function runAppCommand(cmd: AppCommand): Ran {
 
     case 'route': {
       toSite();
-      handoff({ routeDraft: { mover: cmd.mover, fromLabel: cmd.from?.label, toLabel: cmd.to?.label } });
+      const now = useStore.getState();
+      // Both stops known: route it and add it when there is a way through. Otherwise the panel opens a draft to finish.
+      const pr = proposeRoute(cmd, now.project).proposals[0];
+      if (pr?.feasible) now.apply(pr.ops, pr.title);
+      else if (!pr) handoff({ routeDraft: { mover: cmd.mover, fromLabel: cmd.from?.label, toLabel: cmd.to?.label } });
       useStore.getState().set({ showFlow: true, panel: 'flow' });
-      return { chip: 'New route' };
+      if (!pr) return { chip: cmd.from || cmd.to ? 'Pick the other stop' : 'Pick the stops', fail: true };
+      return pr.feasible ? { chip: 'New route' } : { chip: 'No way through', fail: true };
     }
 
     case 'export': {

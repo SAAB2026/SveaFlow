@@ -10,7 +10,6 @@ import { useSimStore } from '../../sim/simStore';
 import { useWeather, outdoorVerdict, nextChange, type Weather } from '../../env/weather';
 import { useLens } from '../../render/look/lensStore';
 import { describe, catalogueEntries, isMoverAsset, rulesDigest } from '../ontology';
-import { recentTurns } from './context';
 import { spokenName } from './text';
 
 // The layout as compact text for the brain: deterministic, ordered, and at most MAX characters.
@@ -25,14 +24,18 @@ export interface SummaryInput {
   selection?: string[];
   sim?: SimInfo | null;
   weather?: Weather | null;
-  /** The last turns, oldest first: what was asked and what happened. */
-  recent?: string[];
 }
 
 const STATUS_WORD: Record<Status, string> = { ok: 'Ready', tight: 'Tight', blocked: 'Blocked' };
 const r1 = (v: number) => (Math.round(v * 10) / 10).toFixed(1).replace(/\.0$/, '');
 const hhmm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(Math.floor(m % 60)).padStart(2, '0')}`;
 const cap = (s: string, n: number) => (s.length <= n ? s : `${s.slice(0, Math.max(0, n - 1)).trimEnd()}…`);
+/** Cut at a line end: a line cut short shifts whenever anything above it changes, so it would show up as a change. */
+const capLines = (s: string, n: number) => {
+  if (s.length <= n) return s;
+  const cut = s.lastIndexOf('\n', n);
+  return cut > 0 ? s.slice(0, cut) : cap(s, n);
+};
 
 /** The bottleneck with its cause: the heaviest step, its cycle against takt, and the load against the shift. */
 function bottleneckLine(p: Project, id: string, util: number, takt: number): string {
@@ -85,17 +88,17 @@ export function buildSummary(p: Project, input: SummaryInput): string {
     const ins = siteInsights(p).slice(0, 1).map(x => `${x.headline}: ${x.detail}`);
     if (ins.length) lines.push(cap(`Insight: ${ins.join(' ')}`, 160));
   }
-  if (input.recent?.length) lines.push(cap(`Recent: ${input.recent.join(' | ')}`, 360));
 
   const head = lines.join('\n');
   const analysis = { statuses, bottleneckId: bn?.itemId ?? null };
   const room = Math.max(1200, MAX - head.length - 2);
-  const sitePart = buildings.length > 1 || atSite ? describe(p, { scope: 'site', budget: atSite ? Math.round(room * 0.4) : 700 }) : '';
+  const siteBudget = atSite ? Math.round(room * 0.4) : 700;
+  const sitePart = buildings.length > 1 || atSite ? capLines(describe(p, { scope: 'site', budget: siteBudget + 400 }), siteBudget) : '';
   const building = describe(p, { scope: 'building', budget: room - sitePart.length - 1, analysis });
   const body = [sitePart, building].filter(Boolean).join('\n');
-  // The layout goes first and the per-turn lines (view, selection, recent turns) after the marker, so the
-  // server can cache the layout across requests that leave it unchanged.
-  return `${cap(body, Math.max(0, MAX - head.length - LIVE.length - 2))}\n${LIVE}\n${head}`;
+  // The layout goes first and the per-turn lines (view, selection, score) after the marker: the brain is sent
+  // the layout once and then only the lines that changed.
+  return `${capLines(body, Math.max(0, MAX - head.length - LIVE.length - 2))}\n${LIVE}\n${head}`;
 }
 
 /** Splits the stable layout from the per-turn lines of a summary; the server caches what comes before it. */
@@ -131,6 +134,52 @@ export function summary(): string {
     blocked: sim.on && sim.result ? sim.result.factory.blocked : undefined,
   };
   return buildSummary(s.project, {
-    view: s.view, lens: useLens.getState().lens, selection: s.selection, sim: info, weather: useWeather.getState().weather, recent: recentTurns(),
+    view: s.view, lens: useLens.getState().lens, selection: s.selection, sim: info, weather: useWeather.getState().weather,
   });
 }
+
+/** What the brain was shown: the layout and the per-turn lines of a summary. */
+export interface Snapshot { layout: string; live: string }
+
+export function splitSummary(text: string): Snapshot {
+  const mark = `\n${LIVE}\n`;
+  const cut = text.indexOf(mark);
+  return cut < 0 ? { layout: '', live: text.trim() } : { layout: text.slice(0, cut).trim(), live: text.slice(cut + mark.length).trim() };
+}
+
+/** The live layout as a snapshot. */
+export const snapshot = (): Snapshot => splitSummary(summary());
+
+/** The whole picture, for the first request of a conversation. */
+export const fullState = (s: Snapshot) => `Layout:\n${s.layout || '(empty)'}\n\nNow:\n${s.live}`;
+
+/** Lines of `a` not in `b`, counting repeats. */
+function minus(a: string[], b: string[]): string[] {
+  const left = new Map<string, number>();
+  for (const l of b) left.set(l, (left.get(l) ?? 0) + 1);
+  return a.filter(l => {
+    const n = left.get(l) ?? 0;
+    if (n) left.set(l, n - 1);
+    return !n && l.trim() !== '';
+  });
+}
+
+/**
+ * What changed since the brain last looked: layout lines removed (-) and added (+), and the per-turn lines
+ * that are new. When most of the layout changed (another building, a big job) the whole layout is resent.
+ * Empty when nothing changed.
+ */
+export function stateDelta(prev: Snapshot, next: Snapshot): string {
+  const out: string[] = [];
+  if (prev.layout !== next.layout) {
+    const before = prev.layout.split('\n'), after = next.layout.split('\n');
+    const lines = [...minus(before, after).map(l => `- ${l}`), ...minus(after, before).map(l => `+ ${l}`)];
+    const size = lines.reduce((n, l) => n + l.length + 1, 0);
+    if (size > next.layout.length * 0.6) out.push(`Layout now:\n${next.layout || '(empty)'}`);
+    else if (lines.length) out.push(`Layout changes:\n${lines.join('\n')}`);
+  }
+  const live = minus(next.live.split('\n'), prev.live.split('\n'));
+  if (live.length) out.push(`Now:\n${live.join('\n')}`);
+  return out.join('\n');
+}
+

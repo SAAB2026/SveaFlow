@@ -10,6 +10,7 @@ import { getAsset } from '../../catalog/catalog';
 import { ribbonGeometry } from '../flow/path';
 import ItemModel from '../ItemModel';
 import { boxAt, flatPoly, hash, noRaycast, rng, sideOf, smoothPath, softRect } from './util';
+import ParkingShell from '../levels/ParkingShell';
 
 // One architectural shell per building: plinth, clad walls with a colour band, real door and gate openings,
 // an overhanging roof with skylights and rooftop plant. Hover or selection fades the roof to show the interior.
@@ -369,7 +370,7 @@ function Interior({ b, active }: { b: Building; active: boolean }) {
 
 // ---- building ----
 
-const KIND: Partial<Record<Building['kind'], string>> = { workshop: 'Workshop', assembly: 'Assembly', warehouse: 'Warehouse', office: 'Office', paint: 'Paint shop', utility: 'Utility', hangar: 'Hangar', composite: 'Composites' };
+const KIND: Partial<Record<Building['kind'], string>> = { workshop: 'Workshop', assembly: 'Assembly', warehouse: 'Warehouse', office: 'Office', paint: 'Paint shop', utility: 'Utility', hangar: 'Hangar', composite: 'Composites', parking: 'Parking' };
 
 function SiteBuilding({ b, hovered, selected, active, dark }: { b: Building; hovered: boolean; selected: boolean; active: boolean; dark: boolean }) {
   const invalidate = useThree(s => s.invalidate);
@@ -428,12 +429,17 @@ function SiteBuilding({ b, hovered, selected, active, dark }: { b: Building; hov
     >
       <mesh geometry={shell.shadow} material={shadowMaterial()} raycast={noRaycast} renderOrder={-1} />
       {(hovered || selected) && <mesh geometry={shell.ring} material={ringMat} raycast={noRaycast} renderOrder={2} />}
-      {shell.walls.map(([role, g]) => <mesh key={role} geometry={g} material={wallMaterial(role, b.color, dark)} />)}
-      {roofMain.map(([role, g]) => <mesh key={role} geometry={g} material={roofMats[role]} renderOrder={1} />)}
-      <group ref={plant}>
-        {roofPlant.map(([role, g]) => <mesh key={role} geometry={g} material={roofMats[role]} />)}
-      </group>
-      <Text
+      {/* A parking building is an open car park: decks, ramps and cars instead of a closed shell. */}
+      {b.kind === 'parking' ? <ParkingShell b={b} dark={dark} /> : (
+        <>
+          {shell.walls.map(([role, g]) => <mesh key={role} geometry={g} material={wallMaterial(role, b.color, dark)} />)}
+          {roofMain.map(([role, g]) => <mesh key={role} geometry={g} material={roofMats[role]} renderOrder={1} />)}
+          <group ref={plant}>
+            {roofPlant.map(([role, g]) => <mesh key={role} geometry={g} material={roofMats[role]} />)}
+          </group>
+        </>
+      )}
+      {b.kind !== 'parking' && <Text
         position={shell.sign.pos}
         rotation={[0, shell.sign.rotY, 0]}
         fontSize={shell.sign.size}
@@ -446,8 +452,8 @@ function SiteBuilding({ b, hovered, selected, active, dark }: { b: Building; hov
         raycast={noRaycast}
       >
         {b.name.toUpperCase()}
-      </Text>
-      {inside && <Interior b={b} active={active} />}
+      </Text>}
+      {inside && b.kind !== 'parking' && <Interior b={b} active={active} />}
       {hovered && (
         <Html position={[W / 2, H + 3.2, D / 2]} center zIndexRange={[20, 0]} style={{ pointerEvents: 'none' }}>
           <div

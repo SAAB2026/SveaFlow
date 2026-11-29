@@ -1,4 +1,5 @@
 import { asSiteProject } from '../core/site';
+import { cleanLevels } from '../core/levels';
 import { compressToEncodedURIComponent, decompressFromEncodedURIComponent } from 'lz-string';
 import type { Project } from '../core/types';
 
@@ -43,7 +44,7 @@ export function parseProject(text: string): Project {
     ...raw,
     id: typeof raw.id === 'string' ? raw.id : `p_${Math.random().toString(36).slice(2, 9)}`,
     name: typeof raw.name === 'string' ? raw.name : 'Untitled layout',
-    hall: { ...h, height: typeof h.height === 'number' ? h.height : 6, walls: arr(h.walls), openings: arr(h.openings) },
+    hall: cleanLevels({ ...h, height: typeof h.height === 'number' ? h.height : 6, walls: arr(h.walls), openings: arr(h.openings) }),
     items: items.map(it => ({
       rotation: 0, elevation: 0, props: {}, label: '', name: '', assetId: '',
       provenance: { source: 'user' }, ...it,
@@ -70,7 +71,7 @@ export function parseProject(text: string): Project {
     const site = raw.site as Record<string, unknown>;
     p.buildings = blds.map(b => ({
       name: 'Building', kind: 'workshop', rotation: 0, color: '#0b5fff', ...b,
-      doc: { ...b.doc, zones: arr(b.doc.zones), items: arr(b.doc.items), flows: arr(b.doc.flows), hall: { ...b.doc.hall, walls: arr(b.doc.hall.walls), openings: arr(b.doc.hall.openings) } },
+      doc: { ...b.doc, zones: arr(b.doc.zones), items: arr(b.doc.items), flows: arr(b.doc.flows), hall: cleanLevels({ ...b.doc.hall, walls: arr(b.doc.hall.walls), openings: arr(b.doc.hall.openings) }) },
     }));
     p.site = { ...(p.site as object), elements: arr(site.elements), flows: arr(site.flows) } as Project['site'];
   }

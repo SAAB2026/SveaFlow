@@ -1,4 +1,4 @@
-import type { AssetDef, Building, BuildingKind, Category, Clearance, Item, Opening, Project, Size3, Vec2, Zone, ZoneKind } from '../core/types';
+import type { AssetDef, Building, BuildingKind, Category, Clearance, Hall, Item, Opening, Project, Size3, Vec2, Zone, ZoneKind } from '../core/types';
 import { bounds, footprint, pointInPoly, polygonArea, polysOverlap, rect, toPlan } from '../core/geometry';
 import { CAD_ASSETS, CATALOG, SEARCH_KEYWORDS, getAsset } from '../catalog/catalog';
 import { BUILDING_PREFIX, buildingKindOf, isSiteAsset, moverOf, siteGroups } from '../catalog/siteCatalog';
@@ -7,6 +7,7 @@ import { allStatuses, type ItemStatus } from '../analysis/status';
 import { bottleneck, stationLoad } from '../analysis/station';
 import { activeBuilding, resolvedBuildings } from '../core/site';
 import { rowPitch } from '../core/snap';
+import { elevationFor, levelCount, levelHeight, levelOf } from '../core/levels';
 
 // Scene ontology: what every object on screen is, what it is for and where things belong.
 // Pure functions of the project (no React, no store), so the brain summary, the placement code and tests agree.
@@ -62,6 +63,7 @@ export const ASSET_ROLE: Record<string, Role> = {
   'site-tree': 'outdoor', 'site-parking': 'outdoor', 'site-container': 'storage', 'site-dock': 'logistics',
   'site-truck': 'logistics', 'site-forklift': 'logistics', 'site-agv': 'logistics', 'site-tugger': 'logistics',
   'site-person': 'staff', 'site-aircraft': 'product',
+  car: 'logistics', van: 'logistics', 'ev-charger': 'utility', 'pay-station': 'office', 'boom-barrier': 'safety',
 };
 
 /** Fallback for assets outside the table (imported CAD, future entries). */
@@ -73,7 +75,7 @@ export const CATEGORY_ROLE: Record<Category, Role> = {
 /** What a building of each kind is for. */
 export const BUILDING_ROLE: Record<BuildingKind, Role> = {
   workshop: 'machining', assembly: 'assembly', warehouse: 'storage', office: 'office', paint: 'finishing',
-  utility: 'utility', hangar: 'assembly', composite: 'fabrication',
+  utility: 'utility', hangar: 'assembly', composite: 'fabrication', parking: 'logistics',
 };
 
 // Item names that reveal a use different from the asset's default ("Main switchboard" on a cabinet,
@@ -146,6 +148,144 @@ export function findAsset(query: string, library: AssetDef[] = []): AssetDef | u
 /** Every catalogue entry the app offers: equipment, CAD and site library. */
 export function catalogueEntries(): AssetDef[] {
   return [...CATALOG, ...CAD_ASSETS, ...siteGroups().flatMap(g => g.items)];
+}
+
+// ================================================================ decks
+
+/** Decks of a hall: how many, how far apart, which one an item stands on and each one's floor height. */
+export interface Decks {
+  count: number;
+  /** Metres between decks. */
+  height: number;
+  /** Deck an item stands on, 0 = ground. */
+  of: (it: Pick<Item, 'elevation'>) => number;
+  /** Floor height of deck k. */
+  floor: (k: number) => number;
+}
+
+export function decksOf(hall: Hall): Decks {
+  return { count: levelCount(hall), height: levelHeight(hall), of: it => levelOf(it, hall), floor: k => elevationFor(k, hall) };
+}
+
+// ================================================================ naming things
+
+/** Everyday words for catalogue families: the item ids each covers and the entry placed when one is asked for. */
+const FAMILIES: { re: RegExp; ids: RegExp; place: string }[] = [
+  { re: /\b(fighter ?jets?|jets?|fighters?|planes?|aeroplanes?|airplanes?|aircraft|flygplan)\b/, ids: /^fighter-/, place: 'fighter-complete' },
+  { re: /\b(cars?|automobiles?|bil|bilar)\b/, ids: /^car$/, place: 'car' },
+  { re: /\b(vans?|skåpbil(ar)?)\b/, ids: /^van$/, place: 'van' },
+];
+const ALL_WORDS = /^(all|any|everything|every ?thing|all items|items?|things|equipment|stuff)$/;
+const singular = (w: string) => w.replace(/(ches|shes|xes|ses)$/, m => m.slice(0, -2)).replace(/([^s])s$/, '$1');
+
+/** The catalogue entry for a name or an everyday word ("fighter jets", "cars"), or undefined. */
+export function assetByWord(query: string, library: AssetDef[] = []): AssetDef | undefined {
+  const q = query.trim().toLowerCase();
+  if (!q) return undefined;
+  const all = [...library, ...CATALOG, ...CAD_ASSETS];
+  const exact = all.find(a => a.id.toLowerCase() === q || a.name.toLowerCase() === q);
+  if (exact) return exact;
+  const fam = FAMILIES.find(f => f.re.test(q));
+  return fam ? all.find(a => a.id === fam.place) : undefined;
+}
+
+/** Which items a word covers: an exact catalogue name, a family ("jets"), a category or role ("machines"), or words of the name. */
+export function itemMatcher(word: string, library: AssetDef[] = []): (it: Item) => boolean {
+  const q = word.trim().toLowerCase();
+  if (!q || ALL_WORDS.test(q)) return () => true;
+  const exact = [...library, ...CATALOG, ...CAD_ASSETS].find(a => a.name.toLowerCase() === q || a.id.toLowerCase() === q);
+  if (exact) return it => it.assetId === exact.id;
+  const fam = FAMILIES.find(f => f.re.test(q));
+  if (fam) return it => fam.ids.test(it.assetId);
+  const words = q.split(/[\s,]+/).filter(Boolean).map(singular);
+  const one = words.length === 1 ? words[0] : '';
+  return it => {
+    const a = getAsset(it.assetId, library);
+    if (one && (a?.category === one || roleOf(it, library) === one)) return true;
+    const hay = `${it.name} ${it.label} ${it.assetId} ${SEARCH_KEYWORDS[it.assetId] ?? ''}`.toLowerCase();
+    return words.every(w => hay.includes(w));
+  };
+}
+
+const KIND_WORDS: [RegExp, BuildingKind][] = [
+  [/\b(parking|garage|car ?park|multi.?stor(e)?y|deck)/, 'parking'], [/\bhangar/, 'hangar'], [/\bwarehouse|\bstore ?house/, 'warehouse'],
+  [/\bpaint/, 'paint'], [/\boffice/, 'office'], [/\bassembly/, 'assembly'], [/\bworkshop/, 'workshop'], [/\bcomposite/, 'composite'], [/\butility/, 'utility'],
+];
+
+/** Building kind an everyday phrase names ("car park" is parking), or undefined. */
+export const kindOfWords = (phrase: string): BuildingKind | undefined => KIND_WORDS.find(([re]) => re.test(phrase.toLowerCase()))?.[1];
+
+/** A building by name (exact, then contained either way), then by the kind its words name ("the garage"). */
+export function findBuilding(p: Project, phrase: string): Building | undefined {
+  const q = phrase.trim().toLowerCase().replace(/^the\s+/, '');
+  if (!q) return undefined;
+  const all = resolvedBuildings(p);
+  const exact = all.find(b => b.name.toLowerCase() === q);
+  if (exact) return exact;
+  const part = all.filter(b => b.name.toLowerCase().includes(q) || q.includes(b.name.toLowerCase())).sort((a, b) => b.name.length - a.name.length)[0];
+  if (part) return part;
+  const kind = kindOfWords(q);
+  return kind ? all.find(b => b.kind === kind) : undefined;
+}
+
+/** A filter over items, as the brain names it. Every field narrows; none means every item in the open building. */
+export interface Where {
+  /** Catalogue name or everyday word: "Aircraft, complete", "jets", "racks", "machines". */
+  asset?: string;
+  /** Building name, or "all"; default the open building. */
+  building?: string;
+  /** Deck, 1 = ground. */
+  level?: number;
+  zone?: string;
+  tags?: string[];
+  /** Plan box in metres. */
+  area?: { x0: number; y0: number; x1: number; y1: number };
+}
+
+export interface Matched {
+  groups: { building: Building; items: Item[] }[];
+  /** Why the filter itself could not be applied (unknown building, zone or deck). */
+  problem?: string;
+}
+
+/** Items a filter picks, per building. Pure. */
+export function matchItems(p: Project, w: Where): Matched {
+  const all = resolvedBuildings(p);
+  const name = (w.building ?? '').trim();
+  let scope: Building[];
+  if (!name) scope = all.filter(b => b.id === p.activeBuildingId);
+  else if (/^(all|every|everywhere|site|all buildings|every building)$/i.test(name)) scope = all;
+  else {
+    const b = findBuilding(p, name);
+    if (!b) return { groups: [], problem: `No building called "${name}". Buildings: ${all.map(x => x.name).join(', ')}.` };
+    scope = [b];
+  }
+  const matches = itemMatcher(w.asset ?? '', p.library);
+  const tags = w.tags?.length ? new Set(w.tags.map(t => t.trim().toLowerCase())) : null;
+  const groups: Matched['groups'] = [];
+  for (const b of scope) {
+    const decks = decksOf(b.doc.hall);
+    if (w.level !== undefined && (w.level < 1 || w.level > decks.count)) {
+      return { groups: [], problem: `${b.name} has ${decks.count === 1 ? 'one deck' : `${decks.count} decks`}.` };
+    }
+    let zone: Zone | undefined;
+    if (w.zone) {
+      const q = w.zone.trim().toLowerCase();
+      zone = b.doc.zones.find(z => z.name.toLowerCase() === q) ?? b.doc.zones.find(z => z.name.toLowerCase().includes(q) || q.includes(z.name.toLowerCase()));
+      if (!zone) {
+        if (scope.length === 1) return { groups: [], problem: `No zone called "${w.zone}" in ${b.name}.` };
+        continue;
+      }
+    }
+    const a = w.area;
+    const items = b.doc.items.filter(it => matches(it)
+      && (!tags || tags.has(it.label.toLowerCase()))
+      && (w.level === undefined || decks.of(it) === w.level - 1)
+      && (!zone || pointInPoly(it.position, zone.polygon))
+      && (!a || (it.position.x >= Math.min(a.x0, a.x1) && it.position.x <= Math.max(a.x0, a.x1) && it.position.y >= Math.min(a.y0, a.y1) && it.position.y <= Math.max(a.y0, a.y1))));
+    groups.push({ building: b, items });
+  }
+  return { groups };
 }
 
 // ================================================================ rules
@@ -458,6 +598,12 @@ function describeBuilding(p: Project, o: DescribeOpts, budget: number): string {
 
   const head: string[] = [];
   head.push(`Building ${b?.name ?? p.name}${b ? ` (${b.kind}, for ${ROLE_FOR[BUILDING_ROLE[b.kind]]})` : ''}. Hall ${r1(W)}x${r1(D)}x${r1(p.hall.height)} m; x right, y down, metres; rotation deg CCW, front = local +y (r0 faces +y).`);
+  const decks = decksOf(p.hall);
+  if (decks.count > 1) {
+    const per = Array.from({ length: decks.count }, () => 0);
+    for (const it of p.items) per[decks.of(it)]++;
+    head.push(`${decks.count} decks ${r1(decks.height)} m apart, deck k floor at z=${r1(decks.height)}(k-1); items per deck ${per.join(',')}.`);
+  }
   if (p.hall.openings.length) {
     const ops = [...p.hall.openings].sort((a, c) => natural(a.name, c.name) || a.a.x - c.a.x || a.a.y - c.a.y).map(op => `${op.name} ${op.kind} ${SIDE(op, W, D)} ${r1((op.a.x + op.b.x) / 2)},${r1((op.a.y + op.b.y) / 2)}`);
     head.push(`Openings: ${ops.join('; ')}.`);
@@ -567,7 +713,8 @@ function describeSite(p: Project, budget: number): string {
     const roles = new Map<Role, number>();
     for (const it of b.doc.items) { const r = roleOf(it, p.library); roles.set(r, (roles.get(r) ?? 0) + 1); }
     const top = [...roles].sort((a, c) => c[1] - a[1]).slice(0, 3).map(([r, n]) => `${r} ${n}`).join(', ');
-    out.push(`${b.name}${b.id === p.activeBuildingId ? ' (open)' : ''}|${b.kind}/${BUILDING_ROLE[b.kind]}|${r1(c.x)},${r1(c.y)}${norm360(b.rotation) ? ` r${norm360(b.rotation)}` : ''}|${ex}|${b.doc.items.length}${top ? ` (${top})` : ''}|${b.doc.hall.openings.length}`);
+    const decks = decksOf(b.doc.hall).count;
+    out.push(`${b.name}${b.id === p.activeBuildingId ? ' (open)' : ''}|${b.kind}/${BUILDING_ROLE[b.kind]}|${r1(c.x)},${r1(c.y)}${norm360(b.rotation) ? ` r${norm360(b.rotation)}` : ''}|${ex}${decks > 1 ? ` ${decks} decks` : ''}|${b.doc.items.length}${top ? ` (${top})` : ''}|${b.doc.hall.openings.length}`);
   }
   // Named elements one by one; unnamed trees and lawns as counts.
   const unnamed = new Map<string, number>();

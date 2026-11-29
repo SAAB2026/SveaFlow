@@ -81,6 +81,10 @@ export interface Hall {
   height: number;
   walls: Wall[];
   openings: Opening[];
+  /** Decks stacked inside the building (1 when absent). Deck k's floor is at k × levelHeight. */
+  levels?: number;
+  /** Metres from one deck floor to the next (height / levels when absent). */
+  levelHeight?: number;
 }
 
 export interface Underlay {
@@ -121,7 +125,7 @@ export interface DocCore {
 // Site coords: metres, x east, y south, same orientation as plan coords.
 // A building's local plan coords map to site coords by its origin and rotation (degrees CCW, multiples of 90).
 
-export type BuildingKind = 'workshop' | 'assembly' | 'warehouse' | 'office' | 'paint' | 'utility' | 'hangar' | 'composite';
+export type BuildingKind = 'workshop' | 'assembly' | 'warehouse' | 'office' | 'paint' | 'utility' | 'hangar' | 'composite' | 'parking';
 
 export interface BuildingDoc extends DocCore { underlay?: Underlay }
 

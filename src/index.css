@@ -49,6 +49,7 @@ html, body, #root { margin: 0; height: 100%; overflow: hidden; background: var(-
 button, input { font: inherit; color: inherit; }
 .app { position: fixed; inset: 0; background: var(--bg); color: var(--ink); font-size: 13px; -webkit-font-smoothing: antialiased; }
 .stage { position: absolute; inset: 0; }
+.stage:focus { outline: none; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 :where(button, [role='menuitem'], [role='tab']):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
@@ -95,7 +96,7 @@ button, input { font: inherit; color: inherit; }
 .tr-slot.ghost [role='menu'] { pointer-events: auto; }
 .overflow { position: relative; }
 .overflow .menu { right: 0; top: 44px; }
-.keys { width: 260px; padding: 12px; }
+.keys { width: 260px; padding: 12px; max-height: calc(100vh - 88px); overflow-y: auto; }
 .keys:focus { outline: none; }
 .keys-head { display: flex; align-items: center; justify-content: space-between; margin: -4px -4px 10px 0; }
 .keys dl { display: grid; grid-template-columns: 1fr auto; gap: 7px 12px; margin: 0; align-items: center; }
@@ -124,7 +125,8 @@ button, input { font: inherit; color: inherit; }
 /* Site status chips */
 .site-status { display: flex; align-items: center; gap: 6px; }
 .site-status button.chip { font: inherit; color: var(--ink); cursor: pointer; }
-.site-status .chip { gap: 6px; height: var(--h-control); padding: 0 12px; font-weight: 500; }
+.site-status .chip[aria-pressed='true']:not(.amber) { background: var(--accent-soft); }
+.site-status .chip { gap: 6px; height: var(--h-control); padding: 0 10px; font-weight: 500; }
 .site-status .chip .dot { width: 8px; height: 8px; border-radius: 50%; }
 .site-status .chip.amber { color: #b45309; border-color: rgba(245, 158, 11, .45); }
 [data-theme='dark'] .site-status .chip.amber { color: var(--amber); }

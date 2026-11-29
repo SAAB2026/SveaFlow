@@ -62,7 +62,7 @@ export default function WeatherChip() {
         title={`Outdoor work: ${WORD[v.status]}${v.reasons.length ? ` · ${v.reasons[0]}` : ''}`}>
         <SkyIcon size={16} aria-hidden />
         <span className={s.dot} style={{ background: COLOR[v.status] }} aria-hidden />
-        <span>Outdoor {WORD[v.status]}</span>
+        <span>Outdoor {WORD[v.status].toLowerCase()}</span>
       </button>
       {open && (
         <div ref={card} className={s.card} role="dialog" aria-label="Weather at the site">

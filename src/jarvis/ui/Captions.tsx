@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Check, X } from 'lucide-react';
+import { Check, Square, X } from 'lucide-react';
 import { create } from 'zustand';
-import { useJarvis, type ReasonStep } from '../contract';
+import { useJarvis, type JarvisState, type ReasonStep, type TurnStep } from '../contract';
 import { useAskCard } from '../../ui/handoff';
 import s from './JarvisPanel.module.css';
 
@@ -11,21 +11,22 @@ import s from './JarvisPanel.module.css';
 const QUIET_MS = 4000;
 const GAP = 10;
 /** Timings are for development only, and only with ?debug in the address. */
-const DEBUG = import.meta.env.DEV && typeof location !== 'undefined' && /[?&]debug/.test(location.search);
+const DEBUG = import.meta.env.DEV && typeof location !== 'undefined' && /[?&]debug\b/.test(location.search);
 
 /** Captions closed by hand, and whether one is on screen (so Esc knows there is something to close). */
 const useCaption = create<{ closed: boolean; shown: boolean }>(() => ({ closed: false, shown: false }));
 
 // Closed captions stay closed for the rest of the turn; the next thing said (by either side) opens them again.
 useJarvis.subscribe((j, prev) => {
-  const next = (!!j.partial && !prev.partial) || (!!j.reply && j.reply !== prev.reply) || (!!j.error && j.error !== prev.error);
+  const next = (!!j.partial && !prev.partial) || (!!j.heard && j.heard !== prev.heard) || (!!j.reply && j.reply !== prev.reply) || (!!j.error && j.error !== prev.error);
   if (next && useCaption.getState().closed) useCaption.setState({ closed: false });
 });
 
 const closeCaptions = () => useCaption.setState({ closed: true, shown: false });
 
-// When the Ask card goes away, its reply leaves with it rather than popping up again beside the cam.
-useAskCard.subscribe((a, prev) => { if (prev.on && !a.on) closeCaptions(); });
+// When the conversation closes, its reply leaves with it rather than popping up again beside the cam; work still
+// running carries on in the bubble, with its stop control.
+useAskCard.subscribe((a, prev) => { if (prev.on && !a.on && !isBusy(useJarvis.getState())) closeCaptions(); });
 
 const isTyping = (t: EventTarget | null) => {
   const el = t as HTMLElement | null;
@@ -73,7 +74,10 @@ function useQuiet(): boolean {
   return quiet;
 }
 
-function StepIcon({ status }: { status: ReasonStep['status'] }) {
+/** A step as the live captions and the conversation both show it. */
+export type ShownStep = { id?: string; text: string; status: ReasonStep['status'] | TurnStep['status'] };
+
+function StepIcon({ status }: { status: ShownStep['status'] }) {
   if (status === 'done') return <Check size={12} strokeWidth={2.5} className={s.ok} aria-hidden />;
   if (status === 'failed') return <X size={12} strokeWidth={2.5} className={s.bad} aria-hidden />;
   return <span className={s.doing} aria-hidden />;
@@ -91,13 +95,13 @@ function useShownSteps(max: number): ReasonStep[] {
   return steps.filter(st => !echoes(st, reply) && (working || !reply || st.status === 'failed')).slice(-max);
 }
 
-/** Reasoning lines, one style wherever the pilot shows his work (cam bubble, walk pill, Ask). */
-export function Steps({ steps }: { steps: ReasonStep[] }) {
+/** Reasoning lines, one style wherever the pilot shows his work (cam bubble, walk pill, conversation). */
+export function Steps({ steps }: { steps: ShownStep[] }) {
   if (!steps.length) return null;
   return (
     <ul className={s.steps} aria-label="Steps">
-      {steps.map(st => (
-        <li key={st.id} className={s.step} data-status={st.status}>
+      {steps.map((st, k) => (
+        <li key={st.id ?? k} className={s.step} data-status={st.status === 'run' ? 'doing' : st.status}>
           <StepIcon status={st.status} />
           <span className={s.stepText}>{st.text}</span>
           <span className="sr-only">{st.status === 'done' ? 'done' : st.status === 'failed' ? 'failed' : 'in progress'}</span>
@@ -117,13 +121,80 @@ function Reply() {
   return <p key={text} className={s.reply} data-error={(!reply && error) || failed ? '' : undefined}>{text}</p>;
 }
 
-/** Spoken replies for screen readers, announced once whatever the captions are showing. */
+/** Replies for screen readers, announced once whether they show in the captions or the conversation. */
 export function Announcer() {
   const reply = useJarvis(j => j.reply);
   const error = useJarvis(j => j.error);
-  // The Ask card announces its own reply.
-  const ask = useAskCard(a => a.on);
-  return <p className="sr-only" aria-live="polite">{ask ? '' : reply || error || ''}</p>;
+  return <p className="sr-only" aria-live="polite">{reply || error || ''}</p>;
+}
+
+// ---------------------------------------------------------------- work in progress and honest states
+
+/** The pilot is on a request: thinking, acting, running a long job, or between rounds of one. */
+export const isBusy = (j: JarvisState) => j.phase === 'thinking' || j.phase === 'acting' || !!j.progress || (j.round > 0 && j.phase !== 'idle');
+export function useBusy(): boolean { return useJarvis(isBusy); }
+
+/** True once `on` has held for `ms`, false at once when it drops: quick requests never flash a control. */
+export function useHeld(on: boolean, ms: number): boolean {
+  const [held, setHeld] = useState(false);
+  useEffect(() => {
+    if (!on) { setHeld(false); return; }
+    const id = window.setTimeout(() => setHeld(true), ms);
+    return () => window.clearTimeout(id);
+  }, [on, ms]);
+  return on && held;
+}
+
+const STOP_AFTER_MS = 400;
+
+/** Stops the current request and any job it started; `after` runs once it has (to put focus somewhere useful). */
+export function StopButton({ className, after }: { className?: string; after?: () => void }) {
+  const shown = useHeld(useBusy(), STOP_AFTER_MS);
+  if (!shown) return null;
+  const stop = () => { useJarvis.getState().cancel(); after?.(); };
+  return (
+    <button type="button" className={className ?? s.stop} onClick={stop} title="Stop">
+      <Square size={9} fill="currentColor" strokeWidth={0} aria-hidden />Stop
+    </button>
+  );
+}
+
+/** A long job's bar, without figures. It names the job only when no live step already does. */
+export function Progress() {
+  const p = useJarvis(j => j.progress);
+  const named = useJarvis(j => j.steps.some(st => st.status === 'doing'));
+  if (!p || p.total <= 0) return null;
+  const share = Math.max(0, Math.min(1, p.done / p.total));
+  return (
+    <div className={s.progress} role="progressbar" aria-label={p.label} aria-valuemin={0} aria-valuemax={p.total}
+      aria-valuenow={Math.min(p.done, p.total)} aria-valuetext={`${Math.min(p.done, p.total)} of ${p.total}`}>
+      {!named && <span className={s.progressLabel}>{p.label}</span>}
+      <span className={s.bar}><i style={{ transform: `scaleX(${share})` }} /></span>
+    </div>
+  );
+}
+
+/** Progress and the stop control under the steps while a request runs. */
+function Work() {
+  const progress = useJarvis(j => !!j.progress);
+  const busy = useHeld(useBusy(), STOP_AFTER_MS);
+  if (!progress && !busy) return null;
+  return <div className={s.work}><Progress /><StopButton /></div>;
+}
+
+export type Mode = 'smart' | 'offline' | 'limit';
+
+/** What still works when the model is out of reach, in the user's words. */
+export const MODE_LINE: Record<Exclude<Mode, 'smart'>, string> = {
+  offline: 'Offline · local commands only',
+  limit: 'Daily limit reached · local commands only',
+};
+
+/** Whether the pilot can reason freely, is offline, or has reached the daily limit. */
+export function useMode(): Mode {
+  const smart = useJarvis(j => j.smart);
+  const limit = useJarvis(j => j.limit);
+  return smart ? 'smart' : limit ? 'limit' : 'offline';
 }
 
 function Latency() {
@@ -162,13 +233,16 @@ export function Bubble() {
   const closed = useCaption(c => c.closed);
   // While the Ask card shows his work, the caption would only repeat it.
   const ask = useAskCard(a => a.on);
-  const shown = !ask && !quiet && !closed && !!(words || reply || error || steps.length);
+  const busy = useHeld(useBusy(), STOP_AFTER_MS);
+  const shown = !ask && !quiet && !closed && !!(words || reply || error || steps.length || busy);
   useEscCloses(shown);
   return (
     <div className={s.bubble} data-hidden={shown ? undefined : ''}>
-      {shown && <Close />}
+      {/* While Stop shows, an X beside it would read as cancel; Esc still closes the bubble. */}
+      {shown && !busy && <Close />}
       {words && <Words text={words} live={!!partial} />}
       <Steps steps={steps} />
+      <Work />
       <Reply />
       {DEBUG && <Latency />}
     </div>
@@ -218,14 +292,16 @@ export function WalkPill() {
   const words = partial || (!reply && !error && phase !== 'idle' ? heardText : '');
   // While the Ask card shows his work, the caption would only repeat it.
   const ask = useAskCard(a => a.on);
-  const shown = !ask && !quiet && !closed && !!(words || reply || error || steps.length);
+  const busy = useHeld(useBusy(), STOP_AFTER_MS);
+  const shown = !ask && !quiet && !closed && !!(words || reply || error || steps.length || busy);
   useEscCloses(shown);
   if (!shown) return null;
   return (
     <section className={s.walk} style={{ bottom }} data-chrome data-pilot aria-label="Pilot">
-      <Close />
+      {!busy && <Close />}
       {words && <Words text={words} live={!!partial} />}
       <Steps steps={steps} />
+      <Work />
       <Reply />
     </section>
   );

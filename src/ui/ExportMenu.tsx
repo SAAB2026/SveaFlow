@@ -7,6 +7,7 @@ import { exportPlanPdf, exportPlanPng, exportSitePlanPdf, exportSitePlanSvg } fr
 import { exportGlb } from '../export/glb';
 import { scheduleCsv } from '../export/schedule';
 import { downloadText } from '../export/download';
+import { onMenuKey, useDismiss } from './ProjectMenu';
 import s from './ExportMenu.module.css';
 
 const slug = (n: string) => n.trim().replace(/[^\w-]+/g, '_').replace(/^_+|_+$/g, '') || 'plan';
@@ -15,14 +16,11 @@ const slug = (n: string) => n.trim().replace(/[^\w-]+/g, '_').replace(/^_+|_+$/g
 export default function ExportMenu({ folded = false }: { folded?: boolean } = {}) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-
+  const close = useRef(() => setOpen(false)).current;
+  // Same keyboard model as the other menus: focus moves in, arrows move, Escape returns to Share.
+  useDismiss(ref, open, close);
   useEffect(() => {
-    if (!open) return;
-    const down = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
-    document.addEventListener('mousedown', down);
-    document.addEventListener('keydown', key);
-    return () => { document.removeEventListener('mousedown', down); document.removeEventListener('keydown', key); };
+    if (open) requestAnimationFrame(() => ref.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus());
   }, [open]);
 
   const toast = (t: string) => useStore.getState().set({ toast: t });
@@ -74,7 +72,7 @@ export default function ExportMenu({ folded = false }: { folded?: boolean } = {}
         <Share size={15} aria-hidden /> Share
       </button>
       {open && (
-        <div className={s.menu} role="menu">
+        <div className={s.menu} role="menu" aria-label="Share" onKeyDown={onMenuKey}>
           {items.map(it => (
             <div key={it.label}>
               {it.sep && <div className={s.sep} />}

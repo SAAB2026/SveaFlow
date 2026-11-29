@@ -107,7 +107,7 @@ export default function Breadcrumb() {
               onClick={() => toggle('building')}
             >
               <span className={s.dot} style={{ background: building.color }} aria-hidden />
-              <span key={building.id} className={`${s.label} ${s.swap}`}>{building.name}</span>
+              <span key={building.id} className={`${s.label} ${s.swap}`} title={building.name}>{building.name}</span>
               <ChevronDown size={14} className={s.chev} aria-hidden />
             </button>
             {open === 'building' && (
@@ -143,7 +143,7 @@ export default function Breadcrumb() {
               onClick={() => toggle('room')}
             >
               {room && <span className={s.swatch} style={{ background: room.color }} aria-hidden />}
-              <span key={room?.id ?? 'all'} className={`${s.label} ${s.swap}`}>{room ? room.name : 'Rooms'}</span>
+              <span key={room?.id ?? 'all'} className={`${s.label} ${s.swap}`} title={room?.name}>{room ? room.name : 'Rooms'}</span>
               <ChevronDown size={14} className={s.chev} aria-hidden />
             </button>
             {open === 'room' && (

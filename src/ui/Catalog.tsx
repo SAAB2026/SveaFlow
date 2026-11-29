@@ -26,7 +26,7 @@ const GROUP_OF: Record<Category, Exclude<GroupId, 'cad' | 'suggested' | 'recent'
 };
 const SIDEBAR_W = '280px';
 const STAGE_TEXT: Record<CadStage, string> = { read: 'Opening', mesh: 'Reading geometry', pack: 'Preparing' };
-const hinted = { hall: false, site: false };
+const hinted = { hall: false, site: false, mover: false };
 
 const trim = (n: number) => String(Math.round(n * 100) / 100);
 /** Footprint as "w × d m"; very small parts read better in centimetres. */
@@ -190,7 +190,11 @@ export default function Catalog({ rail = true, onRail }: { rail?: boolean; onRai
     if (rec.length) out.push({ id: 'recent', name: 'Recent', items: rec });
     return out;
   }, [searching, onSite, siteSel, selKey, library, recentIds]);
-  const allGroups = [...top, ...groups];
+  // Rows never move under the pointer: while it is over the list, Suggested and Recent keep their rows until it leaves.
+  const [overList, setOverList] = useState(false);
+  const steadyTop = useRef(top);
+  if (!overList || searching) steadyTop.current = top;
+  const allGroups = [...steadyTop.current, ...groups];
 
   const toast = (msg: string) => {
     set({ toast: msg });
@@ -208,7 +212,11 @@ export default function Catalog({ rail = true, onRail }: { rail?: boolean; onRai
   const toSite = () => (useStore.getState().view === 'world' ? { view: 'site' as const } : {});
 
   const pick = (a: AssetDef) => {
-    if (moverOf(a.id)) { set({ panel: 'flow', placing: null }); return; }
+    if (moverOf(a.id)) {
+      set({ panel: 'flow', placing: null });
+      if (!hinted.mover) { hinted.mover = true; toast('Vehicles and people move along routes'); }
+      return;
+    }
     if (useStore.getState().placing?.id === a.id) { set({ placing: null }); return; }
     set({ placing: a, tool: 'select', ...toSite() });
     hint(isSiteAsset(a));
@@ -295,7 +303,7 @@ export default function Catalog({ rail = true, onRail }: { rail?: boolean; onRai
             {q && <button className={s.clear} onClick={() => { setQ(''); search.current?.focus(); }} aria-label="Clear search"><X size={13} /></button>}
           </label>
 
-          <div className={s.scroll} ref={scroller} onScroll={hidePeek}>
+          <div className={s.scroll} ref={scroller} onScroll={hidePeek} onPointerEnter={() => setOverList(true)} onPointerLeave={() => setOverList(false)}>
             {allGroups.map(g => {
               const open = searching || !closed.has(g.id);
               return (
@@ -324,6 +332,7 @@ export default function Catalog({ rail = true, onRail }: { rail?: boolean; onRai
                         <span className={s.tile} data-tile><Thumb asset={a} size={36} /></span>
                         <span className={s.name}>{a.name}</span>
                         {a.category !== ('site' as typeof a.category) && !mover && <span className={s.size} title={SIZE_HINT[size]}>{size}</span>}
+                        {mover && <span className={s.size}>Route</span>}
                       </button>
                     );
                   })}
@@ -359,7 +368,7 @@ export default function Catalog({ rail = true, onRail }: { rail?: boolean; onRai
       </footer>
 
       {peek && tab === 'library' && (
-        <div className={s.peek} style={{ top: peek.top }} aria-hidden="true">
+        <div className={onSite ? `${s.peek} ${s.peekSite}` : s.peek} style={{ top: peek.top }} aria-hidden="true">
           <div className={s.peekStage}><Thumb asset={peek.asset} size={120} /></div>
           <div className={s.peekName}>{peek.asset.name}</div>
           {moverOf(peek.asset.id) && <div className={s.peekNote}>Plan routes</div>}

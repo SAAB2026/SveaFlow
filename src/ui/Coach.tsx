@@ -71,9 +71,12 @@ export default function Coach() {
         if (entered && buildingKey(st.hover) && want('site')) return;
       } else if (inBuilding(v)) {
         if ((st.placing || st.gestureBase) && want('held')) return;
+        // Nothing else mid-gesture: a hint at the cursor would sit on the item being carried.
+        if (st.placing || st.gestureBase) return;
         if (cRef.current > 0 && want('conflict')) return;
         if (!useRadial.getState().open && st.selection.some(id => !buildingKey(id)) && want('select')) return;
-        if (!st.placing && want('library')) return;
+        // Only where there is a library to drag from.
+        if (v !== 'walk' && st.sidebarTab === 'library' && want('library')) return;
       }
     };
     const act = (e: Event) => {

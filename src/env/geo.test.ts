@@ -107,6 +107,7 @@ describe('tile math', () => {
     const ll = tileToLonLat(t.x, t.y, 10);
     expect(ll.lon).toBeCloseTo(-74.006, 6);
     expect(ll.lat).toBeCloseTo(40.7128, 6);
-    expect(tileUrl(2225, 1224, 12)).toBe('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/12/1224/2225');
+    expect(tileUrl('https://t.example/{z}/{x}/{y}.pbf', 2225, 1224, 12)).toBe('https://t.example/12/2225/1224.pbf');
+    expect(tileUrl('https://t.example/{z}/{x}/{y}.pbf', -1, 3, 2)).toBe('https://t.example/2/3/3.pbf');
   });
 });

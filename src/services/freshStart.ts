@@ -1,4 +1,4 @@
-// Every visit opens on the start screen with default settings.
+// Every visit opens with default settings (the project itself is kept by autosave, in IndexedDB).
 // Imported first in main.tsx so it runs before any module reads its saved flags.
 
 /** Kept across visits: the assistant access code and rendered thumbnails (a cache, not a setting). */
@@ -19,7 +19,7 @@ export function clearSession(stores: Storage[] = [localStorage, sessionStorage])
 
 clearSession();
 
-// Coming back with the browser's back button restores the old page from memory; reload it so it starts fresh too.
+// Coming back with the browser's back button restores the old page from memory; reload it so it starts like any other load.
 if (typeof window !== 'undefined') {
   window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
 }

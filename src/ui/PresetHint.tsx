@@ -10,11 +10,13 @@ import s from './PresetHint.module.css';
 const DELAY = 900;
 const LIFE = 12_000;
 const ANCHOR = '[data-preset-anchor]';
+const STRIP = '[aria-label="Site tools"]';
 
 /** Once per page load. */
 let shown = false;
 
-interface Spot { left: number; top: number }
+/** Arrow tip position, plus the arrow's width and drop to where the pill sits. */
+interface Spot { left: number; top: number; w: number; h: number }
 
 function measure(): Spot | null {
   const el = document.querySelector<HTMLElement>(ANCHOR);
@@ -23,7 +25,11 @@ function measure(): Spot | null {
   // Hidden (collapsed sidebar on small screens) or off screen: nothing to point at.
   if (r.width < 40 || r.right <= 0 || r.bottom <= 0 || r.left >= innerWidth || getComputedStyle(el).visibility === 'hidden') return null;
   // The arrow tip lands just under the chevron at the button's right end.
-  return { left: r.right - 18, top: r.bottom - 8 };
+  const left = r.right - 18, top = r.bottom - 8;
+  // On the site the tool strip sits right below: run the arrow along its top edge and put the pill past it.
+  const strip = document.querySelector<HTMLElement>(STRIP)?.getBoundingClientRect();
+  if (strip && strip.width > 0 && strip.right > left) return { left, top, w: Math.round(strip.right + 16 - left), h: Math.max(10, Math.round(strip.top - top)) };
+  return { left, top, w: 112, h: 30 };
 }
 
 export default function PresetHint() {
@@ -74,11 +80,11 @@ export default function PresetHint() {
   return (
     <div className={s.hint} data-leaving={phase === 'leaving' || undefined} style={{ left: spot.left, top: spot.top }}>
       <div className={s.nudge}>
-        <svg className={s.arrow} width="112" height="34" viewBox="0 0 112 34" fill="none" aria-hidden>
-          <path d="M108 30C50 30 12 26 5 5" />
+        <svg className={s.arrow} width={spot.w} height={spot.h + 4} viewBox={`0 0 ${spot.w} ${spot.h + 4}`} fill="none" aria-hidden>
+          <path d={`M${spot.w - 4} ${spot.h}C${Math.round(spot.w * 0.45)} ${spot.h} 12 ${Math.round(spot.h * 0.87)} 5 5`} />
           <path d="M1 11L5 4L11 9" />
         </svg>
-        <div className={s.pill} role="status">
+        <div className={s.pill} role="status" style={{ left: spot.w, top: spot.h - 15 }}>
           <span>Change preset</span>
           <button className={s.close} onClick={() => setPhase('leaving')} aria-label="Close"><X size={13} aria-hidden /></button>
         </div>

@@ -1,12 +1,13 @@
 import { useEffect } from 'react';
 import { useStore } from '../core/store';
 import { decodeShare } from './persist';
+import { useAutosave } from './useAutosave';
 
 type View = 'world' | 'site' | 'plan' | 'orbit' | 'walk';
 
 /**
- * Opens a layout handed over in a share link (#p=...), then drops the hash so a reload starts fresh.
- * Nothing else is restored on load: every visit begins at the start screen.
+ * Opens a layout handed over in a share link (#p=...), then drops the hash so the link opens once.
+ * Without a link the project worked on last comes back (a share link wins over it), and the open project keeps being saved.
  */
 export function useShareLink() {
   useEffect(() => {
@@ -26,4 +27,5 @@ export function useShareLink() {
     } else toast('That share link could not be opened');
     history.replaceState(null, '', location.pathname + location.search);
   }, []);
+  useAutosave();
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Item, Project } from '../core/types';
+import { rect } from '../core/geometry';
 import { sampleWorkshop } from '../data/sampleWorkshop';
 import { clearanceZone, corridorWidth, defaultClearance, findConflicts, nearestGaps } from './checks';
 import { layoutMetrics } from './metrics';
@@ -146,10 +147,69 @@ describe('clearance', () => {
     expect(Math.max(...ys)).toBeCloseTo(8.9, 6);
   });
 
+  it('gives parked vehicles no access zone, like forklifts and AGVs', () => {
+    const m1 = item(sampleWorkshop(), 'M1');
+    const none = { front: 0, back: 0, left: 0, right: 0 };
+    for (const [assetId, name] of [['car', 'Car'], ['van', 'Van'], ['forklift', 'Forklift'], ['tool-cart', 'Tool cart']]) {
+      expect(defaultClearance({ ...m1, assetId, name })).toEqual(none);
+    }
+    expect(defaultClearance({ ...m1, assetId: 'cardboard-bin', name: 'Cardboard bin' }).front).toBe(0.5);
+  });
+
   it('prefers the library asset clearance', () => {
     const p = sampleWorkshop();
     const c = { front: 2, back: 0, left: 0, right: 0 };
     const lib = [{ id: 'cnc-mill', name: 'CNC mill', category: 'machine' as const, size: { w: 1, d: 1, h: 1 }, resizable: false, color: '#000', model: { kind: 'procedural' as const, shape: 'box' }, clearance: c, provenance: { source: 'cad' as const } }];
     expect(defaultClearance(item(p, 'M1'), lib)).toEqual(c);
+  });
+});
+
+describe('decks', () => {
+  // A three-deck building, 3 m from deck to deck. Mills are 2.6 x 1.8 m and need 1 m clear in front (+y), 0.5 m behind.
+  const base = sampleWorkshop();
+  const mill = (id: string, x: number, y: number, elevation = 0, extra: Partial<Item> = {}): Item => ({
+    id, assetId: 'cnc-mill', label: id, name: 'CNC mill', position: { x, y }, rotation: 0, elevation,
+    size: { w: 2.6, d: 1.8, h: 2.2 }, props: {}, provenance: { source: 'catalog' }, ...extra,
+  });
+  const garage = (items: Item[], zones: Project['zones'] = []): Project => ({
+    ...base, hall: { ...base.hall, width: 30, depth: 20, height: 9, levels: 3, levelHeight: 3, walls: [], openings: [] }, zones, items,
+  });
+  const kinds = (p: Project) => findConflicts(p).map(c => `${c.kind}:${c.ids.join(',')}`);
+
+  it('never lets items on different decks conflict', () => {
+    // a and b stand over each other on decks 2 and 1; c stands in front of both on the ground deck.
+    expect(kinds(garage([mill('a', 5, 5, 6), mill('b', 5.5, 5.2, 3), mill('c', 5, 7)]))).toEqual([]);
+  });
+
+  it('still reports overlaps and blocked access within a deck', () => {
+    const p = garage([mill('a', 5, 5, 3), mill('b', 6, 5, 3), mill('c', 12, 5, 6), mill('d', 12, 7.5, 6)]);
+    expect(kinds(p)).toEqual(['overlap:a,b', 'clearance:c,d']);
+  });
+
+  it('overlaps only where vertical ranges meet, counted from the deck floor', () => {
+    const small = { size: { w: 1, d: 1, h: 0.4 } };
+    // Hung 2.5 m above deck 1, over a mill on that deck: their heights do not meet, and it leaves the mill's access free.
+    expect(kinds(garage([mill('a', 5, 5, 3), mill('b', 5.5, 5, 5.5, small)]))).toEqual([]);
+    // Standing on the same deck floor, the same footprints clash.
+    expect(kinds(garage([mill('a', 5, 5, 3), mill('b', 5.5, 5, 3, small)]))).toEqual(['overlap:a,b']);
+  });
+
+  it('holds plan zones on every deck and measures corridor width per deck', () => {
+    const corridor = { id: 'z', name: 'Aisle', kind: 'corridor' as const, color: '#000', minClearWidth: 1.9, polygon: rect(0, 10, 20, 13) };
+    // At the same spot a mill reaches 0.8 m into the aisle from the north on deck 0, another from the south on deck 1.
+    const p = garage([mill('a', 5, 9.9), mill('b', 5, 13.1, 3)], [corridor]);
+    const w = corridorWidth(p, corridor);
+    expect(w.min).toBeCloseTo(2.2, 6);
+    expect(w.ok).toBe(true);
+    expect(findConflicts(p).filter(c => c.kind === 'corridor').map(c => `${c.ids[0]}:${c.message}`)).toEqual(['a:In corridor', 'b:In corridor']);
+    // On one deck the two leave 1.4 m.
+    const narrowed = corridorWidth(garage([mill('a', 5, 9.9, 3), mill('b', 5, 13.1, 3)], [corridor]), corridor);
+    expect(narrowed.min).toBeCloseTo(1.4, 6);
+    expect(narrowed.ok).toBe(false);
+  });
+
+  it('measures live gaps only to items on the same deck', () => {
+    const p = garage([mill('a', 5, 5), mill('b', 9, 5, 3), mill('c', 12, 5)]);
+    expect(nearestGaps(p, 'a').find(g => g.dir === 'e')).toMatchObject({ toLabel: 'c', distance: expect.closeTo(4.4, 6) });
   });
 });

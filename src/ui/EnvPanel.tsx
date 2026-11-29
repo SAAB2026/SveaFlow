@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentType } from 'react';
+import { useEffect, useRef, useState, type ComponentType } from 'react';
 import {
   CloudSun, LoaderCircle, MapPin, Pause, Play, Snowflake, SolarPanel, Sun, Sunrise, Sunset,
   Thermometer, WifiOff, Wind, } from 'lucide-react';
@@ -12,6 +12,7 @@ import { compass8 } from '../env/geo';
 import { fmtClock, localMidnight, localMonth, useMapState, withMonth } from '../render/env/frame';
 import s from './EnvPanel.module.css';
 import CloseButton, { useEscClose } from './CloseButton';
+import { envReturn } from './OverflowMenu';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const DAY_MS = 864e5;
@@ -125,6 +126,17 @@ export default function EnvPanel() {
   useEscClose(open, () => set({ panel: 'none' }));
   // Stop the day animation when the drawer closes.
   useEffect(() => { if (!open && useEnvStore.getState().playing) useEnvStore.getState().setPlaying(false); }, [open]);
+  // Closing goes back into the building it was opened from, unless the user has moved on since.
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (open) { wasOpen.current = true; return; }
+    if (!wasOpen.current) return;
+    wasOpen.current = false;
+    const back = envReturn.view;
+    envReturn.view = null;
+    const st = useStore.getState();
+    if (back && st.view === 'site' && st.project.activeBuildingId === envReturn.building) st.set({ view: back });
+  }, [open]);
 
   // Load the climate (stored summary, cache, then network) once the drawer opens for a placed site.
   const lat = loc?.lat, lon = loc?.lon;

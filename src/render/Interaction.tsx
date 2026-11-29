@@ -10,12 +10,13 @@ import {
   stackMove, surfaceUnder, type Gap, type Guide, type Issue, type MoveIssues, type SnapOpts,
 } from '../core/snap';
 import { isSiteAsset } from '../catalog/siteCatalog';
+import { activeDeck, deckFrame, elevationFor, levelOf } from '../core/levels';
 import ItemModel from './ItemModel';
 import DropRing from './fx/DropRing';
 import { useItemFx } from './fx/useItemFx';
 import { useHand } from './fx/useHand';
 import { ACCENT, CarryShadow, FootPlate, RotateHint, WARN, tag, type Plate } from './fx/Hints';
-import { cancelGesture, clearHand, dropFx, finishSpringBack, fx, hand, shakeFx, springBack, usePlaceFx } from './fx/state';
+import { cancelGesture, clearHand, dropFx, finishSpringBack, fx, hand, shakeFx, springBack, toast, usePlaceFx } from './fx/state';
 import {
   carryRiders, commit, dropHeld, duplicateAction, pasteAction, remove as removeItems, rotatePatches, turned, useClip, withGroups,
 } from '../core/actions';
@@ -35,12 +36,20 @@ const tmp = new THREE.Vector3();
 const ndc = new THREE.Vector2();
 const caster = new THREE.Raycaster();
 
+/** The deck placements and moves happen on (the floor in a one-deck hall) and its height. */
+const deckNow = () => { const s = useStore.getState(); const k = activeDeck(s); return { k, y: elevationFor(k, s.project.hall) }; };
+/** The project as the active deck sees it: its own items, heights from its floor (the project itself in a one-deck hall). */
+const onDeck = (p: Project) => deckFrame(p, deckNow().k);
+
 function itemIdOf(o: THREE.Object3D | null): Id | null {
   for (let x = o; x; x = x.parent) if (typeof x.userData?.itemId === 'string') return x.userData.itemId as Id;
   return null;
 }
 
-const hitFloor = (ray: THREE.Ray): Vec2 | null => (ray.intersectPlane(floorPlane, tmp) ? { x: tmp.x, y: tmp.z } : null);
+const hitFloor = (ray: THREE.Ray): Vec2 | null => {
+  floorPlane.constant = -deckNow().y;
+  return ray.intersectPlane(floorPlane, tmp) ? { x: tmp.x, y: tmp.z } : null;
+};
 
 /** What is held, so the pointer can land on a top it may rest on. */
 type Holding = { size: Item['size']; exclude: Id[] } | null;
@@ -50,9 +59,10 @@ const topPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 function hitTop(ray: THREE.Ray, held: Holding): Vec2 | null {
   if (!held) return hitFloor(ray);
   let best: { t: number; p: Vec2 } | null = null;
-  for (const o of useStore.getState().project.items) {
+  const dy = deckNow().y;
+  for (const o of onDeck(useStore.getState().project).items) {
     if (held.exclude.includes(o.id) || !canSupport(o, held)) continue;
-    topPlane.constant = -(o.elevation + o.size.h);
+    topPlane.constant = -(dy + o.elevation + o.size.h);
     if (!ray.intersectPlane(topPlane, tmp)) continue;
     const t = tmp.distanceTo(ray.origin), p = { x: tmp.x, y: tmp.z };
     if ((!best || t < best.t) && pointInPoly(p, footprint(o))) best = { t, p };
@@ -152,6 +162,8 @@ export default function Interaction({ children }: { children?: ReactNode }) {
   const tool = useStore(s => s.tool);
   const hall = useStore(s => s.project.hall);
   const ringItem = useStore(s => (s.selection.length === 1 ? s.project.items.find(i => i.id === s.selection[0]) ?? null : null));
+  /** Floor of the active deck, where feedback on the floor is drawn. */
+  const deckY = useStore(s => elevationFor(activeDeck(s), s.project.hall));
   const clipHeld = useClip(s => s.held);
   const held = clipHeld?.kind === 'items' ? clipHeld : null;
 
@@ -200,13 +212,15 @@ export default function Interaction({ children }: { children?: ReactNode }) {
     lastPt.current = { p, alt };
     const rot = usePlaceFx.getState().rot;
     const local = bounds(footprint({ position: { x: 0, y: 0 }, rotation: rot, size: a.size }));
-    const r = snapBox(s.project, [], local, p, snapOpts(alt));
+    const f = onDeck(s.project);
+    const r = snapBox(f, [], local, p, snapOpts(alt));
     const pos = { x: r.delta.x, y: r.delta.y };
-    // Over a bench, table or cart it can stand on, the ghost lands on its top; elsewhere on the floor.
-    const top = surfaceUnder(s.project, pos, a);
-    const elev = top ? +(top.elevation + top.size.h).toFixed(4) : 0;
+    // Over a bench, table or cart it can stand on, the ghost lands on its top; elsewhere on the floor (of the active deck).
+    const top = surfaceUnder(f, pos, a);
+    const lift = top ? top.elevation + top.size.h : 0;
+    const elev = +(deckNow().y + lift).toFixed(4);
     const surfaces = top ? [top] : [];
-    const issues = placementIssues(s.project, [{ position: pos, rotation: rot, size: a.size, elevation: elev }]);
+    const issues = placementIssues(f, [{ position: pos, rotation: rot, size: a.size, elevation: lift }]);
     const issue = issueText(firstIssue(issues), issues);
     tick(r.guides, surfaces);
     cursor(issue ? 'not-allowed' : 'copy');
@@ -248,11 +262,12 @@ export default function Interaction({ children }: { children?: ReactNode }) {
     // A copy appears a little before the pointer reaches its centre, so the row keeps up with the hand.
     const n = Math.min(ROW_MAX, Math.floor(Math.abs(along) / pitch + 0.4) + 1);
     const copies: RowCopy[] = [];
+    const f = onDeck(s.project), floorY = deckNow().y;
     for (let k = 0; k < n; k++) {
       const pos = axis === 'x' ? { x: r4(g.pos.x + dir * k * pitch), y: r4(g.pos.y) } : { x: r4(g.pos.x), y: r4(g.pos.y + dir * k * pitch) };
-      const top = surfaceUnder(s.project, pos, a);
-      const elev = top ? r4(top.elevation + top.size.h) : 0;
-      copies.push({ pos, elev, bad: !!firstIssue(placementIssues(s.project, [{ position: pos, rotation: g.rot, size: a.size, elevation: elev }])) });
+      const top = surfaceUnder(f, pos, a);
+      const lift = top ? r4(top.elevation + top.size.h) : 0;
+      copies.push({ pos, elev: r4(floorY + lift), bad: !!firstIssue(placementIssues(f, [{ position: pos, rotation: g.rot, size: a.size, elevation: lift }])) });
     }
     const ok = copies.filter(c => !c.bad).length;
     if (rowRef.current && rowRef.current.copies.length !== n) sfx.snap();
@@ -268,7 +283,7 @@ export default function Interaction({ children }: { children?: ReactNode }) {
     setRow(null);
     if (!a || isSiteAsset(a) || !r) return;
     const good = r.copies.filter(c => !c.bad);
-    if (!good.length) { sfx.invalid(); if (at) updateGhost(at, false); shakeFx(); return; }
+    if (!good.length) { sfx.invalid(); if (at) updateGhost(at, false); shakeFx(); toast('Nothing fits along that row'); return; }
     const taken: Pick<Item, 'label'>[] = [...s.project.items];
     const items = good.map(c => {
       const it: Item = {
@@ -302,17 +317,21 @@ export default function Interaction({ children }: { children?: ReactNode }) {
     const s = useStore.getState();
     const src = turned(h.items, usePlaceFx.getState().rot);
     const local = bounds(src.flatMap(i => footprint(i)));
-    const r = snapBox(s.project, [], local, p, snapOpts(alt));
+    const f = onDeck(s.project), dy = deckNow().y, hall = s.project.hall;
+    const r = snapBox(f, [], local, p, snapOpts(alt));
     const surfaces: Item[] = [];
-    const items = src.map(i => {
+    // Worked out from the active deck's floor: copies keep their height above the deck they came from.
+    const onFloor = src.map(i => {
       const position = { x: r4(i.position.x + r.delta.x), y: r4(i.position.y + r.delta.y) };
+      const own = r4(i.elevation - elevationFor(levelOf(i, hall), hall));
       // Copies standing on the floor climb onto a bench or cart under them; riders keep their place on their carrier.
-      const top = i.elevation < STACK_TOL ? surfaceUnder(s.project, position, i) : null;
+      const top = own < STACK_TOL ? surfaceUnder(f, position, i) : null;
       if (top && !surfaces.includes(top)) surfaces.push(top);
-      return { ...i, position, elevation: top ? r4(top.elevation + top.size.h) : i.elevation };
+      return { ...i, position, elevation: top ? r4(top.elevation + top.size.h) : own };
     });
-    const bad = items.map(i => !!firstIssue(placementIssues(s.project, [i])));
-    const all = placementIssues(s.project, items);
+    const items = onFloor.map(i => ({ ...i, elevation: r4(dy + i.elevation) }));
+    const bad = onFloor.map(i => !!firstIssue(placementIssues(f, [i])));
+    const all = placementIssues(f, onFloor);
     const issue = issueText(firstIssue(all), all);
     const b = bounds(items.flatMap(i => footprint(i)));
     tick(r.guides, surfaces);
@@ -344,16 +363,17 @@ export default function Interaction({ children }: { children?: ReactNode }) {
   const moveCarried = (d: ItemDrag, p: Vec2, alt: boolean) => {
     d.last = { p, alt };
     const s = useStore.getState();
-    const r = snapMove(d.base, d.ids, { x: p.x - d.start.x, y: p.y - d.start.y }, snapOpts(alt));
-    // Resting items climb onto a surface under them or step back down to the floor.
-    const st = stackMove(d.base, d.ids, r.delta);
+    const f = onDeck(d.base), dy = deckNow().y;
+    const r = snapMove(f, d.ids, { x: p.x - d.start.x, y: p.y - d.start.y }, snapOpts(alt));
+    // Resting items climb onto a surface under them or step back down to the floor (of their deck).
+    const st = stackMove(f, d.ids, r.delta);
     const byId = new Map(d.base.items.map(i => [i.id, i]));
-    const elevOf = (id: Id) => st.elevation.get(id) ?? byId.get(id)!.elevation;
+    const elevOf = (id: Id) => { const v = st.elevation.get(id); return v === undefined ? byId.get(id)!.elevation : +(dy + v).toFixed(4); };
     s.preview({ t: 'updateItems', patches: d.ids.map(id => {
       const o = byId.get(id)!;
       return { id, patch: { rotation: o.rotation, elevation: elevOf(id), position: { x: +(o.position.x + r.delta.x).toFixed(4), y: +(o.position.y + r.delta.y).toFixed(4) } } };
     }) });
-    const issues = moveIssues(d.base, d.ids, r.delta, st.elevation);
+    const issues = moveIssues(f, d.ids, r.delta, st.elevation);
     const issue = issueText(firstIssue(issues), issues);
     lastBad.current = !!issue;
     tick(r.guides, st.surfaces);
@@ -655,7 +675,7 @@ export default function Interaction({ children }: { children?: ReactNode }) {
       if (!d.active) { if (!d.shift) s.select([]); return; }
       const p = latest.current.floorAt(ev.clientX, ev.clientY) ?? d.start;
       const x0 = Math.min(p.x, d.start.x), x1 = Math.max(p.x, d.start.x), y0 = Math.min(p.y, d.start.y), y1 = Math.max(p.y, d.start.y);
-      const hit = s.project.items.filter(i => i.position.x >= x0 && i.position.x <= x1 && i.position.y >= y0 && i.position.y <= y1).map(i => i.id);
+      const hit = onDeck(s.project).items.filter(i => i.position.x >= x0 && i.position.x <= x1 && i.position.y >= y0 && i.position.y <= y1).map(i => i.id);
       const ids = withGroups(s.project.items, hit);
       s.select(d.mod ? [...new Set([...s.selection, ...ids])] : ids);
     } else if (d.kind === 'click') {
@@ -832,7 +852,7 @@ export default function Interaction({ children }: { children?: ReactNode }) {
       <DropRing />
 
       {showRing && ringItem && (
-        <group position={[ringItem.position.x, 0.03, ringItem.position.y]}>
+        <group position={[ringItem.position.x, elevationFor(levelOf(ringItem, hall), hall) + 0.03, ringItem.position.y]}>
           <mesh rotation-x={-Math.PI / 2} onPointerDown={onRingDown} onPointerMove={e => e.stopPropagation()}
             onPointerOver={e => { e.stopPropagation(); setRingHot(true); cursor('grab'); }}
             onPointerOut={() => { setRingHot(false); if (!drag.current) cursor('auto'); }}>
@@ -853,8 +873,8 @@ export default function Interaction({ children }: { children?: ReactNode }) {
             </group>
           ))}
           {row.copies.length > 1 && (
-            <Html position={[row.tip.x, 0, row.tip.y]} style={{ pointerEvents: 'none' }} zIndexRange={[20, 0]}>
-              <div style={{ ...tag(row.ok ? ACCENT : WARN), transform: 'translate(14px, -30px)' }}>×{row.ok}</div>
+            <Html position={[row.tip.x, deckY, row.tip.y]} style={{ pointerEvents: 'none' }} zIndexRange={[20, 0]}>
+              <div style={{ ...tag(row.ok ? ACCENT : WARN), transform: 'translate(14px, -30px)' }}>{row.ok ? `×${row.ok}` : "Won't fit"}</div>
             </Html>
           )}
         </>
@@ -872,9 +892,9 @@ export default function Interaction({ children }: { children?: ReactNode }) {
               </group>
             ))}
           </group>
-          <RotateHint x={paste.centre.x} y={paste.centre.y} r={paste.r} color={paste.issue ? WARN : ACCENT} />
+          <group position-y={deckY}><RotateHint x={paste.centre.x} y={paste.centre.y} r={paste.r} color={paste.issue ? WARN : ACCENT} /></group>
           {paste.issue && (
-            <Html position={[paste.centre.x, 0.1, paste.centre.y]} center style={{ pointerEvents: 'none' }} zIndexRange={[20, 0]}>
+            <Html position={[paste.centre.x, deckY + 0.1, paste.centre.y]} center style={{ pointerEvents: 'none' }} zIndexRange={[20, 0]}>
               <div style={{ ...tag(WARN), transform: 'translateY(-28px)' }}>{paste.issue}</div>
             </Html>
           )}
@@ -907,15 +927,19 @@ export default function Interaction({ children }: { children?: ReactNode }) {
         </group>
       ))}
       {fb && carriedBox && (
-        <RotateHint x={(carriedBox.x0 + carriedBox.x1) / 2} y={(carriedBox.y0 + carriedBox.y1) / 2}
-          r={Math.hypot(carriedBox.x1 - carriedBox.x0, carriedBox.y1 - carriedBox.y0) / 2 + 0.35} color={fb.issue ? WARN : ACCENT} />
+        <group position-y={deckY}>
+          <RotateHint x={(carriedBox.x0 + carriedBox.x1) / 2} y={(carriedBox.y0 + carriedBox.y1) / 2}
+            r={Math.hypot(carriedBox.x1 - carriedBox.x0, carriedBox.y1 - carriedBox.y0) / 2 + 0.35} color={fb.issue ? WARN : ACCENT} />
+        </group>
       )}
       {fb?.issue && carriedBox && (
-        <Html position={[(carriedBox.x0 + carriedBox.x1) / 2, 0.1, (carriedBox.y0 + carriedBox.y1) / 2]} center style={{ pointerEvents: 'none' }} zIndexRange={[20, 0]}>
+        <Html position={[(carriedBox.x0 + carriedBox.x1) / 2, deckY + 0.1, (carriedBox.y0 + carriedBox.y1) / 2]} center style={{ pointerEvents: 'none' }} zIndexRange={[20, 0]}>
           <div style={{ ...tag(WARN), transform: 'translateY(-28px)' }}>{fb.issue}</div>
         </Html>
       )}
 
+      {/* Surfaces, guides and the selection box are worked out on the active deck, heights from its floor. */}
+      <group position-y={deckY}>
       {feedback?.surfaces.map(t => <SurfaceGlow key={t.id} t={t} />)}
 
       {feedback && (
@@ -941,6 +965,7 @@ export default function Interaction({ children }: { children?: ReactNode }) {
           </group>
         );
       })()}
+      </group>
     </>
   );
 }

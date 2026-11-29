@@ -10,8 +10,8 @@
 .hint:has(.close:hover) .nudge { animation-play-state: paused; }
 .arrow { display: block; stroke: var(--accent); stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; }
 .pill {
-  /* Clear of the tool rail that runs down the left of the stage. */
-  position: absolute; left: 112px; top: 15px;
+  /* Clear of the tool rail that runs down the left of the stage; left and top follow the arrow's end. */
+  position: absolute;
   display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 4px 0 12px;
   border-radius: 999px; background: var(--accent); color: var(--accent-ink);
   box-shadow: var(--shadow); font-size: 12.5px; font-weight: 600; white-space: nowrap;

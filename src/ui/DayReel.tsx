@@ -52,6 +52,9 @@ function Reel() {
   const day = useMemo(() => dayMarks(result), [result]);
   const runs = useMemo(() => pressureRuns(result), [result]);
   const names = useMemo(() => new Map(project.items.map(i => [i.id, i.label || i.name])), [project.items]);
+  // Inside a building with no stations there is nothing to simulate yet.
+  const inside = useStore(s => s.view !== 'site' && s.view !== 'world');
+  const idle = inside && !!result && result.factory.stations.size === 0;
 
   // The track spans the working day plus a margin, not the whole 24 hours.
   const [lo, hi] = useMemo(() => {
@@ -196,7 +199,7 @@ function Reel() {
         {DEMAND.map(k => (
           <button key={k} className={css.scen} aria-pressed={scenario.demandFactor === k} onClick={() => sim.setScenario({ demandFactor: demand(scenario.demandFactor === k ? 1 : k) })}>{k}× demand</button>
         ))}
-        <span className={css.note}>From your step times</span>
+        <span className={css.note}>{idle ? 'Add work steps to stations' : 'From your step times'}</span>
       </div>
     </section>
   );

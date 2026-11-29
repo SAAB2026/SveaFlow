@@ -1,4 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
+import type { AssistantBlock, BrainMessage } from '../../src/jarvis/contract.js';
 import { JARVIS_SYSTEM, JARVIS_TOOLS } from '../../src/jarvis/tools.js';
 import { CLAUDE_MODEL, TIERS, type Tier } from './config.js';
 import type { Emit } from './http.js';
@@ -9,11 +10,8 @@ export interface Meter { usd: number }
 export interface ClaudeRun {
   apiKey: string;
   fetch?: typeof fetch;
-  userContent: string;
-  /** Stable per-session text (catalogue, placement rules): sent first and cached. */
-  context?: string;
-  /** The layout part of the state summary: cached too, so requests that leave the layout alone reuse it. */
-  stable?: string;
+  /** The checked conversation, ending with the new user message. */
+  messages: BrainMessage[];
   /** Model, effort and room for this request; quick unless set. */
   tier?: Tier;
   emit: Emit;
@@ -24,17 +22,32 @@ export interface ClaudeRun {
   log: (line: string) => void;
 }
 
-export interface ClaudeResult { model: string; stopReason: string | null }
+export interface ClaudeResult { model: string; stopReason: string | null; content: AssistantBlock[] }
 
 type Speed = 'fast' | 'standard';
 type StreamEvent = Anthropic.MessageStreamEvent | Anthropic.Beta.BetaRawMessageStreamEvent;
-interface Usage { input: number; cacheWrite: number; cacheRead: number; output: number }
+interface Usage { input: number; write5m: number; write1h: number; cacheRead: number; output: number }
 
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
 /** Server-side refusal fallback is tried first; a 400 for this request shape turns it off for the process. */
 let fallbacksOn = true;
 export function fallbacksEnabled() { return fallbacksOn; }
 export function resetFallbacks() { fallbacksOn = true; }
+
+/**
+ * How the model works inside the ongoing session. Its own block after the product rules, so both stay
+ * byte-identical for the whole session and are cached together with the tools.
+ */
+export const SESSION_RULES = [
+  'This is one continuing session. Earlier requests, your calls and their results are above: "the same", "again", "the other building", "undo what you did" refer to them.',
+  'A user turn opens with what changed since your last turn: the user\'s own edits, commands the app ran without you, view and selection, and layout lines added (+) or removed (-). The newest state wins.',
+  'Act without words: no plan, coordinates or reasoning before or between calls. Work that depends on a result goes in your next turn, after the result comes back.',
+  'Tool results say what happened: counts, tags, positions, and what failed and why. When everything asked is done, stop without text.',
+  'When a call failed or only part fit, fix it with different input (another spot, fewer, another arrangement) or say in one line what blocks it. Never repeat a call that already worked.',
+  'Results of your last calls may arrive with the next request: those actions already happened.',
+  'Everything one request changed is a single undo step: undo with steps 1 takes back your whole last request.',
+  'Finish in as few turns as you can; a request ends after 8.',
+].join('\n');
 
 const TOOLS = JARVIS_TOOLS.map(t => ({
   name: t.name,
@@ -43,6 +56,13 @@ const TOOLS = JARVIS_TOOLS.map(t => ({
   strict: t.strict !== false,
   eager_input_streaming: true,
 }));
+
+/**
+ * One-hour cache marks. The tools and both system blocks are the same for every caller, the session's opening
+ * block (catalogue and rules) rarely changes, and a voice user often pauses longer than five minutes between
+ * requests: an hour keeps the whole conversation warm across those pauses for a 2x write instead of 1.25x.
+ */
+const CACHE = { type: 'ephemeral' as const, ttl: '1h' as const };
 
 const clients = new Map<string, Anthropic>();
 function clientFor(apiKey: string, f?: typeof fetch): Anthropic {
@@ -57,53 +77,72 @@ function clientFor(apiKey: string, f?: typeof fetch): Anthropic {
   return c;
 }
 
-function request(run: Pick<ClaudeRun, 'userContent' | 'context' | 'stable' | 'tier'>, speed: Speed) {
+/**
+ * Cache marks on the opening block and on the newest block: the next round or request reads everything up to
+ * the newest mark. Fallback blocks only exist on the fallback beta, so they stay out once it is off.
+ */
+function wireMessages(messages: BrainMessage[], withFallbacks: boolean) {
+  const n = messages.length;
+  return messages.map((m, k) => {
+    const blocks: (BrainMessage['content'][number])[] = withFallbacks ? m.content : m.content.filter(b => b.type !== 'fallback');
+    return {
+      role: m.role,
+      content: blocks.map((b, j) => {
+        const last = k === n - 1 && j === blocks.length - 1;
+        const opening = k === 0 && j === 0;
+        return last || opening ? { ...b, cache_control: CACHE } : b;
+      }),
+    };
+  });
+}
+
+function request(run: Pick<ClaudeRun, 'messages' | 'tier'>, speed: Speed, withFallbacks: boolean) {
   const tier = TIERS[run.tier ?? 'quick'];
-  const content: Anthropic.TextBlockParam[] = [];
-  if (run.context?.trim()) content.push({ type: 'text', text: run.context.trim(), cache_control: { type: 'ephemeral' } });
-  if (run.stable?.trim()) content.push({ type: 'text', text: run.stable.trim(), cache_control: { type: 'ephemeral' } });
-  content.push({ type: 'text', text: run.userContent });
   return {
     model: tier.model,
     max_tokens: tier.maxTokens,
     speed,
     output_config: { effort: tier.effort },
-    system: [{ type: 'text' as const, text: JARVIS_SYSTEM, cache_control: { type: 'ephemeral' as const } }],
+    system: [
+      { type: 'text' as const, text: JARVIS_SYSTEM },
+      { type: 'text' as const, text: SESSION_RULES, cache_control: CACHE },
+    ],
     tools: TOOLS,
     tool_choice: { type: 'auto' as const },
-    messages: [{ role: 'user' as const, content }],
+    messages: wireMessages(run.messages, withFallbacks),
   };
 }
 
-/** Approximate USD for one call. Fast mode is $8/$40 per MTok, standard $4/$20; cache reads 0.05x, writes 1.25x input. */
+/** Approximate USD for one call. Fast mode is $8/$40 per MTok, standard $4/$20; cache reads 0.05x, writes 1.25x (5 min) or 2x (1 h). */
 export function claudeCost(u: Usage, speed: Speed): number {
   const inRate = speed === 'standard' ? 4 : 8;
-  return (u.input * inRate + u.cacheWrite * inRate * 1.25 + u.cacheRead * inRate * 0.05 + u.output * inRate * 5) / 1e6;
+  return (u.input * inRate + u.write5m * inRate * 1.25 + u.write1h * inRate * 2 + u.cacheRead * inRate * 0.05 + u.output * inRate * 5) / 1e6;
 }
 
 /** Rough characters per token, on the low side so estimates err high. */
 const CHARS_PER_TOKEN = 3;
-const FIXED_CHARS = JARVIS_SYSTEM.length + JSON.stringify(TOOLS).length;
+const FIXED_CHARS = JARVIS_SYSTEM.length + SESSION_RULES.length + JSON.stringify(TOOLS).length;
 
-/** Most one request can cost: all input written to cache and the tier's full output, at fast-mode rates. */
+/** Most one request can cost: all input written to the one-hour cache and the tier's full output, at fast-mode rates. */
 export function claudeWorstCaseUsd(inputChars: number, tier: Tier): number {
   const input = Math.ceil((FIXED_CHARS + inputChars) / CHARS_PER_TOKEN);
-  return claudeCost({ input: 0, cacheWrite: input, cacheRead: 0, output: TIERS[tier].maxTokens }, 'fast');
+  return claudeCost({ input: 0, write5m: 0, write1h: input, cacheRead: 0, output: TIERS[tier].maxTokens }, 'fast');
 }
 
 /**
- * One streamed turn on Claude. Tool calls are emitted the moment each block closes; text is emitted
- * sentence by sentence. Throws on failure; `meter.usd` holds whatever the call cost so far.
+ * One streamed round on Claude. Tool calls are emitted the moment each block closes; text is emitted
+ * sentence by sentence; the whole answer comes back in `content`. Throws on failure; `meter.usd` holds
+ * whatever the call cost so far.
  */
 export async function streamClaude(run: ClaudeRun): Promise<ClaudeResult> {
   const client = clientFor(run.apiKey, run.fetch);
   let speed: Speed = 'fast';
   for (let attempt = 0; attempt < 3; attempt++) {
     const withFallbacks = fallbacksOn;
-    const params = request(run, speed);
+    const params = request(run, speed, withFallbacks);
     const events: AsyncIterable<StreamEvent> = withFallbacks
       ? client.beta.messages.stream({ ...params, betas: [FALLBACK_BETA], fallbacks: 'default' }, { signal: run.signal })
-      : client.messages.stream(params, { signal: run.signal });
+      : client.messages.stream(params as Anthropic.MessageStreamParams, { signal: run.signal });
     const progress = { started: false };
     try {
       return await consume(events, run, speed, progress);
@@ -125,20 +164,33 @@ export async function streamClaude(run: ClaudeRun): Promise<ClaudeResult> {
   throw new Error('Claude unavailable.');
 }
 
+type Open =
+  | { kind: 'tool'; id: string; name: string; json: string }
+  | { kind: 'text'; text: string }
+  | { kind: 'thinking'; thinking: string; signature: string }
+  | { kind: 'done'; block: AssistantBlock };
+
 async function consume(events: AsyncIterable<StreamEvent>, run: ClaudeRun, requested: Speed, progress: { started: boolean }): Promise<ClaudeResult> {
-  type Block = { kind: 'tool'; id: string; name: string; json: string } | { kind: 'text' };
-  const blocks = new Map<number, Block>();
+  const blocks = new Map<number, Open>();
   const split = new SentenceSplitter();
-  const usage: Usage = { input: 0, cacheWrite: 0, cacheRead: 0, output: 0 };
+  const usage: Usage = { input: 0, write5m: 0, write1h: 0, cacheRead: 0, output: 0 };
   let speed: Speed = requested;
   let model: string = CLAUDE_MODEL;
   let stopReason: string | null = null;
   let first = false;
 
   const say = (text: string) => run.emit({ type: 'say', text });
-  const takeUsage = (u: { input_tokens?: number | null; cache_creation_input_tokens?: number | null; cache_read_input_tokens?: number | null; output_tokens?: number | null }) => {
+  const takeUsage = (u: {
+    input_tokens?: number | null; cache_creation_input_tokens?: number | null; cache_read_input_tokens?: number | null; output_tokens?: number | null;
+    cache_creation?: { ephemeral_5m_input_tokens?: number; ephemeral_1h_input_tokens?: number } | null;
+  }) => {
     if (typeof u.input_tokens === 'number') usage.input = u.input_tokens;
-    if (typeof u.cache_creation_input_tokens === 'number') usage.cacheWrite = u.cache_creation_input_tokens;
+    if (typeof u.cache_creation_input_tokens === 'number') {
+      // Without the split by lifetime every write is counted at the dearer one-hour rate.
+      const short = u.cache_creation?.ephemeral_5m_input_tokens ?? 0;
+      usage.write5m = Math.min(short, u.cache_creation_input_tokens);
+      usage.write1h = u.cache_creation_input_tokens - usage.write5m;
+    }
     if (typeof u.cache_read_input_tokens === 'number') usage.cacheRead = u.cache_read_input_tokens;
     if (typeof u.output_tokens === 'number') usage.output = u.output_tokens;
     run.meter.usd = claudeCost(usage, speed);
@@ -154,22 +206,25 @@ async function consume(events: AsyncIterable<StreamEvent>, run: ClaudeRun, reque
       run.meter.usd = claudeCost(usage, speed);
     }
   };
-  const finishTool = (b: Extract<Block, { kind: 'tool' }>) => {
+  /** Parses a finished tool block; emits it for the browser to run when its input is valid. */
+  const finishTool = (b: Extract<Open, { kind: 'tool' }>): AssistantBlock => {
     let input: unknown;
     try {
       input = JSON.parse(b.json || '{}');
     } catch {
       run.log(`claude tool ${b.name} input unparseable, skipped`);
-      return;
+      return { type: 'tool_use', id: b.id, name: b.name, input: {} };
     }
+    const obj = input && typeof input === 'object' && !Array.isArray(input) ? (input as Record<string, unknown>) : {};
     const clean = checkToolInput(b.name, input);
-    if (!clean) {
-      run.log(`claude tool ${b.name} input invalid, skipped`);
-      return;
+    if (!clean) run.log(`claude tool ${b.name} input invalid, skipped`);
+    else {
+      run.emit({ type: 'step', text: String(clean.why) });
+      run.emit({ type: 'tool', id: b.id, name: b.name, input: clean });
     }
-    run.emit({ type: 'step', text: String(clean.why) });
-    run.emit({ type: 'tool', id: b.id, name: b.name, input: clean });
+    return { type: 'tool_use', id: b.id, name: b.name, input: obj };
   };
+  const content: AssistantBlock[] = [];
 
   for await (const ev of events) {
     progress.started = true;
@@ -187,29 +242,40 @@ async function consume(events: AsyncIterable<StreamEvent>, run: ClaudeRun, reque
         }
         const b = ev.content_block;
         if (b.type === 'tool_use') blocks.set(ev.index, { kind: 'tool', id: b.id, name: b.name, json: '' });
-        else if (b.type === 'text') blocks.set(ev.index, { kind: 'text' });
-        else if (b.type === 'fallback') model = b.to.model;
+        else if (b.type === 'text') blocks.set(ev.index, { kind: 'text', text: '' });
+        else if (b.type === 'thinking') blocks.set(ev.index, { kind: 'thinking', thinking: b.thinking ?? '', signature: b.signature ?? '' });
+        else if (b.type === 'redacted_thinking') blocks.set(ev.index, { kind: 'done', block: { type: 'redacted_thinking', data: b.data } });
+        else if (b.type === 'fallback') {
+          model = b.to.model;
+          blocks.set(ev.index, { kind: 'done', block: { type: 'fallback', from: { model: b.from.model }, to: { model: b.to.model } } });
+        }
         break;
       }
       case 'content_block_delta': {
         const b = blocks.get(ev.index);
         if (ev.delta.type === 'text_delta') {
           streamed(ev.delta.text.length);
+          if (b?.kind === 'text') b.text += ev.delta.text;
           for (const s of split.push(ev.delta.text)) say(s);
         } else if (ev.delta.type === 'input_json_delta') {
           streamed(ev.delta.partial_json.length);
           if (b?.kind === 'tool') b.json += ev.delta.partial_json;
-        } else if (ev.delta.type === 'thinking_delta') streamed(ev.delta.thinking.length);
+        } else if (ev.delta.type === 'thinking_delta') {
+          streamed(ev.delta.thinking.length);
+          if (b?.kind === 'thinking') b.thinking += ev.delta.thinking;
+        } else if (ev.delta.type === 'signature_delta' && b?.kind === 'thinking') b.signature += ev.delta.signature;
         break;
       }
       case 'content_block_stop': {
         const b = blocks.get(ev.index);
         blocks.delete(ev.index);
-        if (b?.kind === 'tool') finishTool(b);
+        if (b?.kind === 'tool') content.push(finishTool(b));
         else if (b?.kind === 'text') {
           const rest = split.flush();
           if (rest) say(rest);
-        }
+          if (b.text) content.push({ type: 'text', text: b.text });
+        } else if (b?.kind === 'thinking') content.push({ type: 'thinking', thinking: b.thinking, signature: b.signature });
+        else if (b?.kind === 'done') content.push(b.block);
         break;
       }
       case 'message_delta': {
@@ -223,6 +289,6 @@ async function consume(events: AsyncIterable<StreamEvent>, run: ClaudeRun, reque
   }
   const rest = split.flush();
   if (rest) say(rest);
-  run.log(`claude usage in=${usage.input} cacheWrite=${usage.cacheWrite} cacheRead=${usage.cacheRead} out=${usage.output} speed=${speed} usd=${run.meter.usd.toFixed(4)}`);
-  return { model, stopReason };
+  run.log(`claude usage in=${usage.input} cacheWrite=${usage.write5m + usage.write1h} cacheRead=${usage.cacheRead} out=${usage.output} speed=${speed} usd=${run.meter.usd.toFixed(4)}`);
+  return { model, stopReason, content };
 }

@@ -11,7 +11,7 @@ const none: Clearance = { front: 0, back: 0, left: 0, right: 0 };
 
 export const KIND_COLOR: Record<BuildingKind, string> = {
   workshop: '#0b5fff', assembly: '#7c3aed', warehouse: '#d97706', office: '#0891b2', paint: '#db2777', utility: '#475569',
-  hangar: '#0f766e', composite: '#4f46e5',
+  hangar: '#0f766e', composite: '#4f46e5', parking: '#65a30d',
 };
 
 function site(id: string, name: string, size: Size3, color: string, shape: string, note: string): AssetDef {
@@ -89,6 +89,7 @@ export const SITE_KEYWORDS: Record<string, string> = {
 const BUILDING_WORDS: Record<string, string> = {
   workshop: 'verkstad workshop', assembly: 'montering monteringshall assembly', warehouse: 'lager lagerbyggnad warehouse',
   office: 'kontor office', paint: 'lackering målning paint', utility: 'teknik utility', hangar: 'hangar hall', composite: 'komposit composite',
+  parking: 'parkeringshus parkeringsgarage parkering garage bil car park parking garage multi-storey',
 };
 export const siteKeywords = (a: Pick<AssetDef, 'id'>): string => {
   const k = buildingKindOf(a.id);

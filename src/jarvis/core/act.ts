@@ -1,11 +1,18 @@
-import type { Id, Item, Project, Vec2, Zone } from '../../core/types';
+import type { AssetDef, Building, BuildingKind, Hall, Id, Item, Opening, Project, SiteElement, Vec2, Zone, ZoneKind } from '../../core/types';
 import { applyOp, useStore, type Op } from '../../core/store';
-import { rect, footprint, bounds, pointInPoly } from '../../core/geometry';
-import { resolvedBuildings } from '../../core/site';
+import { rect, footprint, bounds, pointInPoly, polysOverlap } from '../../core/geometry';
+import { buildingFootprint, resolvedBuildings, toSite } from '../../core/site';
+import { quarterTurn } from '../../core/snap';
+import { MAX_HALL, MIN_HALL } from '../../core/hallEdit';
+import { KIND_COLOR } from '../../catalog/siteCatalog';
+import { PARKING_DECKS, buildingFromTemplate } from '../../data/templates';
+import { BAY, MAX_LEVELS, parkingLayout } from '../../core/levels';
+import { resolveSiteTarget } from '../../ai/siteParse';
 import { useJarvis, type PilotGesture, type PlanPoint } from '../contract';
 import type { AppCommand } from '../../ai/commands';
 import { knownAssets, type Intent } from '../../ai/parse';
-import { arrangeItems, type Anchor, type Arrange, type Side } from './arrange';
+import { findBuilding } from '../ontology';
+import { arrangeItems, packFloor, type Anchor, type Arrange, type Side } from './arrange';
 import { propose, type PlanProposal, type PlanResult } from '../../ai/planner';
 import { runAppCommand } from '../../ai/runCommand';
 import { useEnvStore } from '../../env/envStore';
@@ -346,7 +353,11 @@ export async function answer(topic: AskTopic, itemId?: Id): Promise<Outcome> {
       const it = p.items.find(i => i.id === bn.itemId);
       if (it) jarvis().set({ gesture: 'point', target: { ...it.position } });
       if (it) remember({ kind: 'item', id: it.id, label: tagOf(it), at: { ...it.position } });
-      return { ok: true, line: `Bottleneck ${it ? tagOf(it) : 'unknown'}, ${Math.round(bn.utilisation * 100)} percent.` };
+      // In words, like the score card: room under 85% of the shift, tight up to 100%, a bottleneck beyond.
+      const who = it ? tagOf(it) : 'The busiest station';
+      const pct = Math.round(bn.utilisation * 100);
+      const line = bn.utilisation < 0.85 ? `No bottleneck. ${who} is the busiest and has room.` : bn.utilisation <= 1 ? `${who} is tight.` : `${who} is the bottleneck.`;
+      return { ok: true, line, detail: `${who} at ${pct}% of its shift.` };
     }
     case 'weather': {
       let w = useWeather.getState().weather;
@@ -432,8 +443,8 @@ export async function runPlaceMany(intent: Extract<Intent, { kind: 'place' }>, n
   await dropItems(res.items, `Pilot: place ${k > 1 ? `${k} ${plural(name)}` : name}`);
   jarvis().set({ gesture: 'nod' });
   const what = k === 1 ? shortAsset(intent.assetName) : `${COUNT_WORD[k] ?? k} ${plural(name)}`;
-  if (moved) return { ok: true, line: `No room there. ${what} placed ${moved === 'near' ? 'nearby' : `in ${moved}`}${k < n ? `, ${k} of ${n}` : ''}.`, detail: res.how };
-  const relaxed = relaxedLine(res, k, n, n > 1, what);
+  if (moved) return { ok: true, line: `${fullLine(spec)} ${what} placed ${moved === 'near' ? 'nearby' : `in ${moved}`}${k < n ? `, ${k} of ${n}` : ''}.`, detail: res.how };
+  const relaxed = relaxedLine(res, k, n, n > 1, what, fullLine(spec));
   if (relaxed) return { ok: true, line: relaxed, detail: res.short ?? res.how };
   return { ok: true, line: k === 1 ? `${shortAsset(intent.assetName)} placed.` : `${COUNT_WORD[k] ?? k} ${plural(name)} placed.` };
 }
@@ -475,14 +486,25 @@ function centreOfPoly(poly: Vec2[]): Vec2 {
 }
 
 
+/** Where a placement ran out of room, in words: "North wall full.", "Storage full.", "No more room by M4." */
+export function fullLine(spec: Pick<Spec, 'arrange' | 'side' | 'anchor'>): string {
+  const side = spec.side && spec.side !== 'centre' ? spec.side : undefined;
+  if (spec.anchor?.kind === 'zone') return `${spokenName(spec.anchor.zone.name)} full.`;
+  if (spec.anchor?.kind === 'item') return `No more room by ${tagOf(spec.anchor.item)}.`;
+  if (spec.anchor) return 'No more room there.';
+  const wall = side === 'north' || side === 'south' || side === 'east' || side === 'west';
+  if (spec.arrange === 'wall' || (wall && spec.arrange !== 'fill')) return wall ? `${cap1(side)} wall full.` : 'Wall full.';
+  return side ? `${cap1(side)} side full.` : 'Hall full.';
+}
+
 /**
  * The spot finder relaxes in crowded halls (wider radius, another zone, fewer copies) and says so in `how`:
- * "Placed 3 of 6. In Machining." or "Three mills placed in Machining." Undefined when nothing was relaxed.
+ * "Placed 3 of 6. North wall full." or "Three mills placed in Machining." Undefined when nothing was relaxed.
  */
-export function relaxedLine(res: { how: string }, n: number, asked: number, counted: boolean, what: string): string | undefined {
+export function relaxedLine(res: { how: string }, n: number, asked: number, counted: boolean, what: string, full = 'Hall full.'): string | undefined {
   const z = /nearest room in ([^,.;]+(?:·[^,.;]+)?)/i.exec(res.how)?.[1];
   const zone = z ? spokenName(z.trim()) : '';
-  if (n < asked && counted) return `Placed ${n} of ${asked}.${zone ? ` In ${zone}.` : ' Hall full.'}`;
+  if (n < asked && counted) return `Placed ${n} of ${asked}. ${zone ? `In ${zone}.` : full}`;
   return zone ? `${what} placed in ${zone}.` : undefined;
 }
 
@@ -512,4 +534,350 @@ export async function runAct(a: Act): Promise<Outcome> {
 export function itemPoint(id: Id): PlanPoint | null {
   const it = useStore.getState().project.items.find(i => i.id === id);
   return it ? centroid(footprint(it)) : null;
+}
+
+// ---------------------------------------------------------------- buildings on the site
+
+type Dir = 'north' | 'south' | 'east' | 'west';
+interface Box { x0: number; y0: number; x1: number; y1: number }
+
+const KIND_NAME: Record<BuildingKind, string> = {
+  workshop: 'Workshop', assembly: 'Assembly hall', warehouse: 'Warehouse', office: 'Office', paint: 'Paint shop', utility: 'Hall',
+  hangar: 'Hangar', composite: 'Composite shop', parking: 'Parking garage',
+};
+/** An empty hall per kind: width, depth, height and gate width in metres. */
+const KIND_HALL: Record<BuildingKind, { w: number; d: number; h: number; gate: number }> = {
+  workshop: { w: 30, d: 20, h: 8, gate: 4 }, assembly: { w: 60, d: 30, h: 14, gate: 8 }, warehouse: { w: 36, d: 24, h: 10, gate: 4 },
+  office: { w: 20, d: 12, h: 4, gate: 1.2 }, paint: { w: 30, d: 18, h: 9, gate: 4 }, utility: { w: 30, d: 20, h: 8, gate: 4 },
+  hangar: { w: 40, d: 32, h: 12, gate: 28 }, composite: { w: 40, d: 24, h: 10, gate: 6 }, parking: { w: 60, d: 32, h: 3, gate: 6 },
+};
+/** Ready-made layouts for the kinds that have one. */
+const KIND_TEMPLATE: Partial<Record<BuildingKind, string>> = { workshop: 'machining', assembly: 'assembly', warehouse: 'warehouse', paint: 'paint', office: 'office', parking: 'parking' };
+/** Most decks a garage sized for a load grows to before the site grows instead. */
+export const MAX_DECKS = 8;
+/** Metres between parking decks. */
+const PARK_DECK = 3;
+const SPACING = 4;   // clear distance between buildings, m
+const EDGE = 1;      // keep off the site boundary, m
+const MARGIN = 1;    // keep off roads, runways and paving, m
+const BAND: Partial<Record<SiteElement['kind'], number>> = { road: 6, walkway: 2, runway: 45, taxiway: 18 };
+const MODULE = BAY.d * 2 + 6; // two bay rows and the aisle between them
+
+const r1 = (v: number) => (Math.round(v * 10) / 10).toFixed(1).replace(/\.0$/, '');
+const r3 = (v: number) => Math.round(v * 1000) / 1000;
+const boxGap = (a: Box, b: Box) => Math.hypot(Math.max(0, b.x0 - a.x1, a.x0 - b.x1), Math.max(0, b.y0 - a.y1, a.y0 - b.y1));
+const grow = (b: Box, d: number): Box => ({ x0: b.x0 - d, y0: b.y0 - d, x1: b.x1 + d, y1: b.y1 + d });
+const ptBox = (q: Vec2, b: Box) => Math.hypot(Math.max(0, b.x0 - q.x, q.x - b.x1), Math.max(0, b.y0 - q.y, q.y - b.y1));
+const overlaps = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+
+function segPt(q: Vec2, a: Vec2, b: Vec2): number {
+  const dx = b.x - a.x, dy = b.y - a.y, l = dx * dx + dy * dy;
+  const t = l ? Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.y - a.y) * dy) / l)) : 0;
+  return Math.hypot(q.x - a.x - t * dx, q.y - a.y - t * dy);
+}
+/** Liang-Barsky: whether segment a-c passes through box b. */
+function segHits(a: Vec2, c: Vec2, b: Box): boolean {
+  const dx = c.x - a.x, dy = c.y - a.y;
+  let t0 = 0, t1 = 1;
+  for (const [p, q] of [[-dx, a.x - b.x0], [dx, b.x1 - a.x], [-dy, a.y - b.y0], [dy, b.y1 - a.y]] as [number, number][]) {
+    if (Math.abs(p) < 1e-12) { if (q < 0) return false; continue; }
+    const t = q / p;
+    if (p < 0) { if (t > t1) return false; t0 = Math.max(t0, t); } else { if (t < t0) return false; t1 = Math.min(t1, t); }
+  }
+  return true;
+}
+/** Distance from a polyline to a box, 0 when it passes through it. */
+function pathBox(path: Vec2[], b: Box): number {
+  let m = Infinity;
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1], c = path[i];
+    if (segHits(a, c, b)) return 0;
+    for (const q of rect(b.x0, b.y0, b.x1, b.y1)) m = Math.min(m, segPt(q, a, c));
+    m = Math.min(m, ptBox(a, b), ptBox(c, b));
+  }
+  return m;
+}
+
+const opening = (id: string, kind: Opening['kind'], name: string, a: Vec2, b: Vec2, height: number): Opening => ({ id, kind, name, a, b, height });
+
+/** Four outer walls and the given openings; decks when more than one. */
+function shell(w: number, d: number, height: number, openings: Opening[], decks: number, deckH: number): Hall {
+  const wall = (id: string, a: Vec2, b: Vec2) => ({ id, a, b, thickness: 0.25, height });
+  const hall: Hall = {
+    width: w, depth: d, height, openings,
+    walls: [wall('w_n', { x: 0, y: 0 }, { x: w, y: 0 }), wall('w_e', { x: w, y: 0 }, { x: w, y: d }), wall('w_s', { x: w, y: d }, { x: 0, y: d }), wall('w_w', { x: 0, y: d }, { x: 0, y: 0 })],
+  };
+  return decks > 1 ? { ...hall, levels: decks, levelHeight: deckH } : hall;
+}
+
+/** An empty hall with one gate in the middle of its south wall. */
+function plainHall(w: number, d: number, height: number, gate: number, decks: number, deckH: number): Hall {
+  const gw = Math.max(1, Math.min(w - 2, gate));
+  const kind: Opening['kind'] = gw >= 2 ? 'gate' : 'door';
+  const oh = Math.max(2.1, Math.min((decks > 1 ? deckH : height) - 0.3, gw >= 20 ? 10 : gw >= 2 ? 4.5 : 2.1));
+  return shell(w, d, height, [opening('o_gate', kind, `${kind === 'gate' ? 'Gate' : 'Door'} ${r1(gw)} m`, { x: r3((w - gw) / 2), y: d }, { x: r3((w + gw) / 2), y: d }, oh)], decks, deckH);
+}
+
+/** A garage laid out like the ready-made one: bays off two-way aisles, a ramp and stairs, the same on every deck. */
+function parkingDoc(w: number, d: number, decks: number): { hall: Hall; zones: Zone[] } {
+  const base = shell(w, d, decks * PARK_DECK, [], decks, PARK_DECK);
+  const lay = parkingLayout(base);
+  const through = lay.aisles.filter(a => a.x0 <= 0 && a.x1 >= w);
+  const first = through[0], last = through[through.length - 1];
+  const openings = first && last
+    ? [opening('o_in', 'gate', 'Vehicle entrance', { x: 0, y: first.y0 }, { x: 0, y: first.y1 }, 2.2), opening('o_out', 'gate', 'Vehicle exit', { x: w, y: last.y0 }, { x: w, y: last.y1 }, 2.2)]
+    : plainHall(w, d, decks * PARK_DECK, 6, decks, PARK_DECK).openings;
+  const zones = [...lay.aisles.map((a, i) => zoneBox(`z_aisle${i + 1}`, 'Driving aisle', 'corridor', a, { minClearWidth: 5.5, hard: true })), ...coreZones(base)];
+  return { hall: { ...base, openings }, zones };
+}
+
+const zoneBox = (id: string, name: string, kind: ZoneKind, r: { x0: number; y0: number; x1: number; y1: number }, extra: Partial<Zone> = {}): Zone =>
+  ({ id, name, kind, polygon: rect(r.x0, r.y0, r.x1, r.y1), color: kind === 'corridor' ? '#fef08a' : '#fecaca', ...extra });
+
+/** The ramp and stair core every garage has through its decks, kept clear. */
+function coreZones(hall: Hall): Zone[] {
+  const lay = parkingLayout(hall);
+  return [...(lay.ramp ? [zoneBox('z_ramp', 'Ramp', 'keepout', lay.ramp)] : []), ...(lay.stairs ? [zoneBox('z_stairs', 'Stairs', 'keepout', lay.stairs)] : [])];
+}
+
+/** Cars and vans that fit a bay park in a laid-out garage's bays; anything bigger needs open decks. */
+export const fitsBay = (a: AssetDef) => a.size.w <= BAY.w + 1e-6 && a.size.d <= BAY.d + 1e-6;
+
+/** The bays of a parking building as spots for packFloor, when the asset fits them. */
+export function baySpots(b: Pick<Building, 'kind' | 'doc'>, asset: AssetDef): { x: number; y: number; rot: number }[] | undefined {
+  if (b.kind !== 'parking' || !fitsBay(asset) || !b.doc.zones.some(z => z.kind === 'corridor')) return undefined;
+  const bays = parkingLayout(b.doc.hall).bays;
+  return bays.length ? bays.map(q => ({ x: q.position.x, y: q.position.y, rot: q.rotation })) : undefined;
+}
+
+export interface BuildingSpec {
+  kind: BuildingKind;
+  name?: string;
+  w?: number;
+  d?: number;
+  levels?: number;
+  /** The kind's ready-made layout and contents instead of an empty building. */
+  furnished?: boolean;
+  /** Size it to hold this many of an asset. */
+  fit?: { asset: AssetDef; count: number };
+}
+
+export interface Made {
+  building: Building;
+  /** Copies of the fit asset each deck holds. */
+  holds?: number[];
+}
+
+/** A name not yet used on the site. */
+export function freeName(p: Project, base: string): string {
+  const taken = new Set(p.buildings.map(b => b.name.toLowerCase()));
+  if (!taken.has(base.toLowerCase())) return base;
+  let n = 2;
+  while (taken.has(`${base} ${n}`.toLowerCase())) n++;
+  return `${base} ${n}`;
+}
+
+/**
+ * A new building, not yet on the site (origin 0,0). A garage gets bays, aisles and a ramp unless what it must hold
+ * is bigger than a bay; other kinds get an empty hall. `fit` sizes it to hold that load over its decks.
+ */
+export function makeBuilding(p: Project, s: BuildingSpec): Made {
+  const base = KIND_HALL[s.kind];
+  const name = freeName(p, s.name?.trim() || KIND_NAME[s.kind]);
+  const id = `b_${s.kind}_${Math.random().toString(36).slice(2, 8)}`;
+  const color = KIND_COLOR[s.kind] ?? '#64748b';
+  const tpl = KIND_TEMPLATE[s.kind];
+  const decks = Math.max(1, Math.min(MAX_LEVELS, Math.round(s.levels ?? (s.kind === 'parking' ? PARKING_DECKS : 1))));
+  if (s.furnished && tpl && !s.w && !s.d && !s.fit) {
+    const t = buildingFromTemplate(tpl, { x: 0, y: 0 }, s.kind === 'parking' ? { levels: decks } : {});
+    return { building: { ...t, id, name, kind: s.kind, color } };
+  }
+  const metres = (v: number) => Math.max(MIN_HALL, Math.min(MAX_HALL, Math.round(v * 2) / 2));
+  const per = s.fit ? Math.ceil(s.fit.count / decks) : 0;
+  let doc: { hall: Hall; zones: Zone[] };
+  if (s.kind === 'parking' && (!s.fit || fitsBay(s.fit.asset))) {
+    const size = s.w === undefined && s.d === undefined && s.fit ? garageSize(per, decks) : undefined;
+    const w = metres(size?.w ?? s.w ?? (s.d !== undefined ? s.d * (base.w / base.d) : base.w));
+    const d = metres(size?.d ?? s.d ?? w * (base.d / base.w));
+    doc = parkingDoc(w, d, decks);
+  } else {
+    const tall = s.fit?.asset.size.h ?? 0;
+    const deckH = r3(Math.max(s.kind === 'parking' ? PARK_DECK : 3, tall + 0.6));
+    const height = r3(decks > 1 || s.kind === 'parking' ? decks * deckH : Math.max(base.h, tall + 2));
+    const gate = Math.max(base.gate, s.fit ? s.fit.asset.size.w + 2 : 0);
+    // Open decks for what is bigger than a bay; a garage still keeps its ramp and stairs clear.
+    const docOf = (w: number, d: number) => { const hall = plainHall(w, d, height, gate, decks, deckH); return { hall, zones: s.kind === 'parking' ? coreZones(hall) : [] }; };
+    const size = s.w === undefined && s.d === undefined && s.fit ? openSize(p, s.fit.asset, per, docOf) : undefined;
+    const w = metres(size?.w ?? s.w ?? (s.d !== undefined ? s.d * (base.w / base.d) : base.w));
+    const d = metres(size?.d ?? s.d ?? w * (base.d / base.w));
+    doc = docOf(w, d);
+  }
+  const building: Building = { id, name, kind: s.kind, origin: { x: 0, y: 0 }, rotation: 0, color, doc: { ...doc, items: [], flows: [] } };
+  if (!s.fit) return { building };
+  const r = packFloor({ ...doc, items: [], library: p.library }, { asset: s.fit.asset, count: Infinity, spots: baySpots(building, s.fit.asset) });
+  return { building, holds: r.decks.map(x => x.room) };
+}
+
+/** The smallest hall of about 3:2 whose ground deck holds `per` copies on open floor. */
+function openSize(p: Project, asset: AssetDef, per: number, docOf: (w: number, d: number) => { hall: Hall; zones: Zone[] }): { w: number; d: number } {
+  const ext = Math.max(asset.size.w, asset.size.d);
+  for (let d = Math.ceil(ext + 4); d <= MAX_HALL / 1.5; d += Math.max(1, Math.round(d * 0.03))) {
+    const w = Math.round(d * 1.5);
+    const room = packFloor({ ...docOf(w, d), items: [], library: p.library }, { asset, count: per, decks: [0] }).decks[0]?.room ?? 0;
+    if (room >= per) return { w, d };
+  }
+  return { w: MAX_HALL, d: MAX_HALL / 1.5 };
+}
+
+/** The smallest garage, whole bay modules deep and at most about twice as wide, with `per` bays a deck. */
+function garageSize(per: number, decks: number): { w: number; d: number } {
+  for (let m = 1; m * MODULE <= MAX_HALL; m++) {
+    const d = m * MODULE;
+    for (let w = 30; w <= Math.min(MAX_HALL, Math.max(60, d * 2.5)); w += BAY.w * 2) {
+      if (parkingLayout({ width: w, depth: d, height: decks * PARK_DECK, levels: decks, levelHeight: PARK_DECK }).bays.length >= per) return { w, d };
+    }
+  }
+  return { w: MAX_HALL, d: Math.floor(MAX_HALL / MODULE) * MODULE };
+}
+
+/** Something on the site a building is placed against. */
+export interface SiteTarget { name: string; box: Box; gap: (b: Box) => number }
+
+/** A building, a named element, an element kind ("the runway") or the road, as geometry. */
+export function siteTarget(p: Project, phrase: string, exclude?: Id): SiteTarget | undefined {
+  const own = findBuilding(p, phrase);
+  const t = own && own.id !== exclude ? { kind: 'building' as const, id: own.id, name: own.name } : resolveSiteTarget(phrase, p, exclude);
+  if (!t) return undefined;
+  if (t.kind === 'building') {
+    const b = resolvedBuildings(p).find(x => x.id === t.id);
+    if (!b) return undefined;
+    const bb = bounds(buildingFootprint(b));
+    return { name: b.name, box: bb, gap: c => boxGap(c, bb) };
+  }
+  if (t.kind === 'road') {
+    const roads = p.site.elements.filter(e => e.kind === 'road' && e.path && e.path.length > 1);
+    if (!roads.length) return undefined;
+    return { name: 'the road', box: bounds(roads.flatMap(e => e.path!)), gap: c => Math.min(...roads.map(e => Math.max(0, pathBox(e.path!, c) - (e.width ?? 6) / 2))) };
+  }
+  const e = p.site.elements.find(x => x.id === t.id);
+  if (!e) return undefined;
+  const name = e.name ?? t.name;
+  if (e.path && e.path.length > 1) {
+    const half = (e.width ?? BAND[e.kind] ?? 2) / 2, path = e.path;
+    return { name, box: grow(bounds(path), half), gap: c => Math.max(0, pathBox(path, c) - half) };
+  }
+  if (e.polygon?.length) { const bb = bounds(e.polygon); return { name, box: bb, gap: c => boxGap(c, bb) }; }
+  if (e.position) {
+    const bb = grow({ x0: e.position.x, y0: e.position.y, x1: e.position.x, y1: e.position.y }, Math.max(e.size?.w ?? 2, e.size?.d ?? 2) / 2);
+    return { name, box: bb, gap: c => boxGap(c, bb) };
+  }
+  return undefined;
+}
+
+interface Hard { name: string; bb: Box; hit: (b: Box) => boolean }
+
+/** What a building may not stand on: other buildings (keeping a clear gap), roads, runways, paving, fences and fixtures. */
+function siteHards(p: Project, exclude?: Id): Hard[] {
+  const out: Hard[] = [];
+  for (const e of p.site.elements) {
+    const name = e.name ?? e.kind;
+    if (e.path && e.path.length > 1 && (e.kind in BAND || e.kind === 'fence')) {
+      const reach = e.kind === 'fence' ? 0.3 : (e.width ?? BAND[e.kind] ?? 2) / 2 + MARGIN, path = e.path;
+      out.push({ name, bb: grow(bounds(path), reach), hit: b => pathBox(path, b) < reach });
+    } else if (e.polygon?.length && (e.kind === 'parking' || e.kind === 'yard' || e.kind === 'apron')) {
+      const poly = e.polygon;
+      out.push({ name, bb: bounds(poly), hit: b => polysOverlap(rect(b.x0, b.y0, b.x1, b.y1), poly) });
+    } else if (e.position && e.kind !== 'tree') {
+      const bb = grow({ x0: e.position.x, y0: e.position.y, x1: e.position.x, y1: e.position.y }, Math.max(e.size?.w ?? 3, e.size?.d ?? 3) / 2 + MARGIN);
+      out.push({ name, bb, hit: () => true });
+    }
+  }
+  for (const b of resolvedBuildings(p)) {
+    if (b.id === exclude) continue;
+    const bb = bounds(buildingFootprint(b));
+    out.push({ name: b.name, bb: grow(bb, SPACING), hit: c => boxGap(c, bb) < SPACING - 1e-6 });
+  }
+  return out;
+}
+
+/** The first thing a building box would stand on (or the site edge), null when clear. */
+export function siteBlocker(p: Project, box: Box, exclude?: Id): string | null {
+  if (box.x0 < -1e-6 || box.y0 < -1e-6 || box.x1 > p.site.width + 1e-6 || box.y1 > p.site.depth + 1e-6) return 'the site edge';
+  return siteHards(p, exclude).find(h => overlaps(box, h.bb) && h.hit(box))?.name ?? null;
+}
+
+/** Site box of a w x d building at a quarter turn, relative to its origin. */
+function turnBox(w: number, d: number, rot: number): Box {
+  return bounds(rect(0, 0, w, d).map(v => toSite({ origin: { x: 0, y: 0 }, rotation: rot }, v)));
+}
+
+export interface SiteSpot {
+  origin: Vec2;
+  rotation: number;
+  box: Box;
+  /** The site had no room: its new size, with the building beyond the old edge. */
+  grown?: { width: number; depth: number };
+}
+
+/**
+ * Where a w x d building goes: against `target` (on side `dir` of it), on side `dir` of the site, near `at`, or close
+ * to the other buildings, clear of everything siteHards lists. With no room anywhere the site grows east (or south).
+ */
+export function siteSpot(p: Project, w: number, d: number, o: { target?: SiteTarget; dir?: Dir; at?: Vec2; exclude?: Id; rotation?: number } = {}): SiteSpot {
+  const W = p.site.width, D = p.site.depth;
+  const hards = siteHards(p, o.exclude);
+  const others = resolvedBuildings(p).filter(b => b.id !== o.exclude);
+  const hub = others.length ? centreOfPoly(others.flatMap(b => buildingFootprint(b))) : { x: W / 2, y: D / 2 };
+  const step = Math.max(1, Math.round(Math.max(W, D) / 140));
+  const rots = o.rotation !== undefined ? [quarterTurn(o.rotation)] : [0, 90];
+  const t = o.target?.box;
+  const tc = t ? { x: (t.x0 + t.x1) / 2, y: (t.y0 + t.y1) / 2 } : undefined;
+  const sideOk = (b: Box) => !t || !o.dir || (o.dir === 'east' ? b.x0 >= t.x1 - 1 : o.dir === 'west' ? b.x1 <= t.x0 + 1 : o.dir === 'south' ? b.y0 >= t.y1 - 1 : b.y1 <= t.y0 + 1);
+  const costOf = (b: Box): number => {
+    const c = { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 };
+    if (o.target && tc) return o.target.gap(b) + (o.dir ? 0.2 * (o.dir === 'east' || o.dir === 'west' ? Math.abs(c.y - tc.y) : Math.abs(c.x - tc.x)) : 0.02 * Math.hypot(c.x - tc.x, c.y - tc.y));
+    if (o.at) return Math.hypot(c.x - o.at.x, c.y - o.at.y);
+    if (o.dir) return (o.dir === 'east' ? W - b.x1 : o.dir === 'west' ? b.x0 : o.dir === 'south' ? D - b.y1 : b.y0) + 0.1 * Math.hypot(c.x - hub.x, c.y - hub.y);
+    return Math.hypot(c.x - hub.x, c.y - hub.y);
+  };
+  let best: { box: Box; rot: number; cost: number } | null = null;
+  for (const rot of rots) {
+    const off = turnBox(w, d, rot);
+    const bw = off.x1 - off.x0, bh = off.y1 - off.y0;
+    for (let x = EDGE; x + bw <= W - EDGE + 1e-9; x += step) {
+      for (let y = EDGE; y + bh <= D - EDGE + 1e-9; y += step) {
+        const box = { x0: x, y0: y, x1: x + bw, y1: y + bh };
+        if (!sideOk(box)) continue;
+        const cost = costOf(box);
+        if (best && cost >= best.cost) continue;
+        if (hards.some(h => overlaps(box, h.bb) && h.hit(box))) continue;
+        best = { box, rot, cost };
+      }
+    }
+  }
+  const at = (box: Box, rot: number) => { const off = turnBox(w, d, rot); return { x: r3(box.x0 - off.x0), y: r3(box.y0 - off.y0) }; };
+  if (best) return { origin: at(best.box, best.rot), rotation: best.rot, box: best.box };
+  // No room: beyond the east edge (the south one when asked for north or south), level with the target or the middle.
+  const south = o.dir === 'south' || o.dir === 'north';
+  const rot = rots[0];
+  const off = turnBox(w, d, rot);
+  const bw = off.x1 - off.x0, bh = off.y1 - off.y0;
+  const near = tc ?? o.at ?? { x: W / 2, y: D / 2 };
+  const x0 = Math.max(EDGE, south ? Math.min(W - EDGE - bw, near.x - bw / 2) : W + SPACING);
+  const y0 = Math.max(EDGE, south ? D + SPACING : Math.min(D - EDGE - bh, near.y - bh / 2));
+  const box = { x0: r3(x0), y0: r3(y0), x1: r3(x0 + bw), y1: r3(y0 + bh) };
+  return { origin: at(box, rot), rotation: rot, box, grown: { width: Math.ceil(Math.max(W, box.x1 + SPACING)), depth: Math.ceil(Math.max(D, box.y1 + SPACING)) } };
+}
+
+/** Site ops for a building standing at `spot`: the grown compound, and the trees under it cleared. */
+export function siteOpsFor(p: Project, spot: SiteSpot): Op[] {
+  const elements = p.site.elements.filter(e => !(e.kind === 'tree' && e.position && ptBox(e.position, spot.box) < 1));
+  if (!spot.grown && elements.length === p.site.elements.length) return [];
+  return [{ t: 'setSite', site: { ...p.site, elements, ...(spot.grown ? { width: spot.grown.width, depth: spot.grown.depth } : {}) } }];
+}
+
+/** Ops run inside another building, wrapped so the open building stays open unless `stay` is false. */
+export function inBuilding(p: Project, id: Id, ops: Op[], stay = true): Op[] {
+  if (id === p.activeBuildingId || !ops.length) return ops;
+  return stay ? [{ t: 'enterBuilding', id }, ...ops, { t: 'enterBuilding', id: p.activeBuildingId }] : [{ t: 'enterBuilding', id }, ...ops];
 }

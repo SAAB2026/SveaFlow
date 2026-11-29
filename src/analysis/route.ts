@@ -216,16 +216,19 @@ function gridFor(p: Project): Grid {
 }
 
 export function routeFlows(p: Project): RouteResult[] {
-  const g = gridFor(p);
+  // The occupancy grid is built only when some flow has a leg to route.
+  let built: Grid | null = null;
+  const g = () => (built ??= gridFor(p));
   const byId = new Map(p.items.map(i => [i.id, i]));
   const ports = new Map<string, { raw: Vec2; cell: number; at: Vec2 }>();
   const port = (id: string) => {
     let pt = ports.get(id);
     if (!pt) {
+      const grid = g();
       const raw = portPoint(byId.get(id)!);
-      const cell = snapCell(g, raw);
-      const centre = cell < 0 ? raw : { x: ((cell % g.w) + 0.5) * CELL, y: (((cell / g.w) | 0) + 0.5) * CELL };
-      pt = { raw, cell, at: cell >= 0 && dist(raw, centre) <= CELL && lineOfSight(g, raw, centre) ? raw : centre };
+      const cell = snapCell(grid, raw);
+      const centre = cell < 0 ? raw : { x: ((cell % grid.w) + 0.5) * CELL, y: (((cell / grid.w) | 0) + 0.5) * CELL };
+      pt = { raw, cell, at: cell >= 0 && dist(raw, centre) <= CELL && lineOfSight(grid, raw, centre) ? raw : centre };
       ports.set(id, pt);
     }
     return pt;
@@ -240,17 +243,17 @@ export function routeFlows(p: Project): RouteResult[] {
       const key = `${from}>${to}`;
       let leg = legCache.get(key);
       if (!leg) {
-        const a = port(from), b = port(to);
-        const cells = from === to ? null : a.cell >= 0 && b.cell >= 0 ? astar(g, a.cell, b.cell) : null;
+        const a = port(from), b = port(to), grid = g();
+        const cells = from === to ? null : a.cell >= 0 && b.cell >= 0 ? astar(grid, a.cell, b.cell) : null;
         if (from === to) {
           leg = { from, to, path: [a.at, a.at], length: 0, blocked: false };
         } else if (!cells) {
           leg = { from, to, path: [a.raw, b.raw], length: dist(a.raw, b.raw), blocked: true };
         } else {
-          const pts = cells.map(k => ({ x: ((k % g.w) + 0.5) * CELL, y: (((k / g.w) | 0) + 0.5) * CELL }));
+          const pts = cells.map(k => ({ x: ((k % grid.w) + 0.5) * CELL, y: (((k / grid.w) | 0) + 0.5) * CELL }));
           pts[0] = a.at;
           if (pts.length > 1) pts[pts.length - 1] = b.at; else pts.push(b.at);
-          const path = smooth(g, pts);
+          const path = smooth(grid, pts);
           leg = { from, to, path, length: pathLength(path), blocked: false };
         }
         legCache.set(key, leg);

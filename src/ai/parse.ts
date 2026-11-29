@@ -1,4 +1,4 @@
-import type { AssetDef, Id, Item, Project, ViewMode, Zone } from '../core/types';
+import type { AssetDef, Id, Item, Opening, Project, ViewMode, Zone } from '../core/types';
 import { CATALOG } from '../catalog/catalog';
 import { parseSite, siteExamples } from './siteParse';
 
@@ -101,6 +101,12 @@ const ASSET_ALIASES: [string, Id][] = ([
   ['bin', 'bin'],
 ] as [string, Id][]).sort((a, b) => b[0].length - a[0].length);
 
+/** Every phrase that names an asset: its catalogue name and the aliases that lead to it. */
+export function assetPhrases(assetId: Id, project: Project): string[] {
+  const a = knownAssets(project).find(x => x.id === assetId);
+  return [...(a ? [norm(a.name)] : []), ...ASSET_ALIASES.filter(([, id]) => id === assetId).map(([alias]) => alias)];
+}
+
 export function resolveAsset(phrase: string, project: Project): AssetDef | undefined {
   const t = norm(phrase);
   const assets = knownAssets(project);
@@ -145,6 +151,25 @@ const ZONE_WORDS: [RegExp, (z: Zone) => boolean][] = [
   [/corridor|aisle|gangway|korridor|gång/, z => z.kind === 'corridor'],
 ];
 
+const OPEN: [RegExp, Opening['kind']][] = [[/gate|port\b|portar/, 'gate'], [/emergency|exit|nödutgång/, 'emergency'], [/door|dörr/, 'door']];
+
+/** The words an item answers to: its tag and the words of its name. */
+export const itemWords = (it: Item): string[] => [...(it.label ? [norm(it.label)] : []), ...norm(it.name).split(' ').filter(Boolean)];
+
+/** A word of a request that names this target: its tag or name, or the word for its kind ("storage" for the tool store). */
+export function namesTarget(word: string, target: TargetRef, project: Project): boolean {
+  if (target.kind === 'item') {
+    const it = project.items.find(i => i.id === target.id);
+    return !!it && itemWords(it).includes(word);
+  }
+  if (target.kind === 'zone') {
+    const z = project.zones.find(x => x.id === target.id);
+    return !!z && (norm(z.name).split(' ').includes(word) || ZONE_WORDS.some(([re, pred]) => re.test(word) && pred(z)));
+  }
+  const o = project.hall.openings.find(x => x.id === target.id);
+  return !!o && (norm(o.name).split(' ').includes(word) || OPEN.some(([re, kind]) => kind === o.kind && re.test(word)));
+}
+
 function itemByName(t: string, items: Item[]): { item: Item; s: number } | undefined {
   const tk = tokens(t).filter(w => w.length > 2);
   let best: { item: Item; s: number } | undefined;
@@ -177,7 +202,6 @@ export function resolveTarget(phrase: string, project: Project): TargetRef | und
     const z = project.zones.find(pred);
     if (z) return { kind: 'zone', id: z.id, name: z.name };
   }
-  const OPEN: [RegExp, string][] = [[/gate|port\b|portar/, 'gate'], [/emergency|exit|nödutgång/, 'emergency'], [/door|dörr/, 'door']];
   for (const [re, kind] of OPEN) {
     if (!re.test(t)) continue;
     const o = project.hall.openings.find(o => o.kind === kind && (kind !== 'door' || tokens(o.name).some(w => t.includes(w) && w !== 'door'))) ?? project.hall.openings.find(o => o.kind === kind);
@@ -314,8 +338,10 @@ export function parseBuildingCommand(text: string, project: Project): Intent {
     case 'rotate': {
       const item = findLabels(rest, items)[0] ?? itemByName(rest, items)?.item;
       if (!item) return unknown(raw, project, 'Which item should turn? Use its tag, for example M4.');
-      const n = /(-?\d+)\s*(?:°|deg|degrees|grader)?/.exec(rest.replace(norm(item.label), ' '));
+      const n = /(\d+)\s*(?:°|deg|degrees|grader)?/.exec(rest.replace(norm(item.label), ' '));
       let angle = n ? parseInt(n[1], 10) : 90;
+      // norm() drops the minus sign: read it from the raw text ("-90", "minus 90").
+      if (n && new RegExp(`(?:minus|negative|[-−])\\s*${n[1]}\\b`, 'i').test(raw)) angle = -angle;
       if (/clockwise|medurs/.test(rest) && !/counter|anti|moturs/.test(rest)) angle = -Math.abs(angle);
       return { kind: 'rotate', itemId: item.id, angle };
     }

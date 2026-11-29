@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { useStore } from './store';
 import { sampleWorkshop } from '../data/sampleWorkshop';
+import { sampleSite } from '../data/sampleSite';
 import type { Item } from './types';
 
 const st = () => useStore.getState();
@@ -73,5 +74,77 @@ describe('store history', () => {
     st().select(['x1', 'it_m1']);
     st().undo();
     expect(st().selection).toEqual(['it_m1']);
+  });
+});
+
+describe('store history: moving between buildings', () => {
+  beforeEach(() => { st().load(sampleSite()); });
+  const go = (id: string) => st().apply({ t: 'enterBuilding', id }, 'Open building');
+
+  it('opening or switching a building is not an undo step', () => {
+    go('b_assembly');
+    go('b_warehouse');
+    expect(st().project.activeBuildingId).toBe('b_warehouse');
+    expect(st().past).toHaveLength(0);
+    st().undo();
+    expect(st().project.activeBuildingId).toBe('b_warehouse');
+  });
+
+  it('undo reverts the last edit and lands in the building where it was made', () => {
+    st().apply({ t: 'addItems', items: [mk('x1')] });
+    go('b_assembly');
+    st().undo();
+    expect(st().project.activeBuildingId).toBe('b_workshop');
+    expect(st().project.items.some(i => i.id === 'x1')).toBe(false);
+    st().redo();
+    expect(st().project.activeBuildingId).toBe('b_workshop');
+    expect(st().project.items.some(i => i.id === 'x1')).toBe(true);
+  });
+
+  it('an edit made inside a building undoes in that building', () => {
+    st().apply({ t: 'addItems', items: [mk('x1')] });
+    go('b_assembly');
+    const n = st().project.items.length;
+    st().apply({ t: 'addItems', items: [mk('x2')] });
+    st().undo();
+    expect(st().project.activeBuildingId).toBe('b_assembly');
+    expect(st().project.items).toHaveLength(n);
+    st().undo();
+    expect(st().project.activeBuildingId).toBe('b_workshop');
+    expect(st().project.items.some(i => i.id === 'x1')).toBe(false);
+  });
+
+  it('moving between buildings keeps redo', () => {
+    st().apply({ t: 'addItems', items: [mk('x1')] });
+    st().undo();
+    go('b_paint');
+    expect(st().future).toHaveLength(1);
+    st().redo();
+    expect(st().project.activeBuildingId).toBe('b_workshop');
+    expect(st().project.items.some(i => i.id === 'x1')).toBe(true);
+  });
+});
+
+describe('store: replacing the project', () => {
+  it('one undo step brings back an edited project with its own history', () => {
+    st().apply({ t: 'removeItems', ids: ['it_m1'] });
+    const edited = st().project;
+    const next = sampleSite();
+    st().replace(next, 'Open preset');
+    expect(st().project).toBe(next);
+    expect(st().pastLabels.at(-1)).toBe('Open preset');
+    st().undo();
+    expect(st().project).toBe(edited);
+    st().undo();
+    expect(st().project.items.some(i => i.id === 'it_m1')).toBe(true);
+    st().redo(); st().redo();
+    expect(st().project).toBe(next);
+  });
+
+  it('an untouched project is replaced without a history step', () => {
+    const next = sampleSite();
+    st().replace(next, 'Open preset');
+    expect(st().project).toBe(next);
+    expect(st().past).toHaveLength(0);
   });
 });

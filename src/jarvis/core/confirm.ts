@@ -22,10 +22,11 @@ export function confirmTools(results: ToolOutcome[], hasCorridor = false): strin
   if (lines.length <= 1) out = lines[0] ?? 'Done.';
   else if (wc(lines.join(' ')) <= 5) out = lines.join(' ');
   else {
-    // Group by the closing verb: "M4 moved. A2 moved. Bench placed." -> "Two moved. One placed."
+    // Group by the verb: "M4 moved. A2 moved. Bench placed in Assembly." -> "Two moved. One placed."
     const verbs = new Map<string, number>();
     for (const l of lines) {
-      const v = l.replace(/[.!]+$/, '').split(/\s+/).pop()!.toLowerCase();
+      const plain = l.replace(/[.!]+$/, '').toLowerCase();
+      const v = /\b(\w+ed|built|undid|redid|kept|set)\b/.exec(plain)?.[1] ?? plain.split(/\s+/).pop()!;
       verbs.set(v, (verbs.get(v) ?? 0) + 1);
     }
     out = [...verbs].slice(0, 2).map(([v, n]) => `${COUNT[n] ?? n} ${v}.`).join(' ');

@@ -15,6 +15,7 @@ import Breadcrumb from './ui/Breadcrumb';
 import DayReel from './ui/DayReel';
 import WeatherChip from './ui/WeatherChip';
 import LensSwitch from './ui/LensSwitch';
+import LevelBar from './ui/LevelBar';
 import AltitudeRail from './nav/AltitudeRail';
 import Safe from './ui/Safe';
 import HallEditor from './ui/HallEditor';
@@ -76,6 +77,7 @@ export default function App() {
       <Safe name="DayReel"><DayReel /></Safe>
       <Safe name="WeatherChip"><WeatherChip /></Safe>
       <Safe name="LensSwitch"><LensSwitch /></Safe>
+      <Safe name="LevelBar"><LevelBar /></Safe>
       <Safe name="EnvPanel"><Suspense fallback={null}><EnvPanel /></Suspense></Safe>
       <Safe name="HallEditor"><HallEditor /></Safe>
       <Safe name="HistoryStrip"><HistoryStrip /></Safe>

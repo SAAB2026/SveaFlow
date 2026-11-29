@@ -157,5 +157,3 @@ export const letterTex = (ch: string) => spriteTex(`env-letter-${ch}`, 64, (ctx,
 // ---- map state shared between the canvas layer and the DOM credit ----
 
 export const useMapState = create<{ tiles: number; set: (n: number) => void }>(set => ({ tiles: 0, set: n => set({ tiles: n }) }));
-
-export const OSM_CREDIT_TEXT = '© OpenStreetMap contributors · Esri';

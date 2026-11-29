@@ -1,20 +1,25 @@
 import { useStore } from '../../core/store';
-import { say as speakOut, stopSpeaking, useJarvis, type BrainEvent, type HeardOptions, type JarvisState } from '../contract';
+import {
+  newJob, registerCancel, say as speakOut, stopSpeaking, useJarvis,
+  type AssistantBlock, type BrainEvent, type BrainMessage, type HeardOptions, type JarvisState, type TurnStep,
+} from '../contract';
 import { closest, type AppCommand } from '../../ai/commands';
 import { useLens } from '../../render/look/lensStore';
-import { restore, snapshot } from '../../nav/history';
-import { classify, commandKey, speculative, type Act } from './classify';
+import { restore, snapshot as navSnapshot } from '../../nav/history';
+import { classify, commandKey, speculative, type Act, type Decision } from './classify';
 import { runAct, runApp, type Outcome } from './act';
-import { liveRefs, noteTurn } from './context';
+import { dropNotes, liveRefs, noteLocal, pendingNotes, recap, setActing } from './context';
 import { plain, stripWake } from './text';
 import { dropFillers } from './asr';
-import { BrainHttpError, streamBrain } from './brain';
-import { context, summary } from './summary';
+import { BrainHttpError, Conversation, MAX_ROUNDS, streamBrain, toolCalls, toolResult, type ToolResult } from './brain';
+import { context, fullState, snapshot, stateDelta, type Snapshot } from './summary';
 import { execute, MAX_REMOVALS, type ExecResult } from './execute';
 import { confirmTools } from './confirm';
 
 // The utterance handler: live transcripts may pre-run safe navigation; finished ones go reflex first
-// (the app's own parsers), then to the brain, otherwise ask the user to say it again.
+// (the app's own parsers), then to the brain, otherwise ask the user to say it again. The brain keeps one
+// conversation per page session and works in rounds: its calls run as they stream in, and when one fails,
+// only partly works or reads something, the results go straight back so it can carry on.
 
 type Stage = keyof JarvisState['latency'];
 
@@ -43,6 +48,27 @@ function say(text: string): Promise<void> {
   return Promise.resolve();
 }
 
+// ---------------------------------------------------------------- conversation turns
+
+/** The request being worked on, for its line in the conversation. */
+let live: { id: number; steps: Map<string, TurnStep> } | null = null;
+const STEP: Record<string, TurnStep['status']> = { doing: 'run', done: 'done', failed: 'failed' };
+
+function openTurn(id: number, text: string) {
+  live = { id, steps: new Map() };
+  const at = Date.now();
+  J().turn({ id: `u${id}`, role: 'user', text: text.trim(), steps: [], at, ...(quiet ? { typed: true } : {}) });
+  J().turn({ id: `p${id}`, role: 'pilot', text: '', steps: [], at });
+}
+
+// Steps and the reply of the current request flow into its pilot line as they change.
+useJarvis.subscribe((s, p) => {
+  if (!live || (s.reply === p.reply && s.steps === p.steps)) return;
+  for (const st of s.steps) live.steps.set(st.id, { text: st.text, status: STEP[st.status] });
+  const turn = s.turns.find(t => t.id === `p${live!.id}`);
+  if (turn) J().turn({ ...turn, text: s.reply, steps: [...live.steps.values()] });
+});
+
 // ---------------------------------------------------------------- speculation on live transcripts
 
 interface Spec { key: string; line: string; undo: (() => void)[] }
@@ -51,7 +77,7 @@ let spec: Spec | null = null;
 
 function undoFor(cmd: AppCommand): () => void {
   if (cmd.kind === 'lens') { const prev = useLens.getState().lens; return () => useLens.getState().setLens(prev); }
-  const stop = snapshot();
+  const stop = navSnapshot();
   return () => restore(stop);
 }
 
@@ -90,6 +116,14 @@ function onInterim(raw: string) {
 
 // ---------------------------------------------------------------- speaking
 
+/** The request is over: the pilot rests and the loop round goes back to 0. */
+function rest(id: number) {
+  if (id !== seq) return;
+  J().set({ phase: 'idle', gesture: 'idle', round: 0, progress: null });
+  setActing(false);
+  live = null;
+}
+
 async function finish(id: number, line: string, reply?: string) {
   if (id !== seq) return;
   const t = now();
@@ -97,15 +131,16 @@ async function finish(id: number, line: string, reply?: string) {
   const done = say(line).catch(() => {});
   if (reply && reply !== line) J().set({ reply });
   await done;
-  const rest = HOLD_MS - (now() - t);
-  if (rest > 0) await wait(rest);
-  if (id === seq) J().set({ phase: 'idle', gesture: 'idle' });
+  const left = HOLD_MS - (now() - t);
+  if (left > 0) await wait(left);
+  rest(id);
 }
 
 // ---------------------------------------------------------------- routes
 
 async function reflex(id: number, acts: Act[], sp: Spec | null, t0: number, text = '') {
   J().set({ route: 'reflex', phase: 'acting' });
+  setActing(true);
   const from = useStore.getState().past.length;
   const moves = acts.some(a => a.kind === 'history' || (a.kind === 'app' && (a.cmd.kind === 'undo' || a.cmd.kind === 'redo')));
   const tAct = now();
@@ -129,14 +164,20 @@ async function reflex(id: number, acts: Act[], sp: Spec | null, t0: number, text
   if (!moves && acts.length > 1) foldHistory(from, turnLabel(text));
   lat({ act: now() - tAct, total: now() - t0 });
   const line = lines.join(' ');
-  noteTurn(text, line);
+  noteLocal(text, detail ? `${line} ${detail}` : line);
   await finish(id, line, detail ? `${line} ${detail}` : undefined);
 }
 
 /** Spoken when the brain cannot be reached at all; local commands keep working. */
 export const OFFLINE_LINE = 'No connection. Basic commands only.';
+/** Spoken when only the brain could handle a request and it is out of reach (offline, or the daily limit). */
+export const LOCAL_LINE = 'Not a local command.';
 
-async function none(id: number, text: string, suggestions: string[], t0: number, line = quiet ? 'Try again.' : 'Say again.') {
+/** UTC day on which the server reported the daily budget spent, or null. */
+let limitOn: string | null = null;
+const utcDay = () => new Date().toISOString().slice(0, 10);
+
+async function none(id: number, suggestions: string[], t0: number, line = quiet ? 'Try again.' : 'Say again.') {
   if (id !== seq) return;
   J().set({ route: 'none', gesture: 'shake' });
   lat({ total: now() - t0 });
@@ -150,12 +191,27 @@ function suggestionsFor(text: string): string[] {
 
 const BLANKET = /\b(everything|every (item|machine|thing|piece)|all (the )?(items|machines|equipment|stuff|of it|of them)|the whole (layout|hall|building|floor|room)|(clear|empty|wipe) (out )?(the )?(hall|floor|layout|building|room|zone|area)|start (over|again|fresh) with an empty)\b|^(delete|remove|clear) all\b/i;
 
+/** The request asks for something to go. */
+const REMOVING = /\b(remove|delete|clear|empty|wipe|erase|scrap|bin|get rid|take (out|away)|throw (out|away)|clean out|drop)\b/i;
+/** The request asks for things to move, turn or change look. */
+const CHANGING = /\b(move|shift|push|pull|slide|nudge|relocate|transfer|bring|send|put|place|pack|re-?pack|stack|park|spread|gather|squeeze|line|align|arrange|re-?arrange|organi[sz]e|re-?organi[sz]e|tidy|sort|group|swap|centre|center|rotate|turn|face|spin|flip|colou?r|re-?colou?r|paint|mark|highlight|make)\b/i;
+
 /**
  * The model decides what to remove, so the request itself must back a bulk removal: "clear the hall" (one step,
  * one undo brings it all back) only when the user asked to clear or remove everything, and named removals up to
- * MAX_REMOVALS per request.
+ * MAX_REMOVALS per request. A bulk remove needs a request to remove things; a bulk move, turn or recolour needs a
+ * request to change things.
  */
 export function guardTool(tool: string, input: Record<string, unknown>, request: string, removed: number): ExecResult | null {
+  if (tool === 'bulk') {
+    const action = typeof input.action === 'string' ? input.action : '';
+    const backed = action === 'remove' ? REMOVING.test(request) : ['move', 'rotate', 'recolour'].includes(action) ? CHANGING.test(request) || REMOVING.test(request) : true;
+    if (backed) return null;
+    J().set({ gesture: 'shake' });
+    return action === 'remove'
+      ? { ok: false, line: 'Say what to remove.', text: 'Bulk remove refused: the request does not ask to remove anything.' }
+      : { ok: false, line: 'Say what to change.', text: `Bulk ${action} refused: the request does not ask to move or change anything.` };
+  }
   if (tool === 'clear') {
     if (BLANKET.test(request)) return null;
     J().set({ gesture: 'shake' });
@@ -185,19 +241,96 @@ export function foldHistory(from: number, label: string) {
 
 const turnLabel = (text: string) => `Pilot: ${text.trim().replace(/\s+/g, ' ').slice(0, 48)}`;
 
+// ---------------------------------------------------------------- brain
+
+/** The session with the model, the state it last saw, and the message of the round in flight. */
+const conv = new Conversation();
+let shown: Snapshot | null = null;
+let flying: BrainMessage | null = null;
+
+/** Stops the brain call in flight. Its message is left out at once, before a new request builds on the conversation. */
+function abandon() {
+  ctl?.abort();
+  ctl = null;
+  if (flying) conv.drop(flying);
+  flying = null;
+}
+
+/** Start the next brain request in a fresh conversation (tests, a new project). */
+export function resetConversation() {
+  conv.reset();
+  shown = null;
+}
+
+/** Calls whose outcome the model needs before it is done: answers and checks, and things it builds on next. */
+const LOOKS = new Set(['inspect', 'query', 'measure', 'find', 'script', 'zone', 'hall', 'flow']);
+const builds = (name: string, input: Record<string, unknown>) => LOOKS.has(name) || (name === 'app' && input.action === 'new_building');
+/** "212 of 500 fit": a job that did only part of what was asked. */
+const PART = /\b(\d+) of (\d+)\b/;
+
+/** What a tool did, for the model. */
+function resultText(r: ExecResult): string {
+  const v = (r as { result?: unknown }).result;
+  return typeof v === 'string' && v.trim() ? v : r.text || r.line;
+}
+
+function partial(r: ExecResult): boolean {
+  if ((r as { partial?: unknown }).partial === true) return true;
+  const m = PART.exec(resultText(r));
+  return !!m && Number(m[1]) < Number(m[2]);
+}
+
+/**
+ * The first user message of a request. A fresh conversation opens with the catalogue, a recap of the session
+ * and the whole layout; a running one gets what changed since the model last looked.
+ */
+function requestMessage(text: string, id: number, state: Snapshot, notes: string[]): BrainMessage {
+  const head = notes.length ? `Since your last turn: ${notes.join('; ')}.` : '';
+  const ask = `Request: ${text}`;
+  const cat = context();
+  if (conv.empty) {
+    conv.context = cat;
+    const earlier = recap(J().turns.filter(t => t.id !== `u${id}` && t.id !== `p${id}`));
+    return conv.user([cat, earlier, [head, fullState(state), ask].filter(Boolean).join('\n\n')]);
+  }
+  const restated = cat !== conv.context ? `Catalogue now: ${cat}` : '';
+  conv.context = cat;
+  const changed = shown ? stateDelta(shown, state) : fullState(state);
+  return conv.user([restated, [head, changed, ask].filter(Boolean).join('\n\n')]);
+}
+
+/** A follow-up message: the round's tool results, then what they changed. */
+function resultsMessage(results: ToolResult[], state: Snapshot, round: number): BrainMessage {
+  const changed = shown ? stateDelta(shown, state) : '';
+  const last = round === MAX_ROUNDS ? 'Last turn for this request: finish now or say what is left.' : '';
+  return conv.user([[changed, last].filter(Boolean).join('\n\n')], results);
+}
+
 async function brain(id: number, text: string, t0: number) {
   J().set({ route: 'brain', phase: 'thinking', gesture: 'think' });
+  setActing(true);
   const c = new AbortController();
   ctl = c;
   const tB = now();
-  let first = false, n = 0, tools = 0, failed = 0, actMs = 0, removals = 0, history = false;
+  let first = false, n = 0, tools = 0, actMs = 0, removals = 0, history = false;
   const from = useStore.getState().past.length;
   let error: string | null = null;
-  let queue: Promise<void> = Promise.resolve();
+  let unreachable = false;
   const spoken: string[] = [];
+  /** Every line said in this request, the model's and the confirmations, in order: the reply on screen. */
+  const said: string[] = [];
   const speech: Promise<void>[] = [];
+  const sayLine = (line: string, extra = '') => {
+    said.push(line);
+    speech.push(say(line).catch(() => {}));
+    J().set({ reply: [...said, extra].filter(Boolean).join(' ') });
+  };
   const results: ExecResult[] = [];
+  let lastRound: ExecResult[] = [];
+  /** How many results the user has already heard about, from the model's words or a confirmation. */
+  let heard = 0;
   let open: string | null = null;
+  const hasCorridor = () => useStore.getState().project.zones.some(z => z.kind === 'corridor');
 
   const close = () => {
     if (!open) return;
@@ -206,68 +339,138 @@ async function brain(id: number, text: string, t0: number) {
     open = null;
   };
 
-  const onEvent = (ev: BrainEvent) => {
-    if (id !== seq) return;
-    if (!first) { first = true; lat({ brain_first: now() - tB }); }
-    switch (ev.type) {
-      case 'step':
-        close();
-        open = `b${id}-${n++}`;
-        J().step({ id: open, text: ev.text, status: 'doing' });
-        break;
-      case 'tool': {
-        const why = typeof ev.input?.why === 'string' && ev.input.why.trim() ? ev.input.why.trim() : ev.name;
-        // The server sends the reason as a step just before its tool: reuse that line instead of repeating it.
-        const prev = open ? J().steps.find(x => x.id === open) : undefined;
-        const sid = prev && prev.text === why ? prev.id : `t${id}-${ev.id}`;
-        if (sid === open) open = null; else { close(); J().step({ id: sid, text: why, status: 'doing' }); }
-        queue = queue.then(async () => {
-          if (id !== seq) return;
-          J().set({ phase: 'acting' });
-          const t = now();
-          const r = guardTool(ev.name, ev.input ?? {}, text, removals) ?? await execute(ev);
-          if (ev.name === 'remove' && r.ok) removals += (Array.isArray(ev.input?.targets) ? ev.input.targets.length : 1);
-          if (r.history) history = true;
-          actMs += now() - t;
-          tools++;
-          results.push(r);
-          if (!r.ok) failed++;
-          if (id === seq) J().step({ id: sid, text: why, status: r.ok ? 'done' : 'failed' });
-        });
-        break;
-      }
-      case 'say':
-        queue = queue.then(() => {
-          // Plain words only: no markdown emphasis or code marks in speech or captions.
-          const line = ev.text.replace(/\*\*|__|`/g, '').replace(/^\s*[-*]\s+/, '').trim();
-          if (id !== seq || !line) return;
-          close();
-          spoken.push(line);
-          J().set({ phase: 'speaking' });
-          speech.push(say(line).catch(() => {}));
-          J().set({ reply: spoken.join(' ') });
-        });
-        break;
-      case 'error':
-        error = ev.message;
-        break;
-      case 'done':
-        break;
-    }
-  };
+  if (conv.full) resetConversation();
+  let notes = pendingNotes();
+  let state = snapshot();
+  let message = requestMessage(text, id, state, notes);
 
-  let unreachable = false;
-  try {
-    await streamBrain(text, summary(), onEvent, c.signal, context());
-  } catch (e) {
-    if (c.signal.aborted || id !== seq) return;
-    error = e instanceof Error ? e.message : String(e);
-    if (e instanceof BrainHttpError) { if ([402, 403, 429, 503].includes(e.status)) J().set({ smart: false }); }
-    else unreachable = !first; // the request never reached the server: no network
+  for (let round = 1; round <= MAX_ROUNDS; round++) {
+    J().set({ round });
+    let queue: Promise<void> = Promise.resolve();
+    const ran = new Map<string, ExecResult>();
+    let answer: { content: AssistantBlock[]; stop: string | null } | null = null;
+    let talked = false;
+
+    const onEvent = (ev: BrainEvent) => {
+      if (id !== seq) return;
+      if (!first) { first = true; lat({ brain_first: now() - tB }); }
+      switch (ev.type) {
+        case 'step':
+          close();
+          open = `b${id}-${n++}`;
+          J().step({ id: open, text: ev.text, status: 'doing' });
+          break;
+        case 'tool': {
+          const why = typeof ev.input?.why === 'string' && ev.input.why.trim() ? ev.input.why.trim() : ev.name;
+          // The server sends the reason as a step just before its tool: reuse that line instead of repeating it.
+          const prev = open ? J().steps.find(x => x.id === open) : undefined;
+          const sid = prev && prev.text === why ? prev.id : `t${id}-${ev.id}`;
+          if (sid === open) open = null; else { close(); J().step({ id: sid, text: why, status: 'doing' }); }
+          queue = queue.then(async () => {
+            if (id !== seq) return;
+            J().set({ phase: 'acting' });
+            const t = now();
+            const r = guardTool(ev.name, ev.input ?? {}, text, removals) ?? await execute(ev);
+            if (ev.name === 'remove' && r.ok) removals += (Array.isArray(ev.input?.targets) ? ev.input.targets.length : 1);
+            if (r.history) history = true;
+            actMs += now() - t;
+            tools++;
+            ran.set(ev.id, r);
+            if (id === seq) J().step({ id: sid, text: why, status: r.ok ? 'done' : 'failed' });
+          });
+          break;
+        }
+        case 'say':
+          queue = queue.then(() => {
+            // Plain words only: no markdown emphasis or code marks in speech or captions.
+            const line = ev.text.replace(/\*\*|__|`/g, '').replace(/^\s*[-*]\s+/, '').trim();
+            if (id !== seq || !line) return;
+            close();
+            spoken.push(line);
+            talked = true;
+            heard = results.length + ran.size;
+            J().set({ phase: 'speaking' });
+            sayLine(line);
+          });
+          break;
+        case 'turn':
+          answer = { content: ev.content, stop: ev.stop };
+          break;
+        case 'error':
+          error = ev.message;
+          break;
+        case 'done':
+          break;
+      }
+    };
+
+    let retry = false;
+    flying = message;
+    try {
+      await streamBrain({ text, messages: [...conv.messages, message], round }, onEvent, c.signal);
+    } catch (e) {
+      if (!c.signal.aborted && id === seq) {
+        if (e instanceof BrainHttpError && e.status === 413 && round === 1 && !conv.empty) retry = true;
+        else {
+          error = e instanceof Error ? e.message : String(e);
+          if (e instanceof BrainHttpError) {
+            if ([402, 403, 429, 503].includes(e.status)) J().set({ smart: false });
+            if (e.status === 429 && /budget/i.test(e.message)) { limitOn = utcDay(); J().set({ limit: true }); }
+          } else unreachable = !first; // the request never reached the server: no network
+        }
+      }
+    }
+    await queue;
+    const done = [...ran.values()];
+    results.push(...done);
+    if (done.length) lastRound = done;
+    // A newer request or a cancel already left this round out.
+    if (flying !== message) break;
+    flying = null;
+    if (retry) {
+      // The conversation outgrew what the server takes: start over with a recap and ask again.
+      resetConversation();
+      notes = pendingNotes();
+      message = requestMessage(text, id, state, notes);
+      round--;
+      continue;
+    }
+    const got = answer as { content: AssistantBlock[]; stop: string | null } | null;
+    if (!got || !conv.commit(message, got.content)) {
+      conv.drop(message);
+      // What ran in a round the model never finished goes into the next request as something the app did.
+      if (done.length) noteLocal(text, done.map(resultText).join(' '));
+      break;
+    }
+    shown = state;
+    if (round === 1) dropNotes(notes.length);
+    const calls = toolCalls(got.content);
+    if (!calls.length) break;
+    const answers = calls.map(call => {
+      const r = ran.get(call.id);
+      return r ? toolResult(call.id, r.ok, resultText(r)) : toolResult(call.id, false, 'Not run: the input did not match the tool.');
+    });
+    // The model looks at the results now when something failed or only partly worked, when it read or built
+    // something it works on next, or when it talked alongside its calls (it is mid-plan). Otherwise everything
+    // asked is done, and the results wait for the next request instead of costing a round now.
+    const failed = calls.some(call => { const r = ran.get(call.id); return !r || !r.ok || partial(r); });
+    const look = failed || got.stop === 'max_tokens' || got.content.some(b => b.type === 'text') || calls.some(call => builds(call.name, call.input));
+    if (!look || round === MAX_ROUNDS) {
+      conv.pending = answers;
+      break;
+    }
+    if (!failed && !talked && results.length > heard) {
+      // All went well: say so now rather than after the next round.
+      sayLine(confirmTools(results.slice(heard), hasCorridor()));
+      heard = results.length;
+    }
+    J().set({ phase: 'thinking', gesture: 'think' });
+    state = snapshot();
+    message = resultsMessage(answers, state, round + 1);
   }
-  await queue;
+
   if (ctl === c) ctl = null;
-  // Whatever the turn changed comes back with one undo.
+  // Whatever the request changed comes back with one undo.
   if (!history) foldHistory(from, turnLabel(text));
   if (id !== seq) return;
   close();
@@ -275,47 +478,56 @@ async function brain(id: number, text: string, t0: number) {
   if (error) J().set({ error });
   if (error && !tools && !spoken.length) {
     // "Say again" would only invite the same failed request: say that the line is down and what still works.
-    noteTurn(text, 'not understood');
-    if (unreachable) await none(id, text, suggestionsFor(text), t0, OFFLINE_LINE);
-    else await none(id, text, suggestionsFor(text), t0);
+    await none(id, suggestionsFor(text), t0, unreachable ? OFFLINE_LINE : J().smart ? undefined : LOCAL_LINE);
     return;
   }
 
   if (!spoken.length && !results.length) {
     // The model neither acted nor answered: offer the nearest commands instead of a bare retry.
-    await none(id, text, suggestionsFor(text), t0);
+    await none(id, suggestionsFor(text), t0);
     return;
   }
 
   const t = now();
-  if (!spoken.length) {
-    // Tool turns usually end without words from the model: confirm from what the tools did.
-    const hasCorridor = useStore.getState().project.zones.some(z => z.kind === 'corridor');
-    const line = confirmTools(results, hasCorridor);
-    const why = results.find(r => !r.ok)?.text;
+  // Tool turns usually end without words from the model: confirm what the user has not heard about yet,
+  // keeping only the failures the last round left standing.
+  const fresh = results.slice(heard);
+  const outcome = [...fresh.filter(r => r.ok), ...lastRound.filter(r => !r.ok && fresh.includes(r))];
+  if (outcome.length) {
+    const line = confirmTools(outcome, hasCorridor());
+    const why = outcome.find(r => !r.ok)?.text;
     J().set({ phase: 'speaking' });
-    speech.push(say(line).catch(() => {}));
-    if (why && why !== line) J().set({ reply: `${line} ${why}` });
-    if (!failed && tools) J().set({ gesture: 'nod' });
-    noteTurn(text, results.map(r => r.text).join(' ') || line);
-  } else noteTurn(text, [...results.map(r => r.text), spoken.join(' ')].join(' '));
+    sayLine(line, why && why !== line ? why : '');
+  }
+  if (tools && !outcome.some(r => !r.ok) && !spoken.length) J().set({ gesture: 'nod' });
   await Promise.all(speech);
-  const rest = HOLD_MS - (now() - t);
-  if (rest > 0) await wait(rest);
-  if (id === seq) J().set({ phase: 'idle', gesture: 'idle' });
+  const left = HOLD_MS - (now() - t);
+  if (left > 0) await wait(left);
+  rest(id);
 }
+
+/** Stops the current request: the brain call, the remaining tool calls, any long job and the speech. */
+function cancel() {
+  const id = ++seq;
+  abandon();
+  if (pending) { clearTimeout(pending.timer); pending = null; }
+  stopSpeaking();
+  J().set({ steps: J().steps.map(s => (s.status === 'doing' ? { ...s, status: 'failed' as const } : s)) });
+  rest(id);
+}
+registerCancel(cancel);
 
 async function onFinal(raw: string, opts?: HeardOptions) {
   if (pending) { clearTimeout(pending.timer); pending = null; }
   const text = stripWake(raw);
   const id = ++seq;
   quiet = !!opts?.silent;
-  ctl?.abort();
-  ctl = null;
+  abandon();
+  newJob();
   const t0 = now();
   const stt = J().latency.stt;
   J().set({
-    heard: raw.trim(), partial: '', steps: [], error: null, route: null, phase: 'thinking', gesture: 'think',
+    heard: raw.trim(), partial: '', reply: '', steps: [], error: null, route: null, phase: 'thinking', gesture: 'think', round: 0, progress: null,
     latency: stt !== undefined ? { stt } : {},
   });
   const sp = spec;
@@ -328,13 +540,19 @@ async function onFinal(raw: string, opts?: HeardOptions) {
   }
   // A new request replaces whatever the pilot was still saying about the last one.
   stopSpeaking();
+  openTurn(id, raw);
+  // The budget is per UTC day: on a new day the brain is worth asking again.
+  if (limitOn && limitOn !== utcDay()) { limitOn = null; J().set({ smart: true, limit: false }); }
   const s = useStore.getState();
-  const decision = classify(text, s.project, { view: s.view, theme: s.theme, smart: J().smart, refs: liveRefs() });
+  const decide = (smart: boolean): Decision => classify(text, s.project, { view: s.view, theme: s.theme, smart, refs: liveRefs() });
+  const decision = decide(J().smart);
   lat({ route: now() - t0 });
   if (decision.route === 'reflex') return reflex(id, decision.acts, sp, t0, text);
   if (sp) revert(sp);
   if (decision.route === 'brain') return brain(id, text, t0);
-  return none(id, text, decision.suggestions, t0);
+  // Out of reach, a request only the brain could handle gets an honest line rather than "say again".
+  if (!J().smart && decide(true).route === 'brain') return none(id, decision.suggestions, t0, LOCAL_LINE);
+  return none(id, decision.suggestions, t0);
 }
 
 /** Registered with the contract: voice calls it with live (final=false) and finished (final=true) text. */
@@ -342,6 +560,7 @@ export function handle(text: string, final: boolean, opts?: HeardOptions): void 
   if (!J().enabled) return;
   if (!final) { onInterim(text); return; }
   onFinal(text, opts).catch(e => {
-    J().set({ error: e instanceof Error ? e.message : String(e), phase: 'idle', gesture: 'shake' });
+    J().set({ error: e instanceof Error ? e.message : String(e), phase: 'idle', gesture: 'shake', round: 0 });
+    setActing(false);
   });
 }

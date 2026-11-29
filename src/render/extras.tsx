@@ -9,6 +9,8 @@ import HallEditLayer from './hall/HallEditLayer';
 import LifeLayer from './life/LifeLayer';
 import JigLayer from './jig/JigLayer';
 import SiteDraw from './site/SiteDraw';
+import LevelsLayer from './levels/LevelsLayer';
+import BatchLayer from './batch/BatchLayer';
 import { PilotCompanion } from '../jarvis/pilot';
 
 // Mount points for independent world systems. Scene.tsx renders <WorldExtras/> inside the Canvas once;
@@ -18,11 +20,13 @@ export default function WorldExtras() {
   return (
     <>
       <Safe name="LensDriver"><LensDriver /></Safe>
+      <Safe name="Batch"><BatchLayer /></Safe>
       <Safe name="NavLayer"><NavLayer /></Safe>
       <Safe name="SimLayer"><SimLayer /></Safe>
       {view !== 'world' && <Safe name="Life"><LifeLayer /></Safe>}
       {(view === 'plan' || view === 'orbit') && <Safe name="HallEdit"><HallEditLayer /></Safe>}
       {(view === 'plan' || view === 'orbit') && <Safe name="Jig"><JigLayer /></Safe>}
+      {(view === 'plan' || view === 'orbit' || view === 'walk') && <Safe name="Levels"><LevelsLayer /></Safe>}
       {view === 'site' && <Safe name="Airfield"><AirfieldLayer /></Safe>}
       {view === 'site' && <Safe name="SiteDraw"><SiteDraw /></Safe>}
       {view === 'site' && <Safe name="Environment"><EnvLayer /></Safe>}

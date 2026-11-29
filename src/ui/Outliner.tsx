@@ -76,7 +76,7 @@ function GroupHead({ name, count, open, status, onToggle }: { name: string; coun
 
 const BUILDING_ICON: Record<BuildingKind, LucideIcon> = {
   workshop: Factory, assembly: Factory, warehouse: Warehouse, office: Building2, paint: Paintbrush, utility: Zap,
-  hangar: Plane, composite: Layers,
+  hangar: Plane, composite: Layers, parking: SquareParking,
 };
 const ELEMENT_ICON: Record<SiteElementKind, LucideIcon> = {
   road: Route, walkway: Footprints, parking: SquareParking, gate: DoorOpen, dock: ArrowDownToLine, fence: Fence,

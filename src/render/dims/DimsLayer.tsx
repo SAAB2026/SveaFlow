@@ -4,6 +4,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { Text } from '@react-three/drei';
 import { useStore } from '../../core/store';
 import { bounds, footprint } from '../../core/geometry';
+import type { Project } from '../../core/types';
 import { patchLookFlat } from '../look/patchLook';
 import { useLens } from '../look/lensStore';
 import { buildDims, PX, textPx, type Rect, type Tone } from './build';
@@ -24,11 +25,11 @@ function palette(dark: boolean, blueprint: boolean) {
     : { line: ['#334155', '#0b5fff', '#e11d48'], text: ['#1e293b', '#0b5fff', '#e11d48'], halo: '#ffffff' };
 }
 
-export default function DimsLayer({ labels, dark }: { labels: { x: number; y: number; w: number; h: number }[]; dark: boolean }) {
+/** `project` is the floor being drawn: the whole project, or one deck of a multi-deck building (see `deckFrame`). */
+export default function DimsLayer({ project, labels, dark }: { project: Project; labels: { x: number; y: number; w: number; h: number }[]; dark: boolean }) {
   useDimsKey();
   const on = useDims(s => s.on);
   const view = useStore(s => s.view);
-  const project = useStore(s => s.project);
   const selection = useStore(s => s.selection);
   const hover = useStore(s => s.hover);
   const blueprint = useLens(s => s.lens) === 'blueprint';

@@ -1,14 +1,14 @@
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { fallbacksEnabled, resetFallbacks } from './claude.js';
+import { SESSION_RULES, claudeWorstCaseUsd, fallbacksEnabled, resetFallbacks } from './claude.js';
 import { pickTier, readConfig, type Env } from './config.js';
 import { Guards } from './guards.js';
 import { createJarvis, rateKey, type JarvisOptions } from './handlers.js';
 import { clientInfo, sendWebResponse, toWebRequest } from './node.js';
 import { SentenceSplitter, checkToolInput } from './text.js';
 import { speak, sttToken } from './voice.js';
-import { JARVIS_TOOLS } from '../../src/jarvis/tools.js';
+import { JARVIS_SYSTEM, JARVIS_TOOLS } from '../../src/jarvis/tools.js';
 
 // ---- helpers ----
 
@@ -72,6 +72,8 @@ function nebiusReply(toolCalls: { name: string; args: string }[], content = 'Don
     usage: { prompt_tokens: 1000, completion_tokens: 100 },
   });
 }
+
+const HOUR = { type: 'ephemeral', ttl: '1h' };
 
 const KEYS: Env = { ANTHROPIC_API_KEY: 'test-anthropic', NEBIUS_API_KEY: 'test-nebius', ELEVENLABS_API_KEY: 'test-eleven' };
 
@@ -173,12 +175,18 @@ describe('POST /api/jarvis/brain', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toContain('text/event-stream');
     const ev = await events(res);
-    expect(ev.map(e => e.type)).toEqual(['step', 'tool', 'say', 'say', 'done']);
+    expect(ev.map(e => e.type)).toEqual(['step', 'tool', 'say', 'say', 'turn', 'done']);
     expect(ev[0]).toEqual({ type: 'step', text: 'Site view' });
     expect(ev[1]).toEqual({ type: 'tool', id: 'toolu_1', name: 'command', input: { phrase: 'go to site', why: 'Site view' } });
     expect(ev[2]).toEqual({ type: 'say', text: 'On site.' });
     expect(ev[3]).toEqual({ type: 'say', text: 'Corridor 2.5 m clear.' });
-    expect(ev[4]).toMatchObject({ type: 'done', model: 'claude-opus-5-5', costUsd: 0.012 });
+    // The whole answer comes back for the conversation, the skipped call included, so it can be answered.
+    expect(ev[4]).toEqual({ type: 'turn', stop: 'end_turn', content: [
+      { type: 'tool_use', id: 'toolu_1', name: 'command', input: { phrase: 'go to site', why: 'Site view' } },
+      { type: 'tool_use', id: 'toolu_2', name: 'focus', input: { target: 'Paint shop' } },
+      { type: 'text', text: 'On site. Corridor 2.5 m clear.' },
+    ] });
+    expect(ev[5]).toMatchObject({ type: 'done', model: 'claude-opus-5-5', costUsd: 0.012 });
 
     const req = calls[0];
     expect(req.url).toContain('/v1/messages');
@@ -186,14 +194,16 @@ describe('POST /api/jarvis/brain', () => {
       model: 'claude-opus-5-5', max_tokens: 1500, speed: 'fast', output_config: { effort: 'low' }, tool_choice: { type: 'auto' }, stream: true, fallbacks: 'default',
     });
     expect(req.body?.thinking).toBeUndefined();
-    const system = req.body?.system as { text: string; cache_control: unknown }[];
-    expect(system[0].cache_control).toEqual({ type: 'ephemeral' });
+    const system = req.body?.system as { text: string; cache_control?: unknown }[];
+    expect(system.map(b => b.text)).toEqual([JARVIS_SYSTEM, SESSION_RULES]);
+    expect(system[0].cache_control).toBeUndefined();
+    expect(system[1].cache_control).toEqual(HOUR);
     const tools = req.body?.tools as { name: string; strict: boolean; eager_input_streaming: boolean }[];
-    expect(tools.map(t => t.name)).toEqual(['place', 'move', 'edit', 'remove', 'clear', 'undo', 'app', 'zone', 'hall', 'flow', 'note', 'focus', 'command']);
+    expect(tools.map(t => t.name)).toEqual(JARVIS_TOOLS.map(t => t.name));
     expect(tools.every(t => t.eager_input_streaming)).toBe(true);
-    expect(tools.filter(t => !t.strict).map(t => t.name)).toEqual(['zone', 'hall', 'flow']);
+    expect(tools.filter(t => !t.strict).map(t => t.name)).toEqual(JARVIS_TOOLS.filter(t => t.strict === false).map(t => t.name));
     const messages = req.body?.messages as { role: string; content: unknown }[];
-    expect(messages.at(-1)).toEqual({ role: 'user', content: [{ type: 'text', text: 'State summary:\nBuildings: Paint shop.\n\nRequest: go to site' }] });
+    expect(messages).toEqual([{ role: 'user', content: [{ type: 'text', text: 'State summary:\nBuildings: Paint shop.\n\nRequest: go to site', cache_control: HOUR }] }]);
     expect(new Headers(req.init.headers).get('anthropic-beta')).toContain('server-side-fallback-2026-07-01');
   });
 
@@ -238,7 +248,7 @@ describe('POST /api/jarvis/brain', () => {
     const neb = calls.find(c => c.url.includes('nebius'))!;
     expect(neb.url).toBe('https://api.tokenfactory.nebius.com/v1/chat/completions');
     expect(new Headers(neb.init.headers).get('authorization')).toBe('Bearer test-nebius');
-    expect((neb.body?.tools as unknown[] | undefined)?.length).toBe(13);
+    expect((neb.body?.tools as unknown[] | undefined)?.length).toBe(JARVIS_TOOLS.length);
   });
 
   it('sends the session context first as its own cached block, and picks the deep tier for planning', async () => {
@@ -247,7 +257,7 @@ describe('POST /api/jarvis/brain', () => {
     const body = calls[0].body!;
     expect(body).toMatchObject({ model: 'claude-opus-5-5', speed: 'fast', output_config: { effort: 'low' }, max_tokens: 4000 });
     const content = (body.messages as { content: { text: string; cache_control?: unknown }[] }[])[0].content;
-    expect(content[0]).toEqual({ type: 'text', text: 'Catalogue: Workbench 2.4x0.9.', cache_control: { type: 'ephemeral' } });
+    expect(content[0]).toEqual({ type: 'text', text: 'Catalogue: Workbench 2.4x0.9.', cache_control: HOUR });
     expect(content[1].text).toBe('State summary:\nS\n\nRequest: lay out a full composite line in this hall');
     expect(logs.some(l => l.includes('tier=deep'))).toBe(true);
   });
@@ -412,7 +422,7 @@ describe('node bridge', () => {
     expect(await status.json()).toMatchObject({ smart: true, brain: 'claude' });
     const res = await fetch(`http://127.0.0.1:${port}/api/jarvis/brain`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'go to site' }) });
     expect(res.headers.get('content-type')).toContain('text/event-stream');
-    expect((await events(res)).map(e => e.type)).toEqual(['step', 'tool', 'say', 'say', 'done']);
+    expect((await events(res)).map(e => e.type)).toEqual(['step', 'tool', 'say', 'say', 'turn', 'done']);
   });
 });
 
@@ -537,5 +547,158 @@ describe('spend and limit hardening', () => {
     expect(clientInfo(req({})).local).toBe(true);
     expect(clientInfo(req({ 'x-forwarded-for': '203.0.113.9' })).local).toBe(false);
     expect(clientInfo(req({ forwarded: 'for=203.0.113.9' })).local).toBe(false);
+  });
+});
+
+// ---- conversation: history from the browser, the loop and its caps ----
+
+const opening = { role: 'user', content: [{ type: 'text', text: 'Catalogue: Workbench 2.4x0.9.' }, { type: 'text', text: 'Layout: M4 Band saw 8,3.' }, { type: 'text', text: 'Request: place a bench near M4' }] };
+const answered = { role: 'assistant', content: [
+  { type: 'thinking', thinking: '', signature: 'sig-AAA' },
+  { type: 'tool_use', id: 'toolu_a', name: 'place', input: { asset: 'Workbench', near: 'M4', why: 'Bench by the saw' } },
+] };
+const results = (text: string) => ({ role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_a', content: 'Workbench W1 placed at 9,5.' }, { type: 'text', text }] });
+const ask = (messages: unknown, round = 1, text = 'do the same near M1') => post('brain', { text, messages, round });
+const said = (text: string) => ({ role: 'assistant', content: [{ type: 'text', text }] });
+const asked = (text: string) => ({ role: 'user', content: [{ type: 'text', text }] });
+
+const thinkingTurn = () => anthropicStream([
+  start({ cache_creation_input_tokens: 2000, cache_read_input_tokens: 0, cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 2000 } }),
+  { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '', signature: '' } },
+  { type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature: 'sig-' } },
+  { type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature: 'BBB' } },
+  { type: 'content_block_stop', index: 0 },
+  ...toolBlock(1, 'toolu_b', 'place', ['{"asset":"Workbench","near":"M1","why":"Bench by M1"}']),
+  ...end('tool_use', 50),
+]);
+
+describe('conversation', () => {
+  it('sends the conversation as given, marks only the opening and newest blocks, and returns the turn with its reasoning', async () => {
+    const { jarvis, calls } = setup(KEYS, { claude: thinkingTurn });
+    const conv = [opening, answered, results('Changes: + W1 Workbench 9,5.\n\nRequest: do the same near M1')];
+    const ev = await events(await jarvis.handle(ask(conv), LOCAL));
+    expect(ev.map(e => e.type)).toEqual(['step', 'tool', 'turn', 'done']);
+    expect(ev[2]).toEqual({ type: 'turn', stop: 'tool_use', content: [
+      { type: 'thinking', thinking: '', signature: 'sig-BBB' },
+      { type: 'tool_use', id: 'toolu_b', name: 'place', input: { asset: 'Workbench', near: 'M1', why: 'Bench by M1' } },
+    ] });
+    // 1000 input at $8, 2000 one-hour writes at $16, 50 output at $40 per MTok.
+    expect(ev[3]).toMatchObject({ costUsd: 0.042 });
+    const sent = calls[0].body?.messages as { role: string; content: Record<string, unknown>[] }[];
+    expect(sent).toHaveLength(3);
+    expect(sent[0].content[0]).toEqual({ ...opening.content[0], cache_control: HOUR });
+    expect(sent[0].content.slice(1)).toEqual(opening.content.slice(1));
+    expect(sent[1]).toEqual(answered); // reasoning goes back byte for byte, unmarked
+    expect(sent[2].content[0]).toEqual(results('').content[0]);
+    expect(sent[2].content[1].cache_control).toEqual(HOUR);
+    expect(JSON.stringify(sent).match(/cache_control/g)).toHaveLength(2);
+  });
+
+  it('drops fields it does not know, such as cache marks from the browser', async () => {
+    const { jarvis, calls } = setup(KEYS, { claude: goodTurn });
+    const marked = { role: 'user', content: [{ type: 'text', text: 'Request: hi', cache_control: { type: 'ephemeral' }, extra: 1 }] };
+    await events(await jarvis.handle(ask([marked]), LOCAL));
+    expect((calls[0].body?.messages as unknown[])[0]).toEqual({ role: 'user', content: [{ type: 'text', text: 'Request: hi', cache_control: HOUR }] });
+  });
+
+  it('rejects conversations with the wrong shape', async () => {
+    const { jarvis } = setup(KEYS, { claude: goodTurn });
+    const status = async (messages: unknown) => (await jarvis.handle(ask(messages), LOCAL)).status;
+    expect(await status([])).toBe(400);
+    expect(await status('nope')).toBe(400);
+    expect(await status([answered])).toBe(400); // opens with the user
+    expect(await status([opening, answered])).toBe(400); // ends with the user
+    expect(await status([opening, asked('again')])).toBe(400); // roles alternate
+    expect(await status([opening, answered, asked('no results')])).toBe(400); // every call answered
+    expect(await status([opening, answered, { role: 'user', content: [{ type: 'text', text: 'first' }, results('x').content[0]] }])).toBe(400); // results first
+    expect(await status([opening, answered, { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_x', content: 'ok' }] }])).toBe(400);
+    expect(await status([{ role: 'user', content: [{ type: 'image', source: {} }] }])).toBe(400); // block types the pilot never sends
+    expect(await status([asked('   ')])).toBe(400);
+    expect(await status([opening, { role: 'assistant', content: [{ type: 'thinking', thinking: 'x' }] }, asked('next')])).toBe(400); // reasoning needs its signature
+    expect(await status([opening, { role: 'assistant', content: [{ type: 'tool_use', id: 'bad id!', name: 'place', input: {} }] }, results('x')])).toBe(400);
+    const twice = { role: 'assistant', content: [answered.content[1]] };
+    expect(await status([opening, answered, results('x'), twice, results('y')])).toBe(400); // a call id is used once
+    expect(await status([opening, answered, results('x')])).toBe(200);
+  });
+
+  it('caps the message count and size with 413 so the browser starts a fresh conversation', async () => {
+    const { jarvis } = setup(KEYS, { claude: goodTurn });
+    const many: unknown[] = [];
+    for (let k = 0; k < 81; k++) many.push(k % 2 === 0 ? asked(`turn ${k}`) : said('Done.'));
+    expect((await jarvis.handle(ask(many), LOCAL)).status).toBe(413);
+    const big = asked('x'.repeat(24_000));
+    expect((await jarvis.handle(ask([big, said('Done.'), big, said('Done.'), big, said('Done.'), big, said('Done.'), big, said('Done.'), big]), LOCAL)).status).toBe(413);
+    expect((await jarvis.handle(ask([asked('x'.repeat(24_001))]), LOCAL)).status).toBe(400);
+  });
+
+  it('holds the worst case of the whole conversation against the daily cap', async () => {
+    const env = { ANTHROPIC_API_KEY: 'a', JARVIS_DAILY_CAP_USD: '0.5' };
+    const gated = () => {
+      let open!: () => void;
+      const gate = new Promise<void>(r => { open = r; });
+      return { open, route: async () => { await gate; return goodTurn(); } };
+    };
+    const long = [opening, said('Done.'), asked('y'.repeat(23_000)), said('Done.'), asked('z'.repeat(23_000)), said('Done.'), asked('w'.repeat(23_000)), said('Done.'), asked('v'.repeat(23_000))];
+    expect(claudeWorstCaseUsd(92_000, 'quick')).toBeGreaterThan(0.5);
+    expect(claudeWorstCaseUsd(200, 'quick')).toBeLessThan(0.25);
+
+    const a = gated();
+    const first = setup(env, { claude: a.route });
+    const big = await first.jarvis.handle(ask(long), LOCAL);
+    expect(big.status).toBe(200);
+    expect((await first.jarvis.handle(ask([opening]), LOCAL)).status).toBe(429); // the long one in flight could reach the cap
+    a.open();
+    await events(big);
+    expect((await first.jarvis.handle(ask([opening]), LOCAL)).status).toBe(200);
+
+    const b = gated();
+    const second = setup(env, { claude: b.route });
+    const small = await second.jarvis.handle(ask([opening]), LOCAL);
+    const other = await second.jarvis.handle(ask([opening]), LOCAL);
+    expect(other.status).toBe(200); // a short one leaves room
+    b.open();
+    await Promise.all([events(small), events(other)]);
+  });
+
+  it('answers the budget-spent case with a 429 the browser recognises', async () => {
+    const { jarvis } = setup({ ANTHROPIC_API_KEY: 'a', JARVIS_DAILY_CAP_USD: '0' }, { claude: goodTurn });
+    const res = await jarvis.handle(ask([opening]), LOCAL);
+    expect(res.status).toBe(429);
+    expect(await res.json()).toEqual({ error: 'Daily budget reached.' });
+  });
+
+  it('does not hand a follow-up round to the backup, which cannot read tool results', async () => {
+    const { jarvis, calls } = setup(KEYS, {
+      claude: () => Response.json({ type: 'error', error: { type: 'api_error', message: 'boom' } }, { status: 500 }),
+      nebius: () => nebiusReply([{ name: 'place', args: '{"asset":"Workbench","why":"again"}' }]),
+    });
+    const ev = await events(await jarvis.handle(ask([opening, answered, results('Changes: none.')], 2), LOCAL));
+    expect(ev).toEqual([{ type: 'error', message: 'Brain unavailable.' }]);
+    expect(calls.some(c => c.url.includes('nebius'))).toBe(false);
+    // A new request still may: the backup reads the opening layout and the newest text, not tool results.
+    const fresh = await events(await jarvis.handle(ask([opening, answered, results('Request: hi')], 1), LOCAL));
+    expect(fresh.at(-1)).toMatchObject({ type: 'done', model: 'nebius-model' });
+    const neb = calls.find(c => c.url.includes('nebius'))!;
+    const sentText = (neb.body?.messages as { content: string }[])[1].content;
+    expect(sentText).toContain('Layout: M4 Band saw 8,3.');
+    expect(sentText).toContain('Request: hi');
+    expect(sentText).not.toContain('Workbench W1 placed');
+  });
+
+  it('sends no turn when the model declines, so the browser leaves that exchange out', async () => {
+    const { jarvis } = setup({ ANTHROPIC_API_KEY: 'a' }, { claude: () => anthropicStream([start(), ...textBlock(0, ['No.']), ...end('refusal', 5)]) });
+    const ev = await events(await jarvis.handle(ask([opening]), LOCAL));
+    expect(ev.map(e => e.type)).toEqual(['say', 'error']);
+  });
+
+  it('leaves fallback blocks out once the fallback beta is off', async () => {
+    let n = 0;
+    const { jarvis, calls } = setup(KEYS, {
+      claude: () => (n++ === 0 ? Response.json({ type: 'error', error: { type: 'invalid_request_error', message: 'fallbacks unsupported' } }, { status: 400 }) : goodTurn()),
+    });
+    const fell = { role: 'assistant', content: [{ type: 'fallback', from: { model: 'claude-opus-5-5' }, to: { model: 'claude-opus-5' } }, { type: 'text', text: 'Done.' }] };
+    await events(await jarvis.handle(ask([opening, fell, asked('Request: next')]), LOCAL));
+    expect((calls[0].body?.messages as { content: unknown[] }[])[1].content).toHaveLength(2);
+    expect((calls[1].body?.messages as { content: unknown[] }[])[1].content).toEqual([{ type: 'text', text: 'Done.' }]);
   });
 });

@@ -1,6 +1,7 @@
 import { Matrix4 } from 'three';
 import { Kit, cachedModel, type Built, type Role } from './kit';
 import { AIRCRAFT_BUILDERS } from './aircraft';
+import { VEHICLE_BUILDERS } from '../levels/vehicles';
 
 /**
  * Procedural low-poly equipment. Each builder works in local item space
@@ -910,6 +911,7 @@ export const BUILDERS: Record<string, Builder> = {
   'press-brake': pressBrake, rack, compressor, tank, desk, trolley, 'assembly-table': assemblyTable, press,
   washer, pallet, jig, robot, person,
   ...AIRCRAFT_BUILDERS,
+  ...VEHICLE_BUILDERS,
 };
 
 /** Shapes whose contact shadow reads better round. */

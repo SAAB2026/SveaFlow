@@ -269,7 +269,7 @@ export default function Proposals() {
     const pr: Version = siteScale
       ? { ...base, siteSnapshot: structuredClone({ site: project.site, buildings: resolvedBuildings(project), activeBuildingId: project.activeBuildingId }) }
       : { ...base, buildingId: project.activeBuildingId };
-    apply({ t: 'setProposals', proposals: [...project.proposals, pr] });
+    apply({ t: 'setProposals', proposals: [...project.proposals, pr] }, 'Save version');
   };
 
   const restore = (pr: Version) => {
@@ -308,7 +308,7 @@ export default function Proposals() {
 
   const remove = (pr: Version) => {
     if (cmp === pr.id) clearCompare();
-    apply({ t: 'setProposals', proposals: project.proposals.filter(p => p.id !== pr.id) });
+    apply({ t: 'setProposals', proposals: project.proposals.filter(p => p.id !== pr.id) }, 'Delete version');
   };
 
   return (

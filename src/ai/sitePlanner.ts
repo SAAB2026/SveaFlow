@@ -35,7 +35,7 @@ const ptBox = (p: Vec2, b: Box) => Math.hypot(Math.max(0, b.x0 - p.x, p.x - b.x1
 const inBox = (p: Vec2, b: Box) => p.x >= b.x0 && p.x <= b.x1 && p.y >= b.y0 && p.y <= b.y1;
 const grow = (b: Box, d: number): Box => ({ x0: b.x0 - d, y0: b.y0 - d, x1: b.x1 + d, y1: b.y1 + d });
 const centre = (b: Box): Vec2 => ({ x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 });
-const boxPoly = (b: Box) => rect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0);
+const boxPoly = (b: Box) => rect(b.x0, b.y0, b.x1, b.y1);
 
 function segPt(p: Vec2, a: Vec2, b: Vec2): number {
   const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
@@ -525,8 +525,10 @@ function proposeSiteMove(p: Project, intent: Extract<Intent, { kind: 'siteMove' 
   const verified = verify(ctx, cands, false, ({ after }) => vehicleCost(ctx, after) + crossingCost(ctx, after));
   const name = shortName(ctx.buildings, b), noun = lower(name);
   if (!verified.length) {
-    return fail(target ? `No free spot by ${target.name}` : `No free spot for the ${noun}`,
-      target ? [`Move the ${noun}`, 'Where should a new hangar go?'] : ['Fix the crossings']);
+    // Free ground where a site route would get worse is no spot either; say which it was.
+    const where = target ? ` by ${target.name}` : '';
+    const reason = cands.length ? `Every free spot${where} makes a route worse` : `No free spot${where || ` for the ${noun}`}`;
+    return fail(reason, target ? [`Move the ${noun}`] : ['Fix the crossings']);
   }
   return {
     site: true,

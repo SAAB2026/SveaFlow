@@ -6,29 +6,42 @@ import { openHallEditor } from './HallEditor';
 import { openInsights } from './Insights';
 import { openStory } from './StoryPanel';
 import { useStore } from '../core/store';
+import type { Id, ViewMode } from '../core/types';
 import CloseButton from './CloseButton';
+
+/** Sun and climate draw on the site; opened from inside a building, closing the panel goes back there. */
+export const envReturn: { view: ViewMode | null; building: Id | null } = { view: null, building: null };
+/** The flow panel switches flows on to show them; if it did, closing it switches them off again. */
+export const flowReturn = { off: false };
 
 const KEYS: [string, string[]][] = [
   ['Select', ['V']],
   ['Measure', ['M']],
+  ['Note', ['N']],
   ['Flow', ['F']],
   ['X-ray clearance', ['X']],
   ['Group', ['G']],
   ['Ungroup', ['Shift', 'G']],
-  ['Rotate 90°', ['R']],
+  ['Rotate 90°', ['R', 'Q', 'E']],
   ['Duplicate', ['Ctrl', 'D']],
+  ['Copy, paste', ['Ctrl', 'C', 'V']],
+  ['Select all', ['Ctrl', 'A']],
   ['Dimensions', ['I']],
   ['Help', ['?']],
   ['Delete', ['Del']],
   ['Nudge', ['←', '→', '↑', '↓']],
   ['Recent items', ['1', '…', '9']],
   ['Next view', ['Tab']],
+  ['Site or building', ['B']],
   ['Jump to anything', ['Ctrl', 'P']],
   ['Lens', ['L']],
+  ['History', ['H']],
   ['Rotate held item', ['Wheel']],
-  ['Cancel or remove held item', ['Right-click']],
+  ['Cancel or remove held item', ['Esc', 'Right-click']],
   ['Undo', ['Ctrl', 'Z']],
   ['Redo', ['Ctrl', 'Shift', 'Z']],
+  ['Save', ['Ctrl', 'S']],
+  ['Open', ['Ctrl', 'O']],
   ['Ask', ['/']],
 ];
 
@@ -103,10 +116,19 @@ export default function OverflowMenu({ folded, onPresent, onAsk, onShare }: Prop
           <button role="menuitem" className="menu-item" onClick={act(() => openStory())}>
             <Clapperboard size={16} aria-hidden />Story
           </button>
-          <button role="menuitem" className="menu-item" onClick={act(() => set(panel === 'flow' ? { panel: 'none' } : { panel: 'flow', showFlow: true }))}>
-            <Waypoints size={16} aria-hidden />Flow details
+          <button role="menuitem" className="menu-item" onClick={act(() => {
+            if (panel === 'flow') { set({ panel: 'none' }); return; }
+            flowReturn.off = !useStore.getState().showFlow;
+            set({ panel: 'flow', showFlow: true });
+          })}>
+            <Waypoints size={16} aria-hidden />{view === 'site' || view === 'world' ? 'Routes' : 'Processes'}
           </button>
-          <button role="menuitem" className="menu-item" onClick={act(() => set(panel === 'env' ? { panel: 'none' } : { panel: 'env', view: 'site' }  /* sun, wind and climate are drawn on the site */))}>
+          <button role="menuitem" className="menu-item" onClick={act(() => {
+            if (panel === 'env') { set({ panel: 'none' }); return; }
+            envReturn.view = view === 'plan' || view === 'orbit' ? view : null;
+            envReturn.building = useStore.getState().project.activeBuildingId;
+            set({ panel: 'env', view: 'site' });
+          })}>
             <CloudSun size={16} aria-hidden />Sun &amp; climate
           </button>
           <button role="menuitem" className="menu-item" onClick={act(() => openInsights())}>

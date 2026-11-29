@@ -3,7 +3,7 @@ import type { BrainEvent } from '../contract';
 // Incremental parser for the brain's text/event-stream: one JSON BrainEvent per `data:` line.
 // Chunks may split anywhere, including inside a line or between "\r" and "\n".
 
-const TYPES = new Set(['step', 'tool', 'say', 'done', 'error']);
+const TYPES = new Set(['step', 'tool', 'say', 'turn', 'done', 'error']);
 
 export function isBrainEvent(v: unknown): v is BrainEvent {
   if (!v || typeof v !== 'object') return false;
@@ -12,6 +12,7 @@ export function isBrainEvent(v: unknown): v is BrainEvent {
   switch (e.type) {
     case 'step': case 'say': return typeof e.text === 'string';
     case 'tool': return typeof e.name === 'string' && typeof e.id === 'string' && !!e.input && typeof e.input === 'object';
+    case 'turn': return Array.isArray(e.content) && (e.stop === null || typeof e.stop === 'string');
     case 'error': return typeof e.message === 'string';
     default: return true;
   }

@@ -1,132 +1,98 @@
-.wrap {
-  --solid: #fff;
-  position: absolute; left: calc(var(--sidebar-w, 280px) + (100% - var(--sidebar-w, 280px)) / 2); bottom: 24px;
-  transform: translateX(-50%);
-  width: min(720px, calc(100% - var(--sidebar-w, 280px) - 32px)); z-index: 40;
-  display: flex; flex-direction: column; gap: 10px;
+/* The conversation with the pilot, beside his cam: right, bottom and max-height are set inline. */
+.panel {
+  position: absolute; z-index: 40;
+  width: min(340px, calc(100vw - var(--right) - 16px));
+  display: flex; flex-direction: column; box-sizing: border-box;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-lg);
   font-size: 13px; color: var(--ink);
-  animation: rise .22s cubic-bezier(.2, .8, .2, 1);
+  transform-origin: bottom right;
+  transition: right var(--med) var(--ease), bottom var(--med) var(--ease);
+  animation: rise 180ms var(--ease);
 }
-:global([data-theme='dark']) .wrap { --solid: #141820; }
-@keyframes rise { from { opacity: 0; transform: translate(-50%, 12px) scale(.98); } to { opacity: 1; transform: translate(-50%, 0) scale(1); } }
+@keyframes rise { from { opacity: 0; transform: translateY(6px) scale(.98); } }
 
-.bar {
-  display: flex; align-items: center; gap: 12px; padding: 0 10px 0 18px; height: 48px;
-  background: var(--solid); border: 1px solid var(--line); border-radius: 12px;
-  box-shadow: 0 10px 36px rgba(15, 23, 42, .14), 0 1px 3px rgba(15, 23, 42, .06);
-  transition: border-color .15s, box-shadow .15s;
+/* Only when it matters: what still works offline, or that he is listening while the cam is folded. */
+.notice { flex: none; margin: 0; padding: 10px 12px 2px; font-size: 12px; font-weight: 600; color: var(--muted); }
+
+/* Scrollback: the user's requests on the right, the pilot's steps and answers on the left. */
+.log {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  list-style: none; margin: 0; padding: 8px 12px 12px;
+  display: flex; flex-direction: column; gap: 10px;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 10px); mask-image: linear-gradient(to bottom, transparent, #000 10px);
 }
-.bar:focus-within { border-color: var(--accent); box-shadow: 0 10px 36px rgba(15, 23, 42, .14), 0 0 0 3px var(--accent-soft); }
-.spark { color: var(--accent); flex: none; }
-.spin { color: var(--accent); flex: none; animation: turn .8s linear infinite; }
-@keyframes turn { to { transform: rotate(360deg); } }
-.input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font: inherit; font-size: 17px; color: var(--ink); }
-.input::placeholder { color: var(--muted); }
+.user { align-self: flex-end; max-width: 86%; animation: fadeIn 160ms var(--ease); }
+.userText {
+  margin: 0; padding: 6px 10px; border-radius: 12px 12px 4px 12px;
+  background: var(--accent-soft); line-height: 18px; overflow-wrap: anywhere;
+}
+.user[data-live] .userText { background: transparent; box-shadow: inset 0 0 0 1px var(--line); color: var(--muted); }
+.said { margin-right: 5px; vertical-align: -1px; color: var(--muted); }
+.pilot { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; animation: fadeIn 160ms var(--ease); }
+.pilot > * { max-width: 100%; }
+.pilot > [role='progressbar'] { align-self: stretch; margin-top: 2px; }
+.reply { margin: 0; line-height: 19px; overflow-wrap: anywhere; }
+.reply[data-error] { color: var(--warn); }
+.stopped { margin: 0; font-size: 12px; color: var(--muted); }
+.more {
+  display: inline-flex; align-items: center; gap: 3px; padding: 0; border: 0; background: none;
+  font: inherit; font-size: 12px; color: var(--muted); cursor: pointer;
+}
+.more svg { transition: transform var(--fast) var(--ease); }
+.more[aria-expanded='true'] svg { transform: rotate(90deg); }
+.more:hover { color: var(--ink); }
+.more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 
-.chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
 .chip {
-  font: inherit; font-size: 12px; color: var(--muted); cursor: pointer; text-align: left;
-  padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line);
-  background: var(--solid); transition: color .12s, border-color .12s;
+  display: inline-flex; align-items: center; gap: 5px; max-width: 100%;
+  padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel);
+  font: inherit; font-size: 12px; font-weight: 500; color: var(--ink); cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .chip:hover, .chip:focus-visible { border-color: var(--accent); color: var(--accent); outline: 0; }
 
-.results { display: flex; flex-direction: column; gap: 8px; }
-.infeasible { display: flex; flex-direction: column; align-items: center; gap: 10px; }
-.reason {
-  margin: 0; display: flex; gap: 6px; align-items: center; line-height: 1.4; font-weight: 500;
-  color: var(--warn); background: var(--solid); border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px;
+/* Empty conversation: three requests that show what he can do. */
+.examples { display: flex; flex-direction: column; gap: 6px; padding: 12px 12px 10px; }
+.example {
+  padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel);
+  font: inherit; font-size: 13px; color: var(--ink); text-align: left; cursor: pointer;
+  transition: border-color var(--fast), color var(--fast);
 }
-.reason svg { flex: none; }
+.example:hover, .example:focus-visible { border-color: var(--accent); color: var(--accent); outline: 0; }
 
-.cards { display: flex; justify-content: center; gap: 8px; padding: 4px 2px 6px; }
-.card {
-  flex: 1 1 0; min-width: 0; max-width: 340px;
-  display: flex; flex-direction: column; gap: 8px; padding: 12px; cursor: pointer;
-  background: var(--solid); border: 1px solid var(--line); border-radius: 12px;
-  box-shadow: 0 6px 20px rgba(15, 23, 42, .1);
-  transition: border-color .12s, transform .12s;
+/* Typing line; suggestions open above it. */
+.form {
+  position: relative; flex: none; display: flex; align-items: center; gap: 6px;
+  margin: 0 6px 6px; padding: 3px 3px 3px 10px; border: 1px solid var(--line); border-radius: 10px;
+  transition: border-color var(--fast), box-shadow var(--fast);
 }
-.card:hover { transform: translateY(-2px); }
-.card:focus-visible { outline: 0; border-color: var(--accent); }
-.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 6px 20px rgba(11, 95, 255, .14); }
-.blocked { opacity: .8; }
-.cardHead { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.title { font-weight: 600; line-height: 1.3; min-width: 0; overflow-wrap: anywhere; }
-.score { display: none; }
-
-.checks { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
-.fact { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px 2px 6px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap; }
-.pass { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
-.warn { color: var(--amber); background: color-mix(in srgb, var(--amber) 16%, transparent); }
-.fail { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
-
-.apply {
-  margin-top: auto; align-self: flex-start; font: inherit; font-weight: 600; cursor: pointer;
-  height: 36px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-ink);
+.form:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.input { flex: 1; min-width: 0; height: 30px; padding: 0; border: 0; outline: 0; background: transparent; font: inherit; font-size: 14px; color: var(--ink); }
+.input::placeholder { color: var(--muted); }
+.stop {
+  flex: none; display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 10px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
+  font: inherit; font-size: 12px; font-weight: 600; color: var(--ink); cursor: pointer;
 }
-.apply:hover:not(:disabled) { filter: brightness(1.08); }
-.apply:disabled { cursor: not-allowed; background: transparent; border-color: var(--line); color: var(--muted); }
-
-.note { margin: 0; text-align: center; font-size: 12px; color: var(--muted); }
-
-/* Space under the bar is reserved so the bar stays put while suggestions come and go. */
-.below { min-height: 186px; pointer-events: none; }
-.below > * { pointer-events: auto; }
+.stop:hover { border-color: var(--warn); color: var(--warn); }
+.stop:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .list {
+  position: absolute; left: -1px; right: -1px; bottom: calc(100% + 6px); z-index: 1;
   list-style: none; margin: 0; padding: 4px;
-  background: var(--solid); border: 1px solid var(--line); border-radius: 12px;
-  box-shadow: 0 10px 36px rgba(15, 23, 42, .12);
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow-lg);
 }
-.row {
-  display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border-radius: 8px;
-  cursor: pointer; color: var(--ink);
-}
+.row { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 8px; border-radius: 8px; cursor: pointer; }
 .rowOn { background: var(--accent-soft); }
-.rowIcon { flex: none; width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; color: var(--muted); background: color-mix(in srgb, var(--line) 60%, transparent); }
-.rowOn .rowIcon { color: var(--accent); background: var(--solid); }
+.rowIcon { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; color: var(--muted); background: var(--hover); }
+.rowOn .rowIcon { color: var(--accent); background: var(--panel); }
 .rowLabel { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
-.rowHint { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--muted); }
+.rowHint { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--muted); }
 
-.done {
-  align-self: center; margin: 0; display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px;
-  font-weight: 600; color: var(--accent); background: var(--solid); border: 1px solid var(--line); border-radius: 999px;
-  box-shadow: 0 6px 20px rgba(15, 23, 42, .08);
-  animation: pop .22s cubic-bezier(.2, .8, .2, 1);
-}
-.doneFail { color: var(--warn); }
-@keyframes pop { from { opacity: 0; transform: translateY(6px) scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes fadeIn { from { opacity: 0; } }
 
-.spark { display: grid; place-items: center; }
-
-/* The pilot at work on a typed request: same assistant as the voice cam. */
-.pilot {
-  display: flex; flex-direction: column; gap: 8px; padding: 12px 14px;
-  background: var(--solid); border: 1px solid var(--line); border-radius: 12px;
-  box-shadow: 0 6px 20px rgba(15, 23, 42, .1);
-  animation: pop .22s cubic-bezier(.2, .8, .2, 1);
+@media (prefers-reduced-motion: reduce) {
+  .panel, .user, .pilot { animation: none; }
+  .panel, .more svg { transition: none; }
 }
-.pilotHead { display: flex; align-items: center; gap: 8px; min-width: 0; margin-right: -6px; }
-.pilotMark {
-  flex: none; width: 24px; height: 24px; border-radius: 999px; display: grid; place-items: center;
-  color: var(--accent); background: var(--accent-soft);
-}
-.pilotMark[data-busy] { animation: breathe 1.2s ease-in-out infinite; }
-@keyframes breathe { 50% { box-shadow: 0 0 0 4px var(--accent-soft); } }
-.pilotName { flex: none; font-weight: 700; }
-.pilotAsk { flex: 1; min-width: 0; text-align: right; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* Steps come from the cam's caption (same component and look); the card only indents them under the mark. */
-.pilotSteps { padding-left: 32px; min-width: 0; }
-.reply { margin: 0; padding-left: 32px; font-size: 14px; font-weight: 500; line-height: 1.45; color: var(--ink); overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto; }
-.reply[data-error] { color: var(--warn); }
-.pilotFoot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-left: 32px; }
-.undo {
-  display: inline-flex; align-items: center; gap: 5px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
-  padding: 5px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--solid); color: var(--ink);
-}
-.undo:hover, .undo:focus-visible { border-color: var(--accent); color: var(--accent); outline: 0; }
-
-@media (prefers-reduced-motion: reduce) { .wrap, .done, .pilot { animation: none; } .pilotMark[data-busy] { animation: none; } .card { transition: none; } }
-@media (max-height: 640px) { .below { min-height: 0; } }
-@media (max-width: 560px) { .input { font-size: 15px; } }

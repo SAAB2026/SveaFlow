@@ -1,14 +1,17 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { create } from 'zustand';
-import { Building, Factory, Layers, PaintBucket, Plane, Warehouse, Wrench, Zap, type LucideIcon } from 'lucide-react';
+import { Building, Factory, Layers, Minus, PaintBucket, Plane, Plus, SquareParking, Warehouse, Wrench, Zap, type LucideIcon } from 'lucide-react';
 import { useStore, uid, type Op } from '../core/store';
+import { replaceProject } from './UndoToast';
 import { asSiteProject, buildingFootprint, resolvedBuildings } from '../core/site';
 import { footprint } from '../core/geometry';
 import { getAsset } from '../catalog/catalog';
-import { TEMPLATES, buildingFromTemplate } from '../data/templates';
+import { PARKING_DECKS, TEMPLATES, buildingFromTemplate } from '../data/templates';
+import { MAX_LEVELS, levelCount, levelHeight } from '../core/levels';
 import type { Building as BuildingT, BuildingDoc, BuildingKind, Project, Site, SiteElement, Vec2 } from '../core/types';
 import s from './TemplateGallery.module.css';
 import CloseButton from './CloseButton';
+import { useFocusTrap } from './useFocusTrap';
 
 // Template gallery: start a new site from a building template, or add a building to the current site.
 
@@ -23,6 +26,7 @@ export const openGallery = (mode: GalleryMode) => galleryStore.getState().set({ 
 
 export const KIND_ICON: Record<BuildingKind, LucideIcon> = {
   workshop: Wrench, assembly: Factory, warehouse: Warehouse, office: Building, paint: PaintBucket, utility: Zap, hangar: Plane, composite: Layers,
+  parking: SquareParking,
 };
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -94,8 +98,8 @@ const uniqueName = (names: string[], base: string) => {
 
 const templateOrBlank = (id: string) => (TEMPLATES.some(t => t.id === id) ? id : TEMPLATES[0]?.id ?? id);
 
-/** Add a building from a template next to the existing ones and step inside it. */
-export function addBuildingFromTemplate(templateId: string) {
+/** Add a building from a template next to the existing ones and step inside it. `levels` restacks a multi-deck one. */
+export function addBuildingFromTemplate(templateId: string, levels?: number) {
   const st = useStore.getState();
   const ops: Op[] = [];
   let p = st.project;
@@ -106,7 +110,7 @@ export function addBuildingFromTemplate(templateId: string) {
     ops.push({ t: 'setSite', site: wrapped.site }, { t: 'addBuilding', building: wrapped.buildings[0] }, { t: 'enterBuilding', id: wrapped.activeBuildingId });
     p = wrapped;
   }
-  const tpl = buildingFromTemplate(templateOrBlank(templateId), { x: 0, y: 0 });
+  const tpl = buildingFromTemplate(templateOrBlank(templateId), { x: 0, y: 0 }, { levels });
   const { origin, site } = findSpot(p, tpl.doc.hall.width, tpl.doc.hall.depth);
   const b: BuildingT = { ...tpl, id: uid('b'), name: uniqueName(p.buildings.map(x => x.name), tpl.name), origin, rotation: 0 };
   if (site !== p.site) ops.push({ t: 'setSite', site });
@@ -117,8 +121,8 @@ export function addBuildingFromTemplate(templateId: string) {
 }
 
 /** A fresh site: one building from a template inside a ring road with a gate. */
-export function createSiteProject(templateId = 'blank'): Project {
-  const tpl = buildingFromTemplate(templateOrBlank(templateId), { x: 12, y: 12 });
+export function createSiteProject(templateId = 'blank', levels?: number): Project {
+  const tpl = buildingFromTemplate(templateOrBlank(templateId), { x: 12, y: 12 }, { levels });
   const b: BuildingT = { ...tpl, id: 'b_main', origin: { x: 12, y: 12 }, rotation: 0 };
   const w = b.doc.hall.width, d = b.doc.hall.depth;
   const W = Math.max(120, Math.ceil(w + 60)), D = Math.max(80, Math.ceil(d + 36));
@@ -138,10 +142,8 @@ export function createSiteProject(templateId = 'blank'): Project {
   };
 }
 
-export function startNewSite(templateId = 'blank') {
-  const st = useStore.getState();
-  st.load(createSiteProject(templateId));
-  st.set({ started: true, view: 'orbit', intro: Date.now(), focus: null, modal: 'none', panel: 'none', placing: null });
+export function startNewSite(templateId = 'blank', levels?: number) {
+  replaceProject(createSiteProject(templateId, levels), { started: true, view: 'orbit', intro: Date.now(), focus: null, modal: 'none', panel: 'none', placing: null });
 }
 
 // ---- Isometric preview ----
@@ -201,6 +203,11 @@ function IsoPreview({ doc, accent }: { doc: BuildingDoc; accent: string }) {
           <polygon points={b.top} fill={b.fill} vectorEffect="non-scaling-stroke" />
         </g>
       ))}
+      {/* Decks above the ground floor */}
+      {Array.from({ length: levelCount(hall) - 1 }, (_, i) => {
+        const z = (i + 1) * levelHeight(hall) * (H / hall.height);
+        return <polygon key={i} points={pts([iso(0, 0, z), iso(W, 0, z), iso(W, D, z), iso(0, D, z)])} className={s.deck} vectorEffect="non-scaling-stroke" />;
+      })}
       {/* Front frame */}
       <polyline points={pts([iso(W, 0, H), iso(W, D, H), iso(0, D, H)])} fill="none" stroke={accent} strokeOpacity={0.45} strokeWidth={0.8} vectorEffect="non-scaling-stroke" />
       <polyline points={pts([iso(W, D, 0), iso(W, D, H)])} fill="none" stroke={accent} strokeOpacity={0.3} strokeWidth={0.8} strokeDasharray="2 2" vectorEffect="non-scaling-stroke" />
@@ -217,17 +224,19 @@ export default function TemplateGallery() {
   const dialog = useRef<HTMLDivElement>(null);
   const back = useRef<HTMLElement | null>(null);
 
+  const [decks, setDecks] = useState(PARKING_DECKS);
   const cards = useMemo(() => {
     if (!open) return [];
     const list = [...TEMPLATES].sort((a, b) => (a.id === 'blank' ? -1 : b.id === 'blank' ? 1 : 0));
     return list.map(t => {
       let doc: BuildingDoc | null = null, color = '#0b5fff';
-      try { const b = buildingFromTemplate(t.id, { x: 0, y: 0 }); doc = b.doc; color = b.color || color; } catch { /* preview unavailable */ }
+      try { const b = buildingFromTemplate(t.id, { x: 0, y: 0 }, { levels: decks }); doc = b.doc; color = b.color || color; } catch { /* preview unavailable */ }
       return { t, doc, color };
     });
-  }, [open]);
+  }, [open, decks]);
 
   const close = () => galleryStore.getState().set({ open: false });
+  useFocusTrap(dialog, open);
 
   useEffect(() => {
     if (!open) return;
@@ -244,8 +253,8 @@ export default function TemplateGallery() {
 
   const choose = (id: string) => {
     close();
-    if (mode === 'site') startNewSite(id);
-    else addBuildingFromTemplate(id);
+    if (mode === 'site') startNewSite(id, decks);
+    else addBuildingFromTemplate(id, decks);
   };
 
   const onGridKey = (e: React.KeyboardEvent) => {
@@ -276,9 +285,10 @@ export default function TemplateGallery() {
           {cards.map(({ t, doc, color }, i) => {
             const Icon = KIND_ICON[t.kind] ?? Building;
             const cls = hallClass(t.size.w, t.size.d);
-            return (
-              <button key={t.id} data-card className={s.card} style={{ animationDelay: `${Math.min(i, 8) * 30}ms` }} onClick={() => choose(t.id)}
-                aria-label={`${t.name}, ${t.size.w} by ${t.size.d} metres. ${t.description}`}>
+            const delay = `${Math.min(i, 8) * 30}ms`;
+            const card = (
+              <button key={t.id} data-card className={s.card} style={{ animationDelay: delay }} onClick={() => choose(t.id)}
+                aria-label={`${t.name}, ${t.size.w} by ${t.size.d} metres${doc && levelCount(doc.hall) > 1 ? `, ${decks} decks` : ''}. ${t.description}`}>
                 <span className={s.preview} style={{ '--tint': color } as React.CSSProperties}>
                   {doc ? <IsoPreview doc={doc} accent={color} /> : <Icon size={40} strokeWidth={1.2} aria-hidden />}
                 </span>
@@ -294,6 +304,22 @@ export default function TemplateGallery() {
                   )}
                 </span>
               </button>
+            );
+            // A multi-deck building picks its number of decks on the card.
+            if (!doc || levelCount(doc.hall) < 2) return card;
+            return (
+              <div key={t.id} className={s.cell}>
+                {card}
+                <span className={s.decks} role="group" aria-label={`Decks for ${t.name}`} style={{ animationDelay: delay }}>
+                  <button type="button" className={s.step} aria-label="Fewer decks" aria-disabled={decks <= 2} onClick={() => setDecks(d => Math.max(2, d - 1))}>
+                    <Minus size={13} aria-hidden />
+                  </button>
+                  <span className={s.deckCount} aria-live="polite">{decks} decks</span>
+                  <button type="button" className={s.step} aria-label="More decks" aria-disabled={decks >= MAX_LEVELS} onClick={() => setDecks(d => Math.min(MAX_LEVELS, d + 1))}>
+                    <Plus size={13} aria-hidden />
+                  </button>
+                </span>
+              </div>
             );
           })}
         </div>

@@ -8,10 +8,9 @@
 .pill { height: var(--h-control, 36px); margin: 0; padding: 0 3px; list-style: none; gap: 0; min-width: 0; pointer-events: auto; }
 .li { position: relative; display: flex; align-items: center; min-width: 0; }
 .li:first-child { flex: none; }
-/* Narrow screens: "Site" never shortens and the building name gives way before the room. */
+/* Narrow screens: "Site" never shortens; the room name gives way first, then the building name. */
 .li:nth-child(2) { flex: none; }
-.li:nth-child(3) { flex-shrink: 4; }
-.li:nth-child(4) { flex: none; }
+.li:nth-child(4) { flex-shrink: 100; }
 .enter { animation: crumbIn var(--med, 220ms) var(--ease, ease-out); }
 .sep { flex: none; color: var(--muted); opacity: .55; margin: 0 -1px; }
 

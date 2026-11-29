@@ -46,11 +46,17 @@ function SiteChip() {
   const set = useStore(s => s.set);
   return (
     <div className="site-status" role="status">
-      <span className="chip pill" title={`Routes ${word[st.routes]}`}>
+      <button
+        type="button"
+        className="chip pill"
+        title={`Routes ${word[st.routes]}`}
+        aria-pressed={showFlow}
+        onClick={() => set({ showFlow: !showFlow, animateFlow: !showFlow })}
+      >
         <span className="dot" style={{ background: dot[st.routes] }} aria-hidden />
         Routes
         <span className="sr-only">{word[st.routes]}</span>
-      </span>
+      </button>
       {st.crossings > 0 && (
         <button
           type="button"
@@ -87,9 +93,8 @@ export default function TopBar() {
   const w = useViewportWidth();
   // Wide: everything shows. Narrower: Present, then Share, then Ask move into the overflow menu.
   const showPresent = w >= 1480;
-  // The site chips (Routes, Crossings) make the cluster wider, so Share folds away earlier there.
-  const crossings = useStore(s => (s.view === 'site' ? siteStatus(s.project).crossings : 0));
-  const showShare = w >= (crossings > 0 ? 1560 : 1320);
+  // One threshold in every view, so Share stays where the hand expects it; the site chips are kept compact instead.
+  const showShare = w >= 1320;
   const showAsk = w >= 1100;
   const folded = { present: !showPresent, share: !showShare, ask: !showAsk };
   const ask = () => set({ modal: 'assistant' });

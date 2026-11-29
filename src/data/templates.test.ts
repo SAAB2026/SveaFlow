@@ -22,9 +22,9 @@ function band(a: Vec2, b: Vec2, width: number): Vec2[] {
 }
 
 describe('building templates', () => {
-  it('have unique ids and the six expected kinds of building', () => {
+  it('have unique ids and the seven expected kinds of building', () => {
     expect(unique(TEMPLATES.map(t => t.id))).toBe(true);
-    expect(TEMPLATES.map(t => t.id).sort()).toEqual(['assembly', 'blank', 'machining', 'office', 'paint', 'warehouse']);
+    expect(TEMPLATES.map(t => t.id).sort()).toEqual(['assembly', 'blank', 'machining', 'office', 'paint', 'parking', 'warehouse']);
   });
 
   it('give each new building a fresh id and its own copy of the contents', () => {

@@ -1,6 +1,8 @@
 import Anthropic from '@anthropic-ai/sdk';
+import type { BrainMessage } from '../../src/jarvis/contract.js';
 import { streamClaude, type Meter } from './claude.js';
-import { pickTier, TIERS, type JarvisConfig } from './config.js';
+import { flatten } from './conversation.js';
+import { TIERS, type JarvisConfig, type Tier } from './config.js';
 import type { Guards } from './guards.js';
 import { linkSignals, type Emit } from './http.js';
 import { runNebius } from './nebius.js';
@@ -10,8 +12,9 @@ export const FIRST_TOKEN_MS = 6000;
 /** The whole request ends inside this window, so the caller gets a closing event before the host's 60 s limit. */
 export const BRAIN_DEADLINE_MS = 50_000;
 const CLAUDE_AUTH_BACKOFF_MS = 10 * 60_000;
-/** Line between the layout and the per-turn lines of a state summary (LIVE in core/summary.ts). */
-const LIVE_MARK = '\n@@live\n';
+
+/** One round of a spoken request: the checked conversation, its tier, and 1 for a new request or 2+ after tool results. */
+export interface BrainInput { messages: BrainMessage[]; tier: Tier; round: number }
 
 export interface BrainDeps {
   cfg: JarvisConfig;
@@ -35,20 +38,25 @@ export function brainProvider(cfg: JarvisConfig, health: BrainDeps['health'], no
 const statusOf = (err: unknown) =>
   err instanceof Anthropic.APIError ? String(err.status ?? 'network') : (err as { status?: number })?.status ?? (err as Error)?.name ?? 'error';
 
-/** One spoken request: Claude first, Nebius when Claude is missing, fails, or is slow to start. */
-export async function runBrain(text: string, state: string, emit: Emit, signal: AbortSignal, deps: BrainDeps, context = ''): Promise<void> {
+/**
+ * One round: Claude first; Nebius when Claude is missing, fails, or is slow to start, but only on a new request,
+ * since the backup cannot read tool results and would repeat the work.
+ */
+export async function runBrain(input: BrainInput, emit: Emit, signal: AbortSignal, deps: BrainDeps): Promise<void> {
   // `signal` aborts when the caller goes away; `work` also aborts at the deadline, which still ends with an error event.
   const deadline = linkSignals(signal);
   const timer = setTimeout(() => deadline.abort(), deps.deadlineMs ?? BRAIN_DEADLINE_MS);
   try {
-    await brainTurn(text, state, emit, signal, deadline.signal, deps, context);
+    await brainTurn(input, emit, signal, deadline.signal, deps);
   } finally {
     clearTimeout(timer);
   }
 }
 
-async function brainTurn(text: string, state: string, emit: Emit, signal: AbortSignal, work: AbortSignal, deps: BrainDeps, context: string): Promise<void> {
+async function brainTurn(input: BrainInput, emit: Emit, signal: AbortSignal, work: AbortSignal, deps: BrainDeps): Promise<void> {
   const { cfg, guards, log, now } = deps;
+  const { messages, tier, round } = input;
+  const backup = round === 1 ? cfg.nebiusKey : null;
   const t0 = now();
   let emitted = 0;
   const out: Emit = e => {
@@ -56,21 +64,14 @@ async function brainTurn(text: string, state: string, emit: Emit, signal: AbortS
     emit(e);
   };
   const firstTokenMs = deps.firstTokenMs ?? FIRST_TOKEN_MS;
-  // The client sends the layout, a marker line, then the per-turn lines: the layout part is cached.
-  const cut = state.indexOf(LIVE_MARK);
-  const layout = cut >= 0 ? state.slice(0, cut).trim() : '';
-  const live = (cut >= 0 ? state.slice(cut + LIVE_MARK.length) : state).trim();
-  const stable = layout ? `Layout:\n${layout}` : '';
-  const userContent = `${layout ? 'Now' : 'State summary'}:\n${live || '(none)'}\n\nRequest: ${text}`;
-  const tier = pickTier(text);
-  const tryClaude = !!cfg.anthropicKey && (deps.health.claudeDownUntil <= now() || !cfg.nebiusKey);
+  const tryClaude = !!cfg.anthropicKey && (deps.health.claudeDownUntil <= now() || !backup);
 
   if (tryClaude && cfg.anthropicKey) {
     const meter: Meter = { usd: 0 };
     const ctl = linkSignals(work);
     let firstAt = 0;
     let timedOut = false;
-    const timer = cfg.nebiusKey
+    const timer = backup
       ? setTimeout(() => {
           if (!firstAt) {
             timedOut = true;
@@ -82,9 +83,7 @@ async function brainTurn(text: string, state: string, emit: Emit, signal: AbortS
       const r = await streamClaude({
         apiKey: cfg.anthropicKey,
         fetch: deps.fetch,
-        userContent,
-        context,
-        stable,
+        messages,
         tier,
         emit: out,
         signal: ctl.signal,
@@ -97,14 +96,15 @@ async function brainTurn(text: string, state: string, emit: Emit, signal: AbortS
       });
       guards.addSpend(meter.usd);
       if (r.stopReason === 'refusal') {
-        log(`brain claude refusal first=${firstAt ? firstAt - t0 : -1}ms total=${now() - t0}ms`);
-        if (emitted > 0 || !cfg.nebiusKey) {
+        log(`brain claude refusal round=${round} first=${firstAt ? firstAt - t0 : -1}ms total=${now() - t0}ms`);
+        if (emitted > 0 || !backup) {
           out({ type: 'error', message: 'Request declined.' });
           return;
         }
       } else {
-        log(`brain claude ok tier=${tier} effort=${TIERS[tier].effort} first=${firstAt - t0}ms total=${now() - t0}ms stop=${r.stopReason}`);
-        out({ type: 'done', ms: now() - t0, model: r.model, costUsd: round(meter.usd) });
+        log(`brain claude ok tier=${tier} effort=${TIERS[tier].effort} round=${round} messages=${messages.length} first=${firstAt - t0}ms total=${now() - t0}ms stop=${r.stopReason} usd=${meter.usd.toFixed(4)}`);
+        out({ type: 'turn', content: r.content, stop: r.stopReason });
+        out({ type: 'done', ms: now() - t0, model: r.model, costUsd: usd(meter.usd) });
         return;
       }
     } catch (err) {
@@ -114,7 +114,7 @@ async function brainTurn(text: string, state: string, emit: Emit, signal: AbortS
         deps.health.claudeDownUntil = now() + CLAUDE_AUTH_BACKOFF_MS;
       }
       log(timedOut ? `brain claude no first token in ${firstTokenMs}ms` : work.aborted ? `brain claude over deadline after ${now() - t0}ms` : `brain claude failed ${statusOf(err)} after ${now() - t0}ms`);
-      if (emitted > 0 || !cfg.nebiusKey) {
+      if (emitted > 0 || !backup) {
         out({ type: 'error', message: 'Brain unavailable.' });
         return;
       }
@@ -123,22 +123,18 @@ async function brainTurn(text: string, state: string, emit: Emit, signal: AbortS
     }
   }
 
-  if (!cfg.nebiusKey) {
-    out({ type: 'error', message: 'Brain not configured.' });
-    return;
-  }
-  if (work.aborted) {
+  if (!backup || work.aborted) {
     out({ type: 'error', message: 'Brain unavailable.' });
     return;
   }
   const meter: Meter = { usd: 0 };
   try {
     const r = await runNebius({
-      apiKey: cfg.nebiusKey,
+      apiKey: backup,
       base: cfg.nebiusBase,
       model: cfg.nebiusModel,
       fetch: deps.fetch,
-      userContent: [context, stable, userContent].filter(Boolean).join('\n\n'),
+      userContent: flatten(messages),
       emit: out,
       signal: work,
       meter,
@@ -146,7 +142,7 @@ async function brainTurn(text: string, state: string, emit: Emit, signal: AbortS
     });
     guards.addSpend(meter.usd);
     log(`brain nebius ok total=${now() - t0}ms`);
-    out({ type: 'done', ms: now() - t0, model: r.model, costUsd: round(meter.usd) });
+    out({ type: 'done', ms: now() - t0, model: r.model, costUsd: usd(meter.usd) });
   } catch (err) {
     guards.addSpend(meter.usd);
     if (signal.aborted) return;
@@ -155,4 +151,4 @@ async function brainTurn(text: string, state: string, emit: Emit, signal: AbortS
   }
 }
 
-const round = (usd: number) => Math.round(usd * 1e6) / 1e6;
+const usd = (v: number) => Math.round(v * 1e6) / 1e6;

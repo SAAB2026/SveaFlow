@@ -4,6 +4,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { Billboard, Html, Text } from '@react-three/drei';
 import { useStore } from '../core/store';
 import { footprint, bounds, rad, toPlan } from '../core/geometry';
+import { activeDeck, deckFrame, elevationFor } from '../core/levels';
 import type { Hall, Item, Vec2, Zone } from '../core/types';
 import { patchLookFlat } from './look/patchLook';
 import { useLens } from './look/lensStore';
@@ -119,9 +120,8 @@ const tmpV = new THREE.Vector3();
 const BADGE_PX = 10; // disc radius in screen pixels
 
 /** Billboard disc with a cross (blocked) or an exclamation mark (tight), kept at a steady screen size. */
-function Badge({ item, status, dark }: { item: Item; status: Exclude<Status, 'ok'>; dark: boolean }) {
+export function StatusMark({ position, status, dark }: { position: [number, number, number]; status: Exclude<Status, 'ok'>; dark: boolean }) {
   const ref = useRef<THREE.Group>(null);
-  const b = bounds(footprint(item));
   useFrame(({ camera, size }) => {
     const g = ref.current;
     if (!g) return;
@@ -138,8 +138,7 @@ function Badge({ item, status, dark }: { item: Item; status: Exclude<Status, 'ok
     <meshBasicMaterial color={color} depthTest={false} depthWrite={false} transparent toneMapped={false} />
   );
   return (
-    // Beside the item at mid-height, so the floating name tag above it never covers the badge.
-    <Billboard position={[b.x1 + 0.2, item.elevation + item.size.h * 0.55, (b.y0 + b.y1) / 2]}>
+    <Billboard position={position}>
       <group ref={ref}>
         <mesh renderOrder={30} raycast={noRaycast}><circleGeometry args={[1.22, 28]} />{mat(dark ? '#161b24' : '#ffffff')}</mesh>
         <mesh renderOrder={31} raycast={noRaycast}><circleGeometry args={[1, 28]} />{mat(STATUS_COLOR[status])}</mesh>
@@ -157,6 +156,12 @@ function Badge({ item, status, dark }: { item: Item; status: Exclude<Status, 'ok
       </group>
     </Billboard>
   );
+}
+
+/** Status mark of an item: beside it at mid-height, so the floating name tag above it never covers the mark. */
+function Badge({ item, status, dark }: { item: Item; status: Exclude<Status, 'ok'>; dark: boolean }) {
+  const b = bounds(footprint(item));
+  return <StatusMark position={[b.x1 + 0.2, item.elevation + item.size.h * 0.55, (b.y0 + b.y1) / 2]} status={status} dark={dark} />;
 }
 
 /* Plan labels: solid pills sized in screen pixels, placed outside small footprints with a greedy collision pass. */
@@ -276,7 +281,7 @@ function PlanLabels({ labels, mpp, dark }: { labels: PlanLabel[]; mpp: number; d
   );
 }
 
-const pillStyle = (dark: boolean): CSSProperties => ({
+export const pillStyle = (dark: boolean): CSSProperties => ({
   display: 'flex', alignItems: 'center', gap: 6, padding: '3px 9px 3px 3px', borderRadius: 999,
   background: dark ? '#161b24' : '#ffffff', color: dark ? '#e6e9ef' : '#0f172a',
   border: `1px solid ${dark ? 'rgba(255,255,255,.1)' : 'rgba(15,23,42,.08)'}`,
@@ -361,7 +366,12 @@ type Bands = Record<Status, { fill: number[]; edge: number[] }>;
 const BAND_Y = 0.03;
 
 export default function Overlays() {
-  const project = useStore(s => s.project);
+  const full = useStore(s => s.project);
+  const deck = useStore(activeDeck);
+  // Floor overlays speak for the deck in view: in a multi-deck building, its items, drawn on its floor.
+  // Tags and badges float at each item's own height.
+  const project = useMemo(() => deckFrame(full, deck), [full, deck]);
+  const deckY = elevationFor(deck, full.hall);
   const selection = useStore(s => s.selection);
   const hover = useStore(s => s.hover);
   const xray = useStore(s => s.xray);
@@ -393,8 +403,10 @@ export default function Overlays() {
   const labels = useMemo(() => (showLabels ? layoutLabels(project.items, project.zones, project.hall, mpp) : []),
     [showLabels, project.items, project.zones, project.hall, mpp]);
 
-  const byId = useMemo(() => new Map(project.items.map(i => [i.id, i])), [project.items]);
+  const byId = useMemo(() => new Map(full.items.map(i => [i.id, i])), [full.items]);
   const sel = useMemo(() => selection.map(id => byId.get(id)).filter(Boolean) as Item[], [selection, byId]);
+  const onDeck = useMemo(() => new Map(project.items.map(i => [i.id, i])), [project.items]);
+  const deckSel = useMemo(() => selection.map(id => onDeck.get(id)).filter(Boolean) as Item[], [selection, onDeck]);
   const statuses = useMemo(() => allStatuses(project, conflicts), [project, conflicts]);
 
   const pills = useMemo(() => {
@@ -412,7 +424,7 @@ export default function Overlays() {
     return labels.filter(l => !tagged.has(l.id));
   }, [labels, pills]);
 
-  const selSegs = useMemo(() => outlineSegs(sel.map(i => footprint(i)), 0.02), [sel]);
+  const selSegs = useMemo(() => outlineSegs(deckSel.map(i => footprint(i)), 0.02), [deckSel]);
 
   // Calm by default: only tight and blocked items get a halo.
   const halos = useMemo(() => {
@@ -439,7 +451,7 @@ export default function Overlays() {
 
   // Access zones: every item in X-ray, otherwise the selected (or carried) items.
   const bands = useMemo<Bands | null>(() => {
-    const items = xray ? project.items : sel.length <= MAX_BANDS ? sel : [];
+    const items = xray ? project.items : deckSel.length <= MAX_BANDS ? deckSel : [];
     if (!items.length) return null;
     const out: Bands = { ok: { fill: [], edge: [] }, tight: { fill: [], edge: [] }, blocked: { fill: [], edge: [] } };
     for (const it of items) {
@@ -449,7 +461,7 @@ export default function Overlays() {
       }
     }
     return out;
-  }, [xray, project, sel]);
+  }, [xray, project, deckSel]);
 
   // Corridors only speak up where equipment narrows them.
   const stretches = useMemo(() => {
@@ -484,46 +496,48 @@ export default function Overlays() {
 
   return (
     <group>
-      {showLabels && <PlanLabels labels={visibleLabels} mpp={mpp} dark={dark} />}
-      <DimsLayer labels={showLabels ? visibleLabels : NO_LABELS} dark={dark} />
       {view !== 'walk' && pills.map(p => <Pill key={p.item.id} item={p.item} selected={p.selected} named={p.named} dark={dark} plan={plan} />)}
       {view !== 'walk' && peekId && peekId === hover && !busy && !selection.includes(peekId) && !document.body.dataset.presenting && byId.get(peekId) && (
         <HoverPeek key={peekId} item={byId.get(peekId)!} status={statuses.get(peekId)} dark={dark} plan={plan} />
       )}
       {view !== 'walk' && badges.map(b => <Badge key={b.item.id} item={b.item} status={b.status} dark={dark} />)}
 
-      <Lines segs={selSegs} color={ACCENT} opacity={0.75} onTop lens />
+      <group position-y={deckY}>
+        {showLabels && <PlanLabels labels={visibleLabels} mpp={mpp} dark={dark} />}
+        <DimsLayer project={project} labels={showLabels ? visibleLabels : NO_LABELS} dark={dark} />
+        <Lines segs={selSegs} color={ACCENT} opacity={0.75} onTop lens />
 
-      <Halos items={halos.tight} color={STATUS_COLOR.tight} opacity={0.95} />
-      <Halos items={halos.blocked} color={STATUS_COLOR.blocked} opacity={0.95} />
+        <Halos items={halos.tight} color={STATUS_COLOR.tight} opacity={0.95} />
+        <Halos items={halos.blocked} color={STATUS_COLOR.blocked} opacity={0.95} />
 
-      <Tris pos={stretches.tight.fill} color={STATUS_COLOR.tight} opacity={0.26} order={4} />
-      <Tris pos={stretches.blocked.fill} color={STATUS_COLOR.blocked} opacity={0.3} order={4} />
-      <Lines segs={stretches.tight.edge} color={STATUS_COLOR.tight} opacity={0.8} />
-      <Lines segs={stretches.blocked.edge} color={STATUS_COLOR.blocked} opacity={0.85} />
+        <Tris pos={stretches.tight.fill} color={STATUS_COLOR.tight} opacity={0.26} order={4} />
+        <Tris pos={stretches.blocked.fill} color={STATUS_COLOR.blocked} opacity={0.3} order={4} />
+        <Lines segs={stretches.tight.edge} color={STATUS_COLOR.tight} opacity={0.8} />
+        <Lines segs={stretches.blocked.edge} color={STATUS_COLOR.blocked} opacity={0.85} />
 
-      {bands && (
-        <>
-          <Tris pos={bands.ok.fill} color={STATUS_COLOR.ok} opacity={okFill} order={3} />
-          <Tris pos={bands.tight.fill} color={STATUS_COLOR.tight} opacity={0.32} order={3} />
-          <Tris pos={bands.blocked.fill} color={STATUS_COLOR.blocked} opacity={0.36} order={3} />
-          <Lines segs={bands.tight.edge} color={STATUS_COLOR.tight} opacity={0.7} />
-          <Lines segs={bands.blocked.edge} color={STATUS_COLOR.blocked} opacity={0.75} />
-        </>
-      )}
+        {bands && (
+          <>
+            <Tris pos={bands.ok.fill} color={STATUS_COLOR.ok} opacity={okFill} order={3} />
+            <Tris pos={bands.tight.fill} color={STATUS_COLOR.tight} opacity={0.32} order={3} />
+            <Tris pos={bands.blocked.fill} color={STATUS_COLOR.blocked} opacity={0.36} order={3} />
+            <Lines segs={bands.tight.edge} color={STATUS_COLOR.tight} opacity={0.7} />
+            <Lines segs={bands.blocked.edge} color={STATUS_COLOR.blocked} opacity={0.75} />
+          </>
+        )}
 
-      {reach && (
-        <>
-          {reach.circles.map((c, k) => (
-            <mesh key={k} position={[c.c.x, 0.035, c.c.y]} rotation-x={-Math.PI / 2} renderOrder={1} raycast={noRaycast}>
-              <circleGeometry args={[c.r, 48]} />
-              <meshBasicMaterial color={ACCENT} transparent opacity={0.08} depthWrite={false} toneMapped={false}
-                ref={(m: THREE.MeshBasicMaterial | null) => { if (m) patchLookFlat(m); }} />
-            </mesh>
-          ))}
-          <Lines segs={reach.segs} color={ACCENT} opacity={0.7} lens />
-        </>
-      )}
+        {reach && (
+          <>
+            {reach.circles.map((c, k) => (
+              <mesh key={k} position={[c.c.x, 0.035, c.c.y]} rotation-x={-Math.PI / 2} renderOrder={1} raycast={noRaycast}>
+                <circleGeometry args={[c.r, 48]} />
+                <meshBasicMaterial color={ACCENT} transparent opacity={0.08} depthWrite={false} toneMapped={false}
+                  ref={(m: THREE.MeshBasicMaterial | null) => { if (m) patchLookFlat(m); }} />
+              </mesh>
+            ))}
+            <Lines segs={reach.segs} color={ACCENT} opacity={0.7} lens />
+          </>
+        )}
+      </group>
     </group>
   );
 }

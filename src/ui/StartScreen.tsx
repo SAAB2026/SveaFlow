@@ -7,8 +7,10 @@ import { sampleSite } from '../data/sampleSite';
 import { PRESETS } from '../data/presets';
 import { startTour } from '../render/Tour';
 import { loadPreset } from './PresetGallery';
+import { openFromFile } from './ProjectMenu';
 import type { Project } from '../core/types';
 import s from './StartScreen.module.css';
+import { useFocusTrap } from './useFocusTrap';
 
 const clampDim = (v: number) => Math.min(200, Math.max(4, Number.isFinite(v) ? v : 4));
 
@@ -54,14 +56,7 @@ export default function StartScreen() {
 
   // Keyboard focus starts here and stays inside the page while it is open.
   useEffect(() => { if (!started) root.current?.focus({ preventScroll: true }); }, [started]);
-  const trapTab = (e: React.KeyboardEvent) => {
-    if (e.key !== 'Tab' || !root.current) return;
-    const list = [...root.current.querySelectorAll<HTMLElement>('button:not([tabindex="-1"]), input')];
-    if (!list.length) return;
-    const first = list[0], last = list[list.length - 1], at = document.activeElement;
-    if (e.shiftKey && (at === first || at === root.current)) { e.preventDefault(); last.focus(); }
-    else if (!e.shiftKey && at === last) { e.preventDefault(); first.focus(); }
-  };
+  useFocusTrap(root, !started);
 
   useEffect(() => {
     if (started) return;
@@ -81,7 +76,7 @@ export default function StartScreen() {
   return (
     <div
       className={`${s.root} ${started ? s.out : ''}`}
-      ref={root} tabIndex={-1} onKeyDown={trapTab}
+      ref={root} tabIndex={-1}
       role="dialog" aria-modal="true" aria-labelledby="ss-title"
       onTransitionEnd={e => { if (started && e.target === e.currentTarget) setGone(true); }}
     >
@@ -106,6 +101,8 @@ export default function StartScreen() {
             <button className={s.link} onClick={() => setBlank(b => !b)} aria-expanded={blank}>Blank hall</button>
             <span aria-hidden="true" className={s.dot} />
             <button className={s.link} onClick={fromDrawing}>Import drawing</button>
+            <span aria-hidden="true" className={s.dot} />
+            <button className={s.link} onClick={() => void openFromFile()}>Open…</button>
           </div>
 
           {blank && (

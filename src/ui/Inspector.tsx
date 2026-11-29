@@ -327,13 +327,12 @@ function Single({ item }: { item: Item }) {
         {st.reasons.map(r => (
           <span key={r} className={s.tag} style={{ ['--c' as string]: STATUS_COLOR[REASON_STATUS[r]] }}>{REASON_LABEL[r]}</span>
         ))}
-        <span className={s.src} title={item.provenance.note ?? item.provenance.file}>{SOURCE[item.provenance.source]}</span>
+        <span className={s.src} title={item.provenance.note ?? item.provenance.file ?? `Size from ${SOURCE[item.provenance.source].toLowerCase()}`}>{SOURCE[item.provenance.source]}</span>
       </div>
       <Actions items={[item]} />
       <button className={s.more} aria-expanded={open} onClick={() => setOpen(o => !o)}>
         Details <ChevronDown size={14} className={open ? s.flip : ''} />
       </button>
-      <Work item={item} />
       {open && (
         <div className={s.details}>
           <div className={s.meta}>{item.size.w.toFixed(2)} × {item.size.d.toFixed(2)} × {item.size.h.toFixed(2)} m · {(item.size.w * item.size.d).toFixed(1)} m²</div>
@@ -363,6 +362,13 @@ function Single({ item }: { item: Item }) {
               <Num label="H" value={item.size.h} min={0.05} onCommit={v => setSize('h', v)} />
             </div>
           )}
+          {!item.locked && (
+            <div className={s.grid3}>
+              <Num label="X" value={item.position.x} step={0.1} onCommit={v => patch({ position: { ...item.position, x: v } }, 'Move')} />
+              <Num label="Y" value={item.position.y} step={0.1} onCommit={v => patch({ position: { ...item.position, y: v } }, 'Move')} />
+              <Num label="Angle" value={item.rotation} step={15} onCommit={v => patch({ rotation: ((v % 360) + 360) % 360 }, 'Rotate')} />
+            </div>
+          )}
           <div className={s.line}>
             <span className={s.lab}>Operators</span>
             <span className={s.step}>
@@ -373,6 +379,7 @@ function Single({ item }: { item: Item }) {
           </div>
         </div>
       )}
+      <Work item={item} />
     </>
   );
 }

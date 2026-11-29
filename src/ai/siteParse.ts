@@ -43,6 +43,16 @@ function templateIn(t: string): (typeof KINDS)[number] | undefined {
   return best?.k;
 }
 
+/** Words that may stand between the verb and the building it adds: "a new", "another big empty", "a 30 x 20 m". */
+const LEAD_IN = /^(?:(?:should|would|could|can|shall|do|does|to|i|we|you|me|us|a|an|the|another|new|second|third|one|more|extra|small|smaller|big|bigger|large|larger|wide|empty|en|ett|ny|nytt|\d+(?:\.\d+)?|m|x|by|metres?|meters?)\s+)*/;
+
+/** The kind's word is the first thing after the verb, so the request adds that building. */
+function objectIs(k: (typeof KINDS)[number], afterVerb: string): boolean {
+  const rest = afterVerb.trim().replace(LEAD_IN, '');
+  const m = k.re.exec(rest);
+  return !!m && m.index === 0;
+}
+
 /** An existing building named in the phrase: full name first, then its kind. */
 export function resolveBuilding(phrase: string, p: Project): Building | undefined {
   const t = norm(phrase);
@@ -169,12 +179,14 @@ export function parseSite(text: string, p: Project, view?: ViewMode): Intent | n
   }
 
   // Add a building, or ask where one should go.
-  if (/\b(add|place|put|build|fit|insert|new|where|bygg|lägg|placera)\b/.test(t)) {
+  const verb = /\b(add|place|put|build|fit|insert|new|where|bygg|lägg|placera)\b/.exec(t);
+  if (verb) {
     const c = CONNECT.exec(t);
     const subj = c ? t.slice(0, c.index) : t;
     const obj = c ? t.slice(c.index + c[0].length) : '';
     const k = templateIn(subj);
-    if (!k) return null;
+    // The building is what is added: "put a jet on the office roof" adds a jet, not an office.
+    if (!k || !objectIs(k, t.slice(verb.index + verb[0].length))) return null;
     // "add a hall" in a building means a zone, not a new building: only at the site or with a clear building word.
     if (!atSite && k.template === 'blank' && !/building|byggnad/.test(subj)) return null;
     const target = obj.trim() ? resolveSiteTarget(obj, p) : undefined;
