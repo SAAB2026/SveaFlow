@@ -18,14 +18,8 @@ A pilot you can talk or type to does the heavy lifting, from nudging one machine
 | Inside a building | Blueprint lens |
 | --- | --- |
 | ![The machining workshop in 3D](docs/hall.png) | ![The same workshop under the Blueprint lens](docs/blueprint.png) |
-| **Multi-deck parking garage** | **500 aircraft at scale** |
-| ![A five-deck parking garage cut at deck 3, with cars parked in its bays](docs/garage.png) | ![The top deck of an eight-deck garage holding 500 complete aircraft](docs/aircraft.png) |
-| **Conversation with the pilot** | **Status lens** |
-| ![The pilot building a garage for 500 jets, with his finished steps listed in the conversation panel](docs/assistant.png) | ![The machining workshop under the Status lens, with Ready, Tight and Blocked colours](docs/status.png) |
 | **Supplied CAD, made light** | **An aircraft taking shape** |
-| ![Three supplied STEP models shrinking from 39.0 MB to 4.5 MB of placeable web models, 88% smaller](docs/cad.png) | ![The final assembly line, where the aircraft grows station by station from a fuselage on its jig to a finished jet](docs/assembly.png) |
-| **Alternatives to compare** | **Day reel and sunlight** |
-| ![Three placement alternatives for a workbench, each with its status, ready to apply](docs/alternatives.png) | ![The compound at noon in the day reel, with sunlight and building shadows following the clock](docs/daylight.png) |
+| ![Three supplied STEP models shrinking from 39.0 MB to 4.5 MB of placeable web models, 88% smaller](docs/cad.png) | ![The final assembly line, with a finished jet in front and the aircraft taking shape station by station behind it](docs/assembly.png) |
 
 ## Features
 
