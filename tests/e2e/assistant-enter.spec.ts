@@ -30,15 +30,20 @@ test('Enter sends the typed text, never the suggestion under the pointer', async
   const chat = page.getByRole('dialog', { name: 'Pilot conversation' });
   const box = chat.getByRole('combobox', { name: 'Ask the pilot' });
   await expect(box).toBeFocused();
-  const typed = 'airfield with 500 jets';
+  const typed = 'place work';
   await box.fill(typed);
   const options = chat.getByRole('option');
   await expect(options.first()).toBeVisible();
   // The pointer rests on a suggestion: it lights up, but Enter still sends the typed line.
   await options.first().hover();
   await box.press('Enter');
-  await expect.poll(() => asked.length).toBe(1);
-  expect(asked[0]).toBe(typed);
+  // The conversation records exactly the typed line (layout requests may be answered by the planner, not the brain).
+  const lastAsked = () => page.evaluate(() => {
+    const turns = (window as unknown as { __jarvis: { getState: () => { turns: { role: string; text: string }[] } } }).__jarvis.getState().turns;
+    return [...turns].reverse().find(t => t.role === 'user')?.text ?? null;
+  });
+  await expect.poll(lastAsked).toBe(typed);
+  expect(asked.every(q => q === typed)).toBe(true);
   expect(await projectName()).toBe(before);
   await expect(chat.getByRole('option', { selected: true })).toHaveCount(0);
 });

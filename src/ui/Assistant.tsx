@@ -16,6 +16,7 @@ import { MODE_LINE, Progress, Steps, StopButton, useBusy, useMode, type ShownSte
 import { useCamSpot } from '../jarvis/ui/camSpot';
 import CloseButton from './CloseButton';
 import { useHandoff, clearHandoff, useAskCard } from './handoff';
+import { Alternatives, cycle, offer, plan, useOffers } from './Alternatives';
 import s from './Assistant.module.css';
 
 // The conversation with the pilot, opened with / (or Ask) beside his cam. Typed and spoken requests go to the same
@@ -146,6 +147,7 @@ function Conversation() {
   const view = useStore(st => st.view);
   const theme = useStore(st => st.theme);
   const turns = useJarvis(j => j.turns);
+  const offers = useOffers(st => st.byTurn);
   const phase = useJarvis(j => j.phase);
   const partial = useJarvis(j => j.partial);
   const smart = useJarvis(j => j.smart);
@@ -217,8 +219,9 @@ function Conversation() {
     setText('');
     setSel(-1);
     pinned.current = true;
-    ask(query);
     input.current?.focus();
+    // A layout request the planner can place comes back as alternatives to pick from; the rest go to the pilot.
+    plan(query).then(planned => (planned ? offer(planned) : ask(query)), () => ask(query));
   };
 
   const pick = (sg: Suggestion) => {
@@ -246,6 +249,12 @@ function Conversation() {
         const sg = suggestions[Math.max(0, sel)];
         setText(sg.place ? `Go to ${sg.label}` : sg.phrase);
       }
+      return;
+    }
+    // On an empty line the arrows walk the latest request's alternatives, if it has any on show.
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !text && lastPilot > lastUser
+      && cycle(turns[lastPilot].id, e.key === 'ArrowDown' ? 1 : -1)) {
+      e.preventDefault();
       return;
     }
     // Up on an empty line brings back the last thing typed.
@@ -277,10 +286,11 @@ function Conversation() {
           {turns.map((t, k) => {
             if (t.role === 'user') return <UserLine key={t.id} turn={t} />;
             const latest = k === lastPilot && lastPilot > lastUser;
+            const asked = turns.slice(0, k).findLast(u => u.role === 'user');
+            if (offers[t.id]) return <OfferLine key={t.id} turn={t} latest={latest} asked={asked} onSend={send} />;
             // A pilot line opens with the request and fills as he works.
             if (latest && busy && !t.text && !t.steps.length) return null;
-            return <PilotLine key={t.id} turn={t} latest={latest} running={busy && latest}
-              asked={turns.slice(0, k).findLast(u => u.role === 'user')} onSend={send} />;
+            return <PilotLine key={t.id} turn={t} latest={latest} running={busy && latest} asked={asked} onSend={send} />;
           })}
           {live && <li className={s.user} data-live=""><p className={s.userText}><span className="sr-only">Hearing: </span>{partial}</p></li>}
           {busy && !answered && (
@@ -379,6 +389,18 @@ function PilotLine({ turn, latest, running, asked, onSend }: {
       {/* Every finished request ends in words; one that ended without them was stopped. */}
       {stopped && <p className={s.stopped}>Stopped</p>}
       {latest && !running && <Follow asked={asked} near={near} onSend={onSend} />}
+    </li>
+  );
+}
+
+/** A layout request answered with alternatives to pick from; once one is applied, one undo takes it back. */
+function OfferLine({ turn, latest, asked, onSend }: { turn: Turn; latest: boolean; asked?: Turn; onSend: (q: string) => void }) {
+  const applied = useOffers(st => st.byTurn[turn.id]?.applied);
+  return (
+    <li className={s.pilot}>
+      <span className="sr-only">Pilot: </span>
+      <Alternatives turn={turn.id} latest={latest} onReplan={onSend} />
+      {latest && applied && <Follow key={applied} asked={asked} near={[]} onSend={onSend} />}
     </li>
   );
 }
