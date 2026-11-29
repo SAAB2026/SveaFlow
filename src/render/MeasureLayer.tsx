@@ -164,7 +164,7 @@ function CommentPins({ flash }: { flash: string | null }) {
             {shown && (
               <Html position={[0, 0.95, 0]} center zIndexRange={[30, 20]} style={{ pointerEvents: 'auto' }}>
                 <div style={bubble} onPointerEnter={() => setHov(c.id)} onPointerLeave={() => setHov(h => (h === c.id ? null : h))}>
-                  <span style={{ display: 'flex', flexDirection: 'column', maxWidth: 200 }}>
+                  <span style={{ display: 'flex', flexDirection: 'column', width: 'max-content', maxWidth: 220 }}>
                     <span style={{ whiteSpace: 'pre-wrap' }}>{c.text}</span>
                     <span style={{ fontSize: 11, color: '#64748b' }}>{ago(c.createdAt)}</span>
                   </span>

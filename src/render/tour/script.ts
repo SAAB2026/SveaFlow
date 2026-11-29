@@ -135,9 +135,8 @@ export function buildScript(ctx: ScriptCtx): Chapter[] {
   ] });
 
   chapters.push({ label: 'The pilot lays it out', ms: 7000, steps: [
-    { at: 0, run: () => {
-      const pick = pickAsk();
-      if (!pick) return;
+    { at: 0, run: () => void pickAsk().then(pick => {
+      if (!pick || !ctx.alive()) return;
       ctx.card({ kind: 'pilot', ask: pick.ask, reply: '' });
       playGesture('think', null);
       ctx.pilot(new Promise<PilotRun | null>(resolve => {
@@ -150,7 +149,7 @@ export function buildScript(ctx: ScriptCtx): Chapter[] {
           }, () => resolve(null));
         }, 1200);
       }));
-    } },
+    }) },
   ] });
 
   chapters.push({ label: 'Walk the floor', ms: 7500, steps: [

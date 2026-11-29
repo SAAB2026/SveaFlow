@@ -23,6 +23,12 @@ function fnOf(e: Thrown): string | undefined {
   return m?.[1];
 }
 
+function thrownText(v: unknown): string {
+  let s: string;
+  try { s = JSON.stringify(v) ?? String(v); } catch { s = String(v); }
+  return s.length > 80 ? `${s.slice(0, 79)}…` : s;
+}
+
 function take(vm: QuickJSContext, h: QuickJSHandle): unknown {
   try { return vm.dump(h); } finally { h.dispose(); }
 }
@@ -66,6 +72,8 @@ export function runIn(engine: QuickJSWASMModule, code: string, snapshot: string)
     if (run.error) {
       const raw = take(vm, run.error);
       const e: Thrown = raw && typeof raw === 'object' ? raw as Thrown : { message: String(raw) };
+      // `throw {}` or `throw {code: 1}`: say what was thrown rather than a bare "Error".
+      if (typeof e.message !== 'string') e.message = `threw ${thrownText(raw)}, not an Error`;
       const kind = e.message === 'interrupted' ? 'timeout' : e.message === 'out of memory' ? 'memory' : 'error';
       rt.setInterruptHandler(shouldInterruptAfterDeadline(Date.now() + 200));
       const logs = kind === 'memory' ? [] : logsSoFar(vm);

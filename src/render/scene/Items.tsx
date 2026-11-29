@@ -1,4 +1,4 @@
-import { useMemo, useRef, type ComponentType } from 'react';
+import { useLayoutEffect, useMemo, useRef, type ComponentType } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useStore } from '../../core/store';
@@ -6,8 +6,8 @@ import { rad } from '../../core/geometry';
 import type { Item } from '../../core/types';
 import ItemModelImpl from '../ItemModel';
 import Interaction from '../Interaction';
+import { castShadows } from '../models/castShadows';
 import { lift, clamp01, easeOutBack } from './lift';
-import { SHADOW_LAYER, shadowBake } from './Shadows';
 
 /** Root group of the placed equipment, for picking (double-click to frame). */
 export const itemsRoot: { current: THREE.Group | null } = { current: null };
@@ -21,22 +21,20 @@ export default function Items() {
   const hover = useStore(s => s.hover);
   const ghost = useStore(s => s.ghost);
   const hall = useStore(s => s.project.hall);
+  const xray = useStore(s => s.xray);
   const group = useRef<THREE.Group>(null);
   const lifted = useRef(false);
+  const scan = useRef(true);
 
-  // Opaque equipment meshes cast the baked floor shadow; newly mounted ones (e.g. a CAD model that just loaded) trigger a re-bake.
+  // Opaque equipment meshes cast the baked floor shadow. Meshes appear or turn opaque only when items, their highlight
+  // or X-ray change, so the scan runs then (a CAD model that loads later marks its own meshes).
+  useLayoutEffect(() => { scan.current = true; }, [items, selection, hover, xray]);
   useFrame(() => {
     const g = group.current;
     itemsRoot.current = g;
-    if (!g) return;
-    g.traverse(o => {
-      const m = o as THREE.Mesh;
-      if (!m.isMesh || m.layers.isEnabled(SHADOW_LAYER) || m.renderOrder < 0) return;
-      const mat = m.material as THREE.Material | THREE.Material[];
-      if (Array.isArray(mat) ? mat.some(x => x.transparent) : mat.transparent) return;
-      m.layers.enable(SHADOW_LAYER);
-      shadowBake.dirty = true;
-    });
+    if (!g || !scan.current) return;
+    scan.current = false;
+    castShadows(g);
   }, -2);
 
   useFrame(() => {

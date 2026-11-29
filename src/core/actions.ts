@@ -357,13 +357,21 @@ export function clipItems(p: Project, ids: Id[]): Clip | null {
   return { kind: 'items', items };
 }
 
-const itemsName = (items: Item[]) => (items.length === 1 ? items[0].name : `${items.length} items`);
+/** What was picked, plus what came along resting on it: "Assembly table 2 (+1 on it)". */
+function clipName(p: Project, ids: Id[], copied: number): string {
+  const picked = withGroups(p.items, ids);
+  const one = picked.length === 1 ? p.items.find(i => i.id === picked[0]) : undefined;
+  const name = one ? one.name : `${picked.length} items`;
+  const extra = copied - picked.length;
+  return extra > 0 ? `${name} (+${extra} on ${one ? 'it' : 'them'})` : name;
+}
 
 export function copyItems(ids: Id[]): boolean {
-  const c = clipItems(now(), ids);
+  const p = now();
+  const c = clipItems(p, ids);
   if (!c || c.kind !== 'items') return false;
   useClip.setState({ clip: c });
-  toast(`Copied ${itemsName(c.items)}`);
+  toast(`Copied ${clipName(p, ids, c.items.length)}`);
   sfx.snap();
   return true;
 }
@@ -376,7 +384,7 @@ export function cutItems(ids: Id[]): boolean {
   useClip.setState({ clip: c });
   const sel = withGroups(p.items, ids);
   const a = removeAction(p, [...sel, ...ridersOf(p, sel)]);
-  if (commit(a && { ...a, label: 'Cut' })) toast('Cut · Ctrl+V to paste');
+  commit(a && { ...a, label: 'Cut' });
   return true;
 }
 

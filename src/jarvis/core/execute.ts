@@ -52,7 +52,10 @@ export const RESULT_MAX = 800;
 export const MAX_BULK = 5000;
 
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
-const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+/** A finite number, also when it arrives as a numeric string ("500"); undefined otherwise. */
+const num = (v: unknown) => { const n = typeof v === 'string' && v.trim() ? Number(v) : v; return typeof n === 'number' && Number.isFinite(n) ? n : undefined; };
+/** A name or text from the brain, one line, at most `max` characters (names land in labels and spoken lines). */
+const label = (v: unknown, max = 60) => str(v).replace(/\s+/g, ' ').slice(0, max).trim();
 const int = (v: unknown) => { const n = num(v); return n === undefined ? undefined : Math.round(n); };
 const pointOf = (v: unknown): Vec2 | undefined => {
   const o = v as { x?: unknown; y?: unknown } | undefined;
@@ -143,16 +146,25 @@ async function runCommand(phrase: string): Promise<ExecResult> {
   return { ok, line: lines.join(' '), text: texts.join(' '), edit, history };
 }
 
-/** Apply ops as one undo step after the hand starts moving. */
-async function commitOps(ops: Op[], label: string, at: PlanPoint | null, gesture: 'point' | 'place' = 'point'): Promise<void> {
+/**
+ * Apply ops as one undo step after the hand starts moving. The ops were worked out on the layout as it was: when
+ * something else changed it meanwhile, nothing is applied and the result is false.
+ */
+async function commitOps(ops: Op[], name: string, at: PlanPoint | null, gesture: 'point' | 'place' = 'point'): Promise<boolean> {
+  const base = useStore.getState().project;
   J().set({ gesture, target: at });
   await wait(LEAD_MS);
-  useStore.getState().apply(ops, label);
+  if (useStore.getState().project !== base) { J().set({ gesture: 'shake' }); return false; }
+  useStore.getState().apply(ops, name);
   J().set({ gesture: 'nod' });
+  return true;
 }
 
-async function applyStep(ops: Op[], label: string, at: PlanPoint | null, line: string, gesture: 'point' | 'place' = 'point'): Promise<ExecResult> {
-  await commitOps(ops, label, at, gesture);
+/** The layout changed under a call: nothing was applied. */
+const changedUnder = () => fail('The layout changed.', 'The layout changed while this ran, so nothing was applied. Look again and repeat the call.');
+
+async function applyStep(ops: Op[], name: string, at: PlanPoint | null, line: string, gesture: 'point' | 'place' = 'point'): Promise<ExecResult> {
+  if (!await commitOps(ops, name, at, gesture)) return changedUnder();
   return { ok: true, line, text: line, edit: true };
 }
 
@@ -179,9 +191,16 @@ async function runPlace(input: Record<string, unknown>): Promise<ExecResult> {
   const rows = int(input.rows);
   const raw = num(input.count);
   const fill = str(input.arrange) === 'fill';
-  const count = raw === undefined ? (fill ? Infinity : 1) : Math.max(1, Math.min(MAX_BULK, Math.round(raw)));
+  if (raw !== undefined && Math.round(raw) < 1) return fail('Nothing to place.', `count ${raw} places nothing: give 1 or more, or arrange fill without count for as many as fit.`);
+  const want = raw === undefined ? (fill ? Infinity : 1) : Math.round(raw);
+  const count = Math.min(MAX_BULK, want);
+  const at = pointOf(input.at);
+  const W = target.doc.hall.width, D = target.doc.hall.depth;
+  if (at && !str(input.near) && (at.x < 0 || at.y < 0 || at.x > W || at.y > D)) {
+    return fail('That spot is outside.', `at ${xy(at)} is outside ${target.name}, ${r1(W)} x ${r1(D)} m: plan x 0-${r1(W)}, y 0-${r1(D)}.`);
+  }
   const few = count <= MAX_COUNT && target.id === p.activeBuildingId && decks.count === 1 && level === undefined && rows === undefined;
-  return few ? placeFew(input, p, asset, count) : placeMany(input, p, asset, count, target, level, rows);
+  return few ? placeFew(input, p, asset, count) : placeMany(input, p, asset, count, target, level, rows, want);
 }
 
 /** A handful in the open building: the arranger's ranked spots, dropped one by one by the pilot's hand. */
@@ -230,7 +249,7 @@ function roomText(fills: { deck: number; room: number }[], decks: number): strin
 }
 
 /** Many at once, in any building and over its decks: rows packed by packFloor, applied as one step without a hand per item. */
-async function placeMany(input: Record<string, unknown>, p: Project, asset: AssetDef, count: number, target: Building, level: number | undefined, rows: number | undefined): Promise<ExecResult> {
+async function placeMany(input: Record<string, unknown>, p: Project, asset: AssetDef, count: number, target: Building, level: number | undefined, rows: number | undefined, asked = count): Promise<ExecResult> {
   const open = target.id === p.activeBuildingId;
   const scene = sceneOf(p, target);
   const floor: Floor = open ? p : { ...target.doc, library: p.library };
@@ -264,7 +283,7 @@ async function placeMany(input: Record<string, unknown>, p: Project, asset: Asse
   const s = useStore.getState();
   const inside = s.view === 'plan' || s.view === 'orbit' || s.view === 'walk';
   const nm = shortName(asset.name);
-  await commitOps(inBuilding(p, target.id, [{ t: 'addItems', items: res.items }], !inside), `Pilot: place ${n} ${n === 1 ? nm : plural(nm)}`, open || inside ? itemsCentre(res.items) : null, 'place');
+  if (!await commitOps(inBuilding(p, target.id, [{ t: 'addItems', items: res.items }], !inside), `Pilot: place ${n} ${n === 1 ? nm : plural(nm)}`, open || inside ? itemsCentre(res.items) : null, 'place')) return changedUnder();
   const st = useStore.getState();
   if (st.project.activeBuildingId === target.id) {
     st.select(res.items.map(i => i.id));
@@ -276,12 +295,16 @@ async function placeMany(input: Record<string, unknown>, p: Project, asset: Asse
   const used = res.decks.filter(d => d.placed > 0);
   const onDecks = decksOf(target.doc.hall).count > 1
     ? ` on ${used.length === 1 ? `deck ${used[0].deck + 1}` : `decks ${used[0].deck + 1}-${used[used.length - 1].deck + 1}`} (${used.map(d => d.placed).join('+')})` : '';
-  const finite = count !== Infinity;
+  const finite = asked !== Infinity;
+  const short = finite && n < asked;
   const tags = n > 1 ? `${res.items[0].label}-${res.items[n - 1].label}` : res.items[0].label;
-  const short = finite && n < count ? ` ${count - n} did not fit: ${target.name}${deckTxt} ${res.short ?? 'full'}.` : '';
-  const text = `${n}${finite && n < count ? ` of ${count}` : finite ? '' : ' (as many as fit)'} ${asset.name} placed in ${target.name}${onDecks}, ${res.how}, ${tags}.${short} ${roomText(res.decks, decksOf(target.doc.hall).count)}${!open && inside ? ` Now inside ${target.name}.` : ''}`;
-  const line = finite && n < count ? `Placed ${n} of ${count}.` : `${n <= 12 ? countWord(n) : n} ${n === 1 ? nm : plural(nm)} placed.`;
-  return { ok: true, line, text: text.trim(), edit: true, partial: finite && n < count };
+  // Fewer than asked: the room ran out, or one call's cap was reached with room to spare.
+  const why = !short ? '' : n === count && asked > count
+    ? ` One call places at most ${MAX_BULK}: place the other ${asked - n} with another call.`
+    : ` ${asked - n} did not fit: ${target.name}${deckTxt} ${res.short ?? 'full'}.`;
+  const text = `${n}${short ? ` of ${asked}` : finite ? '' : ' (as many as fit)'} ${asset.name} placed in ${target.name}${onDecks}, ${res.how}, ${tags}.${why} ${roomText(res.decks, decksOf(target.doc.hall).count)}${!open && inside ? ` Now inside ${target.name}.` : ''}`;
+  const line = short ? `Placed ${n} of ${asked}.` : `${n <= 12 ? countWord(n) : n} ${n === 1 ? nm : plural(nm)} placed.`;
+  return { ok: true, line, text: text.trim(), edit: true, partial: short };
 }
 
 const edgeGap = (side: Dir, at: Vec2, W: number, D: number) => (side === 'north' ? at.y : side === 'south' ? D - at.y : side === 'west' ? at.x : W - at.x);
@@ -350,12 +373,12 @@ async function moveGroup(group: Item[], input: Record<string, unknown>, p: Proje
     const clash = b ? `${who(a!)} would hit ${who(b)} (${hit.message.toLowerCase()})` : `${who(a!)}: ${hit.message.toLowerCase()}`;
     return fail('Blocked there.', `${clash} at ${xy(hit.at)}. Try another distance or direction.`);
   }
-  await commitOps(ops, `Pilot: move ${tags}`, centreOf(items.map(i => i.position)), 'place');
+  if (!await commitOps(ops, `Pilot: move ${tags}`, centreOf(items.map(i => i.position)), 'place')) return changedUnder();
   useStore.getState().select([...ids]);
   const last = items[items.length - 1];
   remember({ kind: 'item', id: last.id, label: tagOf(last), at: { ...last.position } });
   const locked = group.length - items.length;
-  const what = `${dx || dy ? `moved ${r1(dx)},${r1(dy)} m` : ''}${(dx || dy) && rot ? ' and ' : ''}${rot ? `turned ${Math.round(rot)}°` : ''}`;
+  const what = `${dx || dy ? `moved ${r1(dx)},${r1(dy)} m` : ''}${(dx || dy) && rot ? ' and ' : ''}${rot ? `turned ${((Math.round(rot) % 360) + 360) % 360}°` : ''}`;
   return { ok: true, line: `${cap1(tags)} moved.`, text: `${cap1(tags)} ${what} as one set.${locked ? ` ${locked} locked stayed.` : ''}`, edit: true, partial: locked > 0 };
 }
 
@@ -460,7 +483,7 @@ async function runEdit(input: Record<string, unknown>): Promise<ExecResult> {
       return done(await applyStep(a.ops, `Pilot: ${action} ${tags}`, at, action === 'group' ? 'Grouped.' : 'Ungrouped.'));
     }
     case 'rename': {
-      const name = str(input.name);
+      const name = label(input.name);
       if (!name || items.length !== 1) return fail('Say the new name.');
       return done(await applyStep([{ t: 'updateItems', patches: [{ id: items[0].id, patch: { name } }] }], `Pilot: rename ${tags}`, at, `${tagOf(items[0])} renamed.`));
     }
@@ -509,17 +532,19 @@ async function runClear(input: Record<string, unknown>): Promise<ExecResult> {
 async function runUndo(input: Record<string, unknown>): Promise<ExecResult> {
   const redo = input.redo === true;
   const st = useStore.getState();
-  const want = Math.max(1, Math.min(50, Math.round(num(input.steps) ?? 1)));
+  const want = Math.round(num(input.steps) ?? 1);
+  if (want < 1) return fail(redo ? 'Nothing redone.' : 'Nothing undone.', `steps ${want}: give 1 or more.`);
   const have = redo ? st.future.length : st.past.length;
   if (!have) return { ...fail(redo ? 'Nothing to redo.' : 'Nothing to undo.'), history: true };
-  const n = Math.min(want, have);
+  const n = Math.min(want, have, 50);
   const labels = (redo ? st.futureLabels.slice(0, n) : st.pastLabels.slice(-n).reverse()).map(l => l.replace(/^Pilot: /, ''));
   J().set({ gesture: 'point' });
   for (let k = 0; k < n; k++) (redo ? useStore.getState().redo : useStore.getState().undo)();
   J().set({ gesture: 'nod' });
   const verb = redo ? 'Redid' : 'Undid';
   const line = n === 1 ? (redo ? 'Redone.' : 'Undone.') : `${verb} ${countWord(n).toLowerCase()} changes.`;
-  return { ok: true, line, text: `${verb} ${labels.join('; ')}.${n < want ? ` Only ${n} available.` : ''}`, history: true };
+  const fewer = n >= want ? '' : n < have ? ` At most 50 per call; ${have - n} more can be ${redo ? 'redone' : 'undone'}.` : ` Only ${n} available.`;
+  return { ok: true, line, text: `${verb} ${labels.join('; ')}.${fewer}`, history: true, ...(n < want ? { partial: true } : {}) };
 }
 
 // ---------------------------------------------------------------- app controls
@@ -595,14 +620,14 @@ const zid = () => `z_${Math.random().toString(36).slice(2, 9)}`;
 async function runZone(input: Record<string, unknown>): Promise<ExecResult> {
   const p = useStore.getState().project;
   const action = str(input.action);
-  const name = str(input.name);
+  const name = label(input.name);
   if (action === 'rename' || action === 'remove') {
     const z = findZone(name, p);
     if (!z) return fail('Zone not found.', `No zone called "${name}". Zones: ${p.zones.map(x => x.name).join(', ') || 'none'}.`);
     const c = bounds(z.polygon);
     const at = { x: (c.x0 + c.x1) / 2, y: (c.y0 + c.y1) / 2 };
     if (action === 'remove') return applyStep([{ t: 'setZones', zones: p.zones.filter(x => x.id !== z.id) }], `Pilot: remove ${z.name}`, at, 'Zone removed.');
-    const nn = str(input.new_name);
+    const nn = label(input.new_name);
     if (!nn) return fail('Say the new name.');
     return applyStep([{ t: 'setZones', zones: p.zones.map(x => (x.id === z.id ? { ...x, name: nn } : x)) }], `Pilot: rename ${z.name}`, at, 'Zone renamed.');
   }
@@ -654,7 +679,7 @@ async function runHall(input: Record<string, unknown>): Promise<ExecResult> {
     const along = side === 'n' || side === 's' ? hall.width : hall.depth;
     const want = Math.max(1, Math.min(along - 1, num(input.at) ?? along / 2));
     const kind = action === 'add_gate' ? 'gate' : 'door';
-    const name = str(input.name) || nextName(hall.openings.map(x => x.name), kind === 'gate' ? 'Gate' : 'Door');
+    const name = label(input.name) || nextName(hall.openings.map(x => x.name), kind === 'gate' ? 'Gate' : 'Door');
     // The asked spot first, then the nearest clear stretch of the same wall.
     const tries = [0];
     for (let d = 0.5; d < along; d += 0.5) tries.push(d, -d);
@@ -684,7 +709,7 @@ const FLOW_COLORS = ['#0b5fff', '#e11d48', '#16a34a', '#f59e0b', '#7c3aed', '#08
 async function runFlow(input: Record<string, unknown>): Promise<ExecResult> {
   const p = useStore.getState().project;
   const action = str(input.action);
-  const name = str(input.name);
+  const name = label(input.name);
   const flowNamed = (q: string) => p.flows.find(f => norm(f.name) === norm(q)) ?? p.flows.find(f => norm(f.name).includes(norm(q)));
   if (action === 'optimise') {
     const f = name ? flowNamed(name) : undefined;
@@ -710,7 +735,7 @@ async function runFlow(input: Record<string, unknown>): Promise<ExecResult> {
 
 async function runNote(input: Record<string, unknown>): Promise<ExecResult> {
   const p = useStore.getState().project;
-  const text = str(input.text);
+  const text = label(input.text, 280);
   if (!text) return fail('Say the note.');
   const anchor = anchorOf(str(input.near), p);
   const at: Vec2 = anchor?.kind === 'item' ? { ...anchor.item.position } : anchor?.kind === 'zone' ? centreOf(anchor.zone.polygon) : anchor?.kind === 'point' ? anchor.at : { x: p.hall.width / 2, y: p.hall.depth / 2 };
@@ -803,6 +828,9 @@ async function runBuilding(input: Record<string, unknown>): Promise<ExecResult> 
   const p = useStore.getState().project;
   const action = str(input.action) || 'create';
   if (action === 'create') return createBuilding(input, p);
+  if (action === 'remove' && !str(input.name) && !useStore.getState().selection.some(id => id.startsWith('b:'))) {
+    return fail('Say which building.', `Removing needs the building's name. Buildings: ${buildingList(p)}.`);
+  }
   const b = buildingNamed(p, str(input.name));
   if (!b) return fail('No such building.', `No building called "${str(input.name)}". Buildings: ${buildingList(p)}.`);
   const centre = centreOf(buildingFootprint(b));
@@ -814,7 +842,7 @@ async function runBuilding(input: Record<string, unknown>): Promise<ExecResult> 
       return { ok: true, line: `${words(b.name, 4)}`, text: `Inside ${b.name}: ${r1(b.doc.hall.width)} x ${r1(b.doc.hall.depth)} m${deckNote(b)}, ${b.doc.items.length} items.` };
     }
     case 'rename': {
-      const nn = str(input.new_name);
+      const nn = label(input.new_name);
       if (!nn) return fail('Say the new name.');
       if (p.buildings.some(x => x.id !== b.id && x.name.toLowerCase() === nn.toLowerCase())) return fail('Name taken.', `Another building is called ${nn}.`);
       return applyStep([{ t: 'updateBuilding', id: b.id, patch: { name: nn } }], `Pilot: rename ${b.name}`, null, `${b.name} is now ${nn}.`);
@@ -841,7 +869,7 @@ async function runBuilding(input: Record<string, unknown>): Promise<ExecResult> 
         const spot = siteSpot(p, b.doc.hall.width, b.doc.hall.depth, { at: centre, exclude: b.id, rotation: b.rotation + turns * 90 });
         ops = [...siteOpsFor(p, spot), { t: 'updateBuilding', id: b.id, patch: { origin: spot.origin, rotation: spot.rotation } }];
       }
-      await commitOps(ops, `Pilot: turn ${b.name}`, null);
+      if (!await commitOps(ops, `Pilot: turn ${b.name}`, null)) return changedUnder();
       showOnSite(b.id);
       const after = resolvedBuildings(useStore.getState().project).find(x => x.id === b.id)!;
       return { ok: true, line: `${b.name} turned.`, text: `${b.name} turned to ${after.rotation}°, centre ${siteCentre(after)}, ${siteSize(after)} m on site.`, edit: true };
@@ -853,7 +881,7 @@ async function runBuilding(input: Record<string, unknown>): Promise<ExecResult> 
 }
 
 async function createBuilding(input: Record<string, unknown>, p: Project): Promise<ExecResult> {
-  const name = str(input.name);
+  const name = label(input.name);
   const fitName = str(input.fit_asset);
   let fit: { asset: AssetDef; count: number } | undefined;
   if (fitName) {
@@ -879,7 +907,7 @@ async function createBuilding(input: Record<string, unknown>, p: Project): Promi
     made = next; spot = s2;
   }
   const b: Building = { ...made.building, origin: spot.origin, rotation: spot.rotation };
-  await commitOps([...siteOpsFor(p, spot), { t: 'addBuilding', building: b }], `Pilot: add ${b.name}`, null);
+  if (!await commitOps([...siteOpsFor(p, spot), { t: 'addBuilding', building: b }], `Pilot: add ${b.name}`, null)) return changedUnder();
   showOnSite(b.id);
   const rel = target ? `${dir ? ` ${dir} of` : ' next to'} ${target.name} (${r1(target.gap(spot.box))} m)` : dir ? ` on the ${dir} side` : '';
   const holds = made.holds && fit ? ` Holds ${made.holds.reduce((s, n) => s + n, 0)} ${fit.asset.name}${made.holds.length > 1 ? ` (${made.holds.join('+')} per deck)` : ''}${made.holds.reduce((s, n) => s + n, 0) < fit.count ? `, short of ${fit.count}` : ''}.` : '';
@@ -912,7 +940,7 @@ async function moveBuilding(input: Record<string, unknown>, p: Project, b: Build
     if (target) note = `${dir ? ` ${dir} of` : ' next to'} ${target.name} (${r1(target.gap(spot.box))} m)`;
     if (spot.grown) note += `; the site grew to ${spot.grown.width} x ${spot.grown.depth} m`;
   }
-  await commitOps(ops, `Pilot: move ${b.name}`, null);
+  if (!await commitOps(ops, `Pilot: move ${b.name}`, null)) return changedUnder();
   showOnSite(b.id);
   const after = resolvedBuildings(useStore.getState().project).find(x => x.id === b.id)!;
   return { ok: true, line: `${b.name} moved.`, text: `${b.name} moved to centre ${siteCentre(after)}${note}.`, edit: true };
@@ -942,7 +970,7 @@ async function resizeBuilding(input: Record<string, unknown>, p: Project, b: Bui
     ops = [...ops, ...siteOpsFor(p, spot), { t: 'updateBuilding', id: b.id, patch: { origin: spot.origin, rotation: spot.rotation } }];
     note = ` It ran into ${blocker}, so it moved to a free spot${spot.grown ? `; the site grew to ${spot.grown.width} x ${spot.grown.depth} m` : ''}.`;
   }
-  await commitOps(ops, `Pilot: resize ${b.name}`, null);
+  if (!await commitOps(ops, `Pilot: resize ${b.name}`, null)) return changedUnder();
   const after = resolvedBuildings(useStore.getState().project).find(x => x.id === b.id)!;
   const warn = `${outside ? ` ${outside} items now stand outside its walls.` : ''}${lost ? ` ${lost} items stood on removed decks.` : ''}`;
   return { ok: true, line: `${b.name} resized.`, text: `${b.name} now ${r1(next.width)} x ${r1(next.depth)} m${deckNote(after)}, centre ${siteCentre(after)}.${note}${warn}`, edit: true };
@@ -1062,7 +1090,7 @@ async function runBulk(input: Record<string, unknown>): Promise<ExecResult> {
   }
   if (!changed) return fail('Nothing changed.', `${kept ? `${kept} matching items are locked or could not go there.` : 'Nothing to do.'}${why.length ? ` ${why.join(' ')}` : ''}`);
   const verb: Record<string, string> = { remove: 'removed', lock: 'locked', unlock: 'unlocked', recolour: 'recoloured', rotate: 'turned', move: 'moved' };
-  await commitOps(ops, `Pilot: ${action} ${changed} ${what}`, at, action === 'move' ? 'place' : 'point');
+  if (!await commitOps(ops, `Pilot: ${action} ${changed} ${what}`, at, action === 'move' ? 'place' : 'point')) return changedUnder();
   const live = new Set(useStore.getState().project.items.map(i => i.id));
   if (action !== 'remove') useStore.getState().select(inOpen.map(i => i.id).filter(id => live.has(id)));
   const keptTxt = kept ? ` ${kept} stayed${action === 'move' ? '' : ' (locked)'}.` : '';

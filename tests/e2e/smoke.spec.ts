@@ -1,19 +1,18 @@
 import { test, expect } from '@playwright/test';
+import { S, frame, openSample, watchErrors } from './helpers';
 
 test('loads, shows canvas, screenshots', async ({ page }) => {
-  const errors: string[] = [];
-  page.on('pageerror', e => errors.push(`pageerror: ${e.message}`));
-  page.on('console', m => { if (m.type() === 'error') errors.push(`console: ${m.text()}`); });
-  await page.goto('/');
+  const errors = watchErrors(page);
+  await openSample(page);
   await expect(page).toHaveTitle(/SveaFlow/);
-  const btn = page.getByText('Open sample workshop').first();
-  if (await btn.count()) await btn.click();
-  await page.waitForTimeout(3000);
-  await expect(page.locator('canvas').first()).toBeVisible();
+  await page.waitForFunction(() => (window as unknown as { __jarvisReady?: boolean }).__jarvisReady === true, null, { timeout: 20_000 });
   await page.screenshot({ path: 'tests/e2e/__shots__/home.png' });
+  await page.evaluate(() => { const st = (window as any).__svea.getState(); st.apply({ t: 'enterBuilding', id: 'b_workshop' }); st.set({ view: 'orbit' }); });
+  await expect(page.getByRole('tab', { name: /In building/ })).toBeVisible();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.keyboard.press('1');
-  await page.waitForTimeout(1500);
+  await expect.poll(() => S(page, 's => s.view')).toBe('plan');
+  await frame(page);
   await page.screenshot({ path: 'tests/e2e/__shots__/plan.png' });
-  console.log('ERRORS:', JSON.stringify(errors));
   expect(errors).toEqual([]);
 });

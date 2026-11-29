@@ -3,14 +3,14 @@ import { Share } from 'lucide-react';
 import LZString from 'lz-string';
 import { useStore } from '../core/store';
 import { commitActive } from '../core/site';
-import { exportPlanPdf, exportPlanPng, exportSitePlanPdf, exportSitePlanSvg } from '../export/pdf';
-import { exportGlb } from '../export/glb';
-import { scheduleCsv } from '../export/schedule';
 import { downloadText } from '../export/download';
 import { onMenuKey, useDismiss } from './ProjectMenu';
 import s from './ExportMenu.module.css';
 
 const slug = (n: string) => n.trim().replace(/[^\w-]+/g, '_').replace(/^_+|_+$/g, '') || 'plan';
+// Exporters load when one is picked.
+const pdf = () => import('../export/pdf');
+const exportGlb = () => import('../export/glb').then(m => m.exportGlb());
 
 /** `folded`: the trigger is hidden (Share lives in the More menu) and only the menu it opens is shown. */
 export default function ExportMenu({ folded = false }: { folded?: boolean } = {}) {
@@ -49,19 +49,19 @@ export default function ExportMenu({ folded = false }: { folded?: boolean } = {}
   };
   const projectFile = { label: 'Project file', cap: 'Re-opens fully', sep: true, fn: () => downloadText(JSON.stringify(full()), `${slug(project().name)}.json`, 'application/json') };
   const items: { label: string; cap?: string; primary?: boolean; sep?: boolean; fn: () => void | Promise<void> }[] = view === 'site' || view === 'world' ? [
-    { label: 'Site plan PDF', primary: true, fn: () => exportSitePlanPdf(full()) },
-    { label: 'Site plan SVG', fn: () => exportSitePlanSvg(full()) },
+    { label: 'Site plan PDF', primary: true, fn: () => pdf().then(m => m.exportSitePlanPdf(full())) },
+    { label: 'Site plan SVG', fn: () => pdf().then(m => m.exportSitePlanSvg(full())) },
     { label: '3D scene (GLB)', fn: exportGlb },
     { label: 'Site model (STEP)', fn: () => stepFile('site') },
     projectFile,
     { label: 'Copy link', fn: share },
   ] : [
     { label: 'Copy link', primary: true, fn: share },
-    { label: 'Plan PDF', fn: () => exportPlanPdf(project()) },
-    { label: 'Plan image', fn: () => exportPlanPng(project()) },
+    { label: 'Plan PDF', fn: () => pdf().then(m => m.exportPlanPdf(project())) },
+    { label: 'Plan image', fn: () => pdf().then(m => m.exportPlanPng(project())) },
     { label: '3D model', fn: exportGlb },
     { label: '3D model (STEP)', fn: () => stepFile('building') },
-    { label: 'Equipment list', fn: () => downloadText(scheduleCsv(project()), `${slug(project().name)}-schedule.csv`, 'text/csv') },
+    { label: 'Equipment list', fn: () => import('../export/schedule').then(m => downloadText(m.scheduleCsv(project()), `${slug(project().name)}-schedule.csv`, 'text/csv')) },
     projectFile,
   ];
 

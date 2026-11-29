@@ -191,12 +191,28 @@ export interface SiteLocation {
   climate?: ClimateSummary;
 }
 
+/**
+ * Something standing on open ground: a parked aircraft, a car in a lot, a truck at a dock, a container in a yard.
+ * Same footprint conventions as an Item, in site coordinates.
+ */
+export interface SiteObject {
+  id: Id;
+  assetId: Id;      // catalogue asset it shows
+  position: Vec2;   // centre of the footprint
+  rotation: number; // degrees CCW from above
+  size: Size3;
+  label?: string;   // short tag, e.g. "AC3"
+  color?: string;
+}
+
 export interface Site {
   width: number;   // compound extent x
   depth: number;   // compound extent y
   elements: SiteElement[];
   flows: SiteFlow[];
   location?: SiteLocation;
+  /** Things standing outdoors (absent in older files). */
+  objects?: SiteObject[];
 }
 
 /** Working day used by the day simulation, minutes from midnight. */

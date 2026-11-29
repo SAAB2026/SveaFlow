@@ -5,11 +5,11 @@ import { sampleSite } from '../../data/sampleSite';
 import { pickAsk, revertPilot, runPilot } from './pilot';
 
 describe('tour pilot', () => {
-  it('reads a placement locally in the busiest sample hall', () => {
+  it('reads a placement locally in the busiest sample hall', async () => {
     const p = sampleSite();
     useStore.getState().load(enterBuilding(p, 'b_assembly'));
     useStore.getState().set({ view: 'orbit' });
-    const pick = pickAsk();
+    const pick = await pickAsk();
     expect(pick).not.toBeNull();
     expect(pick!.act.count ?? 1).toBeGreaterThan(1);
   });
@@ -19,7 +19,7 @@ describe('tour pilot', () => {
     useStore.getState().load(enterBuilding(p, 'b_assembly'));
     useStore.getState().set({ view: 'orbit' });
     const before = useStore.getState().project.items.length;
-    const pick = pickAsk()!;
+    const pick = (await pickAsk())!;
     const run = await runPilot(pick.ask, pick.act);
     expect(run.items.length).toBeGreaterThan(1);
     expect(useStore.getState().past.length).toBe(1);

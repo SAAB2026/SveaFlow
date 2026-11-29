@@ -11,6 +11,7 @@
   const EPS = 1e-6;
   const STACK = 0.01;
   const CELL = 8;
+  const POINTS = 100000;
   const KINDS = ['workshop', 'assembly', 'warehouse', 'office', 'paint', 'utility', 'hangar', 'composite', 'parking'];
   const ZONE_KINDS = ['work', 'storage', 'loading', 'keepout', 'safety', 'corridor', 'room'];
   const out = { buildings: [], places: [], edits: [], zones: [], logs: [] };
@@ -22,6 +23,8 @@
   const num = (v, name, fn) => (typeof v === 'number' && Number.isFinite(v) ? v : fail(`${fn}: ${name} must be a number, got ${show(v)}`));
   const opt = (v, d, name, fn) => (v === undefined || v === null ? d : num(v, name, fn));
   const int = (v, name, fn) => (Number.isInteger(v) ? v : fail(`${fn}: ${name} must be a whole number, got ${show(v)}`));
+  /** A count of points a helper makes: whole and within what a run can use. */
+  const count = (v, fn) => { const n = int(v, 'count', fn); return n >= 0 && n <= POINTS ? n : fail(`${fn}: count must be 0-${POINTS}, got ${n}`); };
   const r4 = v => Math.round(v * 1e4) / 1e4;
   const turn = d => r4(((d % 360) + 360) % 360);
   const obj = (o, fn) => (o === undefined ? {} : o && typeof o === 'object' ? o : fail(`${fn}: options must be an object`));
@@ -294,6 +297,7 @@
     const ys = [];
     let y = y0, end = y0;
     while (y + d <= y1 + EPS) {
+      if ((ys.length + 1) * cols > POINTS) fail(`rows: at most ${POINTS} cells; use a smaller rectangle or a bigger w, d`);
       ys.push(y);
       end = y + d;
       y = end + (lane > 0 && ys.length % 2 === 1 ? lane : gap);
@@ -317,7 +321,7 @@
     const x = num(o.x, 'x', 'grid'), y = num(o.y, 'y', 'grid');
     const cols = int(o.cols, 'cols', 'grid'), rws = int(o.rows, 'rows', 'grid');
     const dx = num(o.dx, 'dx', 'grid'), dy = opt(o.dy, dx, 'dy', 'grid');
-    if (cols * rws > 100000) fail('grid: at most 100000 points');
+    if (cols * rws > POINTS) fail(`grid: at most ${POINTS} points`);
     const res = [];
     for (let row = 0; row < rws; row++) for (let col = 0; col < cols; col++) res.push({ x: r4(x + col * dx), y: r4(y + row * dy), col, row });
     return res;
@@ -326,7 +330,7 @@
   g.line = function line(o) {
     o = obj(o, 'line');
     const x0 = num(o.x0, 'x0', 'line'), y0 = num(o.y0, 'y0', 'line'), x1 = num(o.x1, 'x1', 'line'), y1 = num(o.y1, 'y1', 'line');
-    const n = int(o.count, 'count', 'line');
+    const n = count(o.count, 'line');
     const res = [];
     for (let i = 0; i < n; i++) { const t = n === 1 ? 0.5 : i / (n - 1); res.push({ x: r4(x0 + (x1 - x0) * t), y: r4(y0 + (y1 - y0) * t) }); }
     return res;
@@ -337,7 +341,7 @@
 
   g.ring = function ring(o) {
     o = obj(o, 'ring');
-    const cx = num(o.x, 'x', 'ring'), cy = num(o.y, 'y', 'ring'), r = num(o.r, 'r', 'ring'), n = int(o.count, 'count', 'ring');
+    const cx = num(o.x, 'x', 'ring'), cy = num(o.y, 'y', 'ring'), r = num(o.r, 'r', 'ring'), n = count(o.count, 'ring');
     const start = opt(o.start, 0, 'start', 'ring');
     const res = [];
     for (let i = 0; i < n; i++) {
@@ -352,7 +356,7 @@
     const inset = opt(o.inset, 0, 'inset', 'around');
     const x0 = num(o.x0, 'x0', 'around') + inset, y0 = num(o.y0, 'y0', 'around') + inset;
     const x1 = num(o.x1, 'x1', 'around') - inset, y1 = num(o.y1, 'y1', 'around') - inset;
-    const n = int(o.count, 'count', 'around');
+    const n = count(o.count, 'around');
     const w = x1 - x0, d = y1 - y0, per = 2 * (w + d);
     if (w <= 0 || d <= 0) fail('around: the rectangle is empty after the inset');
     const res = [];

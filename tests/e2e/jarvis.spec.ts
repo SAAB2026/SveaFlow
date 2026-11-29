@@ -19,6 +19,9 @@ interface Phrase { text: string; expect: (before: Probe, after: Probe, pilot: Pi
 
 const LIVE = process.env.JARVIS_LIVE === '1';
 
+/** Item count before the last multi-item placement, so the undo after it can check that all of them went. */
+let beforeBatch = -1;
+
 const PHRASES: Phrase[] = [
   { text: 'go to site', why: 'view is site', expect: (_, a) => a.view === 'site' },
   { text: 'enter mechanical workshop', why: 'inside the workshop (M4 present)', expect: (_, a) => (a.view === 'orbit' || a.view === 'plan') && a.m4rot !== null },
@@ -30,9 +33,17 @@ const PHRASES: Phrase[] = [
   { text: '3x demand', why: 'demand factor 3', expect: (_, a) => a.demand === 3 },
   { text: 'turn on flow', why: 'flows shown', expect: (_, a) => a.showFlow },
   { text: 'place a workbench near M4', why: 'one more item', expect: (b, a) => a.items === b.items + 1 },
-  // Several of one item land in one call and come back out with one undo.
-  { text: 'place four workbenches along the north wall', why: 'four more items', expect: (b, a) => a.items === b.items + 4 },
-  { text: 'undo', why: 'all four gone in one step', expect: (b, a) => a.items === b.items - 4 },
+  // Several of one item land in one call and come back out with one undo. Only spots that pass the layout checks
+  // are used, so the dense sample wall may take fewer than four; a shortfall is reported as "N of 4".
+  {
+    text: 'place four workbenches along the north wall', why: 'one to four more items, a shortfall named in the reply',
+    expect: (b, a, p) => {
+      beforeBatch = b.items;
+      const n = a.items - b.items;
+      return n >= 1 && n <= 4 && (n === 4 || p.reply.includes(`${n} of 4`));
+    },
+  },
+  { text: 'undo', why: 'all of them gone in one step', expect: (_, a) => a.items === beforeBatch },
   // A5 (quality control) has free floor to its right; tighter spots are refused by the layout checks.
   { text: 'move A5 1 m right', why: 'A5 x +1 m', expect: (b, a) => b.a5x !== null && a.a5x !== null && Math.abs(a.a5x - b.a5x - 1) < 0.35 },
   { text: 'rotate M4 90', why: 'M4 rotated', expect: (b, a) => a.m4rot !== null && a.m4rot !== b.m4rot },
@@ -123,6 +134,13 @@ async function overlaps(page: Page): Promise<string[]> {
   });
 }
 
+/** Overlaps once the layout has settled (the pilot re-fits itself a moment after a resize or a view change). */
+async function settledOverlaps(page: Page): Promise<string[]> {
+  let last: string[] = [];
+  await expect.poll(async () => (last = await overlaps(page)), { timeout: 2500 }).toEqual([]).catch(() => {});
+  return last;
+}
+
 test('pilot follows spoken commands', async ({ page }, info) => {
   test.setTimeout(240_000);
   const shots = String((info.config.metadata as { shots?: string })?.shots ?? 'test-results/jarvis');
@@ -142,7 +160,6 @@ test('pilot follows spoken commands', async ({ page }, info) => {
   await page.waitForFunction(() => (window as unknown as { __jarvisReady?: boolean }).__jarvisReady === true, null, { timeout: 20_000 })
     .catch(() => { errors.push('core never reported ready'); });
   await expect(page.locator('section[aria-label="Pilot"]')).toBeVisible();
-  await page.waitForTimeout(1500);
 
   // Controls: voice-out toggle and collapse to the helmet button.
   const voiceOut = () => page.evaluate(() => (window as unknown as { __jarvis: { getState: () => { voiceOut: boolean } } }).__jarvis.getState().voiceOut);
@@ -172,21 +189,24 @@ test('pilot follows spoken commands', async ({ page }, info) => {
       }, null, { timeout: LIVE ? 25_000 : 12_000, polling: 50 });
     } catch { /* recorded as a failure below */ }
     const wallMs = Date.now() - t0;
-    await page.waitForTimeout(900); // camera moves and lens fades settle
-    p = await pilot(page);
-    const after = await probe(page);
-    const ok = ph.expect(before, after, p);
+    // An edit can land a moment after the reply (the pilot's hand reaches first): wait for it, briefly.
+    let ok = false;
+    await expect.poll(async () => (ok = ph.expect(before, await probe(page), p = await pilot(page))), { timeout: 3000 }).toBe(true).catch(() => {});
 
     // What the pilot reports must be on screen.
     const panel = page.locator('section[aria-label="Pilot"]');
-    let rendered = true;
-    if (p.reply) rendered &&= (await panel.getByText(p.reply, { exact: false }).count()) > 0;
-    // Steps that only repeat the reply are folded into it; once the reply lands only failed steps stay up.
     const norm = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-    const settled = !!p.reply && p.phase !== 'thinking' && p.phase !== 'acting';
-    const own = p.steps.filter(st => !(p.reply && norm(p.reply).startsWith(norm(st.text))) && (!settled || st.status === 'failed')).length;
-    rendered &&= (await panel.locator('[aria-label="Steps"] li').count()) === Math.min(own, 3);
-    if (!p.reply && !p.steps.length) rendered = false;
+    const onScreen = async () => {
+      p = await pilot(page);
+      if (!p.reply && !p.steps.length) return false;
+      if (p.reply && !(await panel.getByText(p.reply, { exact: false }).count())) return false;
+      // Steps that only repeat the reply are folded into it; once the reply lands only failed steps stay up.
+      const settled = !!p.reply && p.phase !== 'thinking' && p.phase !== 'acting';
+      const own = p.steps.filter(st => !(p.reply && norm(p.reply).startsWith(norm(st.text))) && (!settled || st.status === 'failed')).length;
+      return (await panel.locator('[aria-label="Steps"] li').count()) === Math.min(own, 3);
+    };
+    let rendered = false;
+    await expect.poll(async () => (rendered = await onScreen()), { timeout: 2000 }).toBe(true).catch(() => {});
 
     results.push({
       phrase: ph.text, ok, why: ph.why, route: p.route, routeMs: p.latency.route ?? null, totalMs: p.latency.total ?? null, wallMs,
@@ -196,16 +216,14 @@ test('pilot follows spoken commands', async ({ page }, info) => {
     expect.soft(rendered, `"${ph.text}": reply and steps on screen`).toBe(true);
 
     if (ph.text.startsWith('why is the morning')) {
+      const o1 = await settledOverlaps(page);
       await page.screenshot({ path: join(shots, 'panel-1280x720.png') });
-      const o1 = await overlaps(page);
       await page.setViewportSize({ width: 1440, height: 900 });
-      await page.waitForTimeout(1200);
+      const o2 = await settledOverlaps(page);
       await page.screenshot({ path: join(shots, 'panel-1440x900.png') });
-      const o2 = await overlaps(page);
       await page.setViewportSize({ width: 1920, height: 1080 });
-      await page.waitForTimeout(1200);
+      const o3 = await settledOverlaps(page);
       await page.screenshot({ path: join(shots, 'panel-1920x1080.png') });
-      const o3 = await overlaps(page);
       await page.setViewportSize({ width: 1440, height: 900 });
       expect.soft(o1, 'panel overlaps at 1280x720').toEqual([]);
       expect.soft(o2, 'panel overlaps at 1440x900').toEqual([]);
@@ -215,16 +233,15 @@ test('pilot follows spoken commands', async ({ page }, info) => {
   }
 
   // Walk view: the cam folds to the round avatar (the pilot walks in the world), steps and reply sit above the walk chips.
-  await page.waitForTimeout(800);
+  const walkView = (await probe(page)).view;
+  if (walkView === 'walk') await expect.soft(page.locator('[data-pilot][data-avatar] button'), 'avatar in walk view').toHaveCount(1);
   await page.screenshot({ path: join(shots, 'walk-1440x900.png') });
   await page.setViewportSize({ width: 1280, height: 720 });
-  await page.waitForTimeout(1000);
+  const walkOverlaps = await settledOverlaps(page);
   await page.screenshot({ path: join(shots, 'walk-1280x720.png') });
-  const walkView = (await probe(page)).view;
   if (walkView === 'walk') {
     expect.soft(await page.locator('[data-pilot] canvas').count(), 'no cam figure in walk view').toBe(0);
-    expect.soft(await page.locator('[data-pilot][data-avatar] button').count(), 'avatar in walk view').toBe(1);
-    expect.soft(await overlaps(page), 'walk pill overlaps').toEqual([]);
+    expect.soft(walkOverlaps, 'walk pill overlaps').toEqual([]);
   }
 
   writeFileSync(join(shots, 'results.json'), JSON.stringify({ live: LIVE, results, errors }, null, 2));
@@ -249,7 +266,6 @@ test('typed requests share the pilot conversation', async ({ page }, info) => {
   try { await start.waitFor({ timeout: 10_000 }); await start.click(); } catch { /* already started */ }
   await expect(page.locator('canvas').first()).toBeVisible();
   await page.waitForFunction(() => (window as unknown as { __jarvisReady?: boolean }).__jarvisReady === true, null, { timeout: 20_000 });
-  await page.waitForTimeout(1000);
   const idle = () => page.waitForFunction(() => (window as unknown as { __jarvis: { getState: () => Pilot } }).__jarvis.getState().phase === 'idle', null, { timeout: 15_000 });
 
   // One keystroke opens it; an empty conversation offers three requests.
@@ -263,9 +279,8 @@ test('typed requests share the pilot conversation', async ({ page }, info) => {
   const check = async (label: string) => {
     for (const [w, h] of sizes) {
       await page.setViewportSize({ width: w, height: h });
-      await page.waitForTimeout(900);
+      expect.soft(await settledOverlaps(page), `conversation (${label}) overlaps at ${w}x${h}`).toEqual([]);
       await page.screenshot({ path: join(shots, `chat-${label}-${w}x${h}.png`) });
-      expect.soft(await overlaps(page), `conversation (${label}) overlaps at ${w}x${h}`).toEqual([]);
     }
     await page.setViewportSize({ width: 1280, height: 720 });
   };

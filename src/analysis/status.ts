@@ -19,9 +19,9 @@ export const STATUS_ICON: Record<Status, IconName> = { ok: 'CircleCheck', tight:
 export const REASON_LABEL: Record<Reason, string> = {
   overlap: 'Overlap', outside: 'Outside', corridor: 'Corridor', access: 'Access', door: 'Doorway',
 };
-export const REASON_ICON: Record<Reason, IconName> = {
+export const REASON_ICON = {
   overlap: 'Layers', outside: 'SquareDashed', corridor: 'MoveHorizontal', access: 'Hand', door: 'DoorOpen',
-};
+} as const satisfies Record<Reason, IconName>;
 export const REASON_STATUS: Record<Reason, Status> = {
   overlap: 'blocked', outside: 'blocked', corridor: 'blocked', access: 'tight', door: 'tight',
 };

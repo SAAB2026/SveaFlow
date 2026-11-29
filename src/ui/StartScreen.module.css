@@ -32,12 +32,14 @@
 }
 
 .primary {
-  display: inline-flex; align-items: center; gap: 10px; height: 52px; padding: 0 28px; border: 0; border-radius: 14px;
+  display: inline-flex; align-items: center; gap: 10px; height: 52px; max-width: 100%; padding: 0 28px; border: 0; border-radius: 14px;
   font: inherit; font-size: 16px; font-weight: 650; white-space: nowrap; cursor: pointer;
   color: var(--accent-ink); background: var(--accent);
   box-shadow: 0 8px 20px color-mix(in srgb, var(--accent) 24%, transparent), inset 0 1px 0 rgba(255, 255, 255, .18);
   transition: transform var(--fast) var(--ease), box-shadow var(--fast) var(--ease);
 }
+.name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.actions { display: flex; align-items: center; gap: 12px 22px; flex-wrap: wrap; }
 .primary:hover { transform: translateY(-1px); box-shadow: 0 10px 24px color-mix(in srgb, var(--accent) 30%, transparent), inset 0 1px 0 rgba(255, 255, 255, .18); }
 .primary:active { transform: scale(.98); }
 

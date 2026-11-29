@@ -12,8 +12,11 @@ import { zoneNameRect } from './scene/Zones';
 import { useAnalysis } from '../analysis/useAnalysis';
 import { allStatuses, clearanceSides, corridorStretches, sizeClass, REASON_ICON, REASON_LABEL, STATUS_COLOR, type ItemStatus, type Status } from '../analysis/status';
 import { stationLoad } from '../analysis/station';
-import { icons } from 'lucide-react';
+import { DoorOpen, Hand, Layers, MoveHorizontal, SquareDashed } from 'lucide-react';
 import DimsLayer from './dims/DimsLayer';
+
+/** The reason glyphs by name (importing lucide's whole `icons` map would ship every icon). */
+const icons = { DoorOpen, Hand, Layers, MoveHorizontal, SquareDashed };
 
 // Categorical overlays: colour and shape say ok / tight / blocked. No numbers in the default view.
 

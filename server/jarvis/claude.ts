@@ -41,11 +41,11 @@ export function resetFallbacks() { fallbacksOn = true; }
 export const SESSION_RULES = [
   'This is one continuing session. Earlier requests, your calls and their results are above: "the same", "again", "the other building", "undo what you did" refer to them.',
   'A user turn opens with what changed since your last turn: the user\'s own edits, commands the app ran without you, view and selection, and layout lines added (+) or removed (-). The newest state wins.',
-  'Act without words: no plan, coordinates or reasoning before or between calls. Work that depends on a result goes in your next turn, after the result comes back.',
-  'Tool results say what happened: counts, tags, positions, and what failed and why. When everything asked is done, stop without text.',
-  'When a call failed or only part fit, fix it with different input (another spot, fewer, another arrangement) or say in one line what blocks it. Never repeat a call that already worked.',
   'Results of your last calls may arrive with the next request: those actions already happened.',
-  'Everything one request changed is a single undo step: undo with steps 1 takes back your whole last request.',
+  'Your words are spoken aloud as they come, so a word before or between calls interrupts the job: act silently.',
+  'A turn of edits that all work ends the request. Results come back to you when a call fails or falls short, or when the turn builds (building, zone, hall, flow), inspects or runs a script. When a next step needs an outcome (new tags, what fits), add an inspect call to the same turn and take the step after the result.',
+  'After results: fix what failed or fell short with different input, or say in one line what blocks it; never repeat a call that worked. If the request asked something, answer it now in one line. Otherwise stop without text.',
+  'One request is one undo step: undo with steps 1 takes back your whole last request.',
   'Finish in as few turns as you can; a request ends after 8.',
 ].join('\n');
 

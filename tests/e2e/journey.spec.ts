@@ -6,6 +6,10 @@ const count = async (p: Page) => (await S(p, 's => s.project.items.length')) as 
 const placing = async (p: Page) => (await S(p, 's => !!s.placing')) as boolean;
 const view = async (p: Page) => (await S(p, 's => s.view')) as string;
 const lensBtn = (p: Page) => p.getByRole('button', { name: /lens$/ });
+/** True once the latest edit is written to the browser's storage (autosave idle, nothing waiting). */
+const saved = (p: Page) => () => p.evaluate('import("/src/services/autosave.ts").then(m => !m.unsavedWork())') as Promise<boolean>;
+/** Two animation frames: input handled and the result drawn. */
+const frame = (p: Page) => p.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
 const BENIGN = /font|WebGL|GPU stall|swiftshader|GL Driver|ReadPixels/i;
 
 test('product journey', async ({ page }) => {
@@ -46,10 +50,10 @@ test('product journey', async ({ page }) => {
   for (const [fx, fy] of [[0.55, 0.5], [0.6, 0.3], [0.5, 0.7], [0.7, 0.6], [0.45, 0.3], [0.75, 0.4], [0.4, 0.6]]) {
     const x = box.x + box.width * fx, y = box.y + box.height * fy;
     await page.mouse.move(x - 20, y - 20); await page.mouse.move(x, y, { steps: 4 });
-    await page.waitForTimeout(200);
+    await frame(page);
     await page.mouse.click(x, y);
-    await page.waitForTimeout(400);
-    if ((await count(page)) === 38) { placed = true; break; }
+    placed = await expect.poll(() => count(page), { timeout: 1000 }).toBe(38).then(() => true, () => false);
+    if (placed) break;
     if (!(await placing(page))) await row().click();
   }
   await page.screenshot({ path: `${SHOTS}/j3-placed.png` });
@@ -68,11 +72,10 @@ test('product journey', async ({ page }) => {
   const cx = b2.x + b2.width * 0.55, cy = b2.y + b2.height * 0.5;
   await page.mouse.move(cx, cy, { steps: 3 });
   await page.mouse.wheel(0, 120);
-  await page.waitForTimeout(500);
+  await frame(page);
   expect(await placing(page), 'still holding after wheel').toBe(true);
   await page.mouse.click(cx, cy, { button: 'right' });
-  await page.waitForTimeout(500);
-  expect(await placing(page), 'right-click clears hand').toBe(false);
+  await expect.poll(() => placing(page), { message: 'right-click clears hand' }).toBe(false);
   expect(await count(page)).toBe(38);
 
   // 5 jump
@@ -80,7 +83,7 @@ test('product journey', async ({ page }) => {
   const jump = page.getByRole('dialog', { name: 'Jump to' });
   await expect(jump).toBeVisible();
   await page.getByPlaceholder('Jump to…').fill('M1');
-  await page.waitForTimeout(400);
+  await expect(jump.getByRole('option', { selected: true })).toContainText('M1');
   await page.keyboard.press('Enter');
   await expect(jump).toHaveCount(0);
   await expect.poll(() => S(page, 's => JSON.stringify([s.selection, s.selected, s.focus]).includes("it_m1")'), { timeout: 10_000 }).toBe(true);
@@ -135,21 +138,30 @@ test('product journey', async ({ page }) => {
 
   // 10 presets
   await page.getByRole('button', { name: /^Project menu/ }).click();
-  await page.getByRole('menuitem', { name: /Select Presets/ }).click();
-  const dlg = page.getByRole('dialog', { name: 'Select Presets' });
+  await page.getByRole('menuitem', { name: /^(Select )?presets/i }).click();
+  const dlg = page.getByRole('dialog', { name: /^(Select )?presets$/i });
   await expect(dlg).toBeVisible();
   await dlg.locator('button[data-card="airfield"]').click();
   await expect(dlg).toHaveCount(0);
-  await expect.poll(() => S(page, 's => JSON.stringify(s.project.site.elements).toLowerCase().includes("runway")'), { timeout: 20_000 }).toBe(true);
+  const runway = () => S(page, 's => JSON.stringify(s.project.site.elements).toLowerCase().includes("runway")');
+  await expect.poll(runway, { timeout: 20_000 }).toBe(true);
   expect(await view(page)).toBe('site');
-  await page.waitForTimeout(1500);
   await page.screenshot({ path: `${SHOTS}/j10-airfield.png` });
 
-  // 11 reload: every visit starts fresh at the start screen
+  // 11 reload: the project being worked on comes back, in the view it was left in
+  await page.getByRole('button', { name: /^Project menu/ }).click();
+  await page.getByRole('menuitem', { name: 'Rename' }).click();
+  await page.getByRole('textbox', { name: 'Project name' }).fill('Airfield trial');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => S(page, 's => s.project.name')).toBe('Airfield trial');
+  await expect.poll(saved(page), { message: 'edit stored in the browser' }).toBe(true);
   await page.reload();
-  await page.waitForTimeout(3000);
-  expect(await S(page, 's => s.started')).toBe(false);
-  expect(await S(page, 's => JSON.stringify(s.project.site.elements).toLowerCase().includes("runway")')).toBe(false);
+  await page.waitForFunction(() => (window as any).__svea, null, { timeout: 60_000 });
+  await expect.poll(() => S(page, 's => s.project.name'), { timeout: 20_000 }).toBe('Airfield trial');
+  expect(await S(page, 's => s.started'), 'opens straight into the project').toBe(true);
+  expect(await runway()).toBe(true);
+  expect(await view(page)).toBe('site');
+  await expect(page.getByRole('button', { name: 'Start building' })).toHaveCount(0);
   await page.screenshot({ path: `${SHOTS}/j11-reload.png` });
 
   console.log('BENIGN CONSOLE:', JSON.stringify(consoleErrors.filter(e => BENIGN.test(e))));

@@ -11,6 +11,7 @@ import { openFromFile } from './ProjectMenu';
 import type { Project } from '../core/types';
 import s from './StartScreen.module.css';
 import { useFocusTrap } from './useFocusTrap';
+import { enterView, useSaved } from '../services/autosave';
 
 const clampDim = (v: number) => Math.min(200, Math.max(4, Number.isFinite(v) ? v : 4));
 
@@ -36,22 +37,23 @@ export default function StartScreen() {
   const [w, setW] = useState('30');
   const [d, setD] = useState('20');
   const root = useRef<HTMLDivElement>(null);
+  // The project worked on last is already open behind this page: continuing it must never load the sample over it.
+  const saved = useSaved(st => st.restored);
+  const projectId = useStore(st => st.project.id);
+  const resume = saved && saved.id === projectId ? saved : null;
 
   useEffect(() => { if (!started) setGone(false); }, [started]);
 
-  const begin = (extra: Partial<{ modal: 'import'; view: 'orbit' | 'site' }> = {}) => {
-    const st = useStore.getState();
-    const view = extra.view ?? 'orbit';
-    // The plan-to-hall lift belongs to building views; the site opens directly.
-    st.set({ started: true, view, ...(view === 'site' ? {} : { intro: Date.now() }), ...extra });
-  };
-  const openSample = () => { useStore.getState().load(sampleSite()); begin({ view: 'site' }); };
+  const openSample = () => { useStore.getState().load(sampleSite()); useStore.getState().set(enterView('site')); };
+  const primary = resume ? () => useStore.getState().set(enterView(resume.view)) : openSample;
+  const primaryRef = useRef(primary);
+  primaryRef.current = primary;
   const watchTour = () => { openSample(); window.setTimeout(startTour, 700); };
   const fromDrawing = () => useStore.getState().set({ started: true, modal: 'import' });
   const createBlank = (e?: React.FormEvent) => {
     e?.preventDefault();
     useStore.getState().load(blankProject(clampDim(parseFloat(w)), clampDim(parseFloat(d))));
-    begin();
+    useStore.getState().set(enterView('orbit'));
   };
 
   // Keyboard focus starts here and stays inside the page while it is open.
@@ -65,7 +67,7 @@ export default function StartScreen() {
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'BUTTON' || t.tagName === 'A')) return;
       e.preventDefault();
-      openSample();
+      primaryRef.current();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -89,9 +91,12 @@ export default function StartScreen() {
         <div className={s.copy}>
           <h1 id="ss-title" className={s.title}>Plan and simulate factories in&nbsp;3D.</h1>
 
-          <button className={s.primary} onClick={openSample} aria-keyshortcuts="Enter">
-            Start building
-          </button>
+          <div className={s.actions}>
+            <button className={s.primary} onClick={primary} aria-keyshortcuts="Enter" title={resume ? resume.name : undefined}>
+              {resume ? <span className={s.name}>Continue {resume.name}</span> : 'Start building'}
+            </button>
+            {resume && <button className={s.link} onClick={openSample}>Start building</button>}
+          </div>
 
           <div className={s.more}>
             <button className={s.link} onClick={watchTour}>
@@ -117,7 +122,7 @@ export default function StartScreen() {
         </div>
 
         {/* The real product: the site "Start building" opens, rendered by the app itself. */}
-        <div className={s.stage} onClick={openSample} aria-hidden="true">
+        <div className={s.stage} onClick={primary} aria-hidden="true">
           <img className={s.shotLight} src={`${base}intro/site-light.webp`} width={1856} height={1280} alt="" decoding="async" draggable={false} />
           <img className={s.shotDark} src={`${base}intro/site-dark.webp`} width={1856} height={1280} alt="" decoding="async" draggable={false} />
         </div>

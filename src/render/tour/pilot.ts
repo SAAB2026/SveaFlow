@@ -2,11 +2,11 @@ import { useStore } from '../../core/store';
 import type { Item } from '../../core/types';
 import { enterBuilding } from '../../core/site';
 import { useJarvis } from '../../jarvis/contract';
-import { classify, type Act } from '../../jarvis/core/classify';
-import { runAct } from '../../jarvis/core/act';
+import type { Act } from '../../jarvis/core/classify';
 
 // The pilot's moment in the tour, scripted: the request goes through the local parser and the reflex
-// runner only, so it never reaches the model and plays the same way every time.
+// runner only, so it never reaches the model and plays the same way every time. Both load with the tour's pilot
+// chapter rather than with the app.
 
 /** Requests tried in order; the first one the local parser turns into a placement plays. */
 export const ASKS = [
@@ -22,7 +22,8 @@ export interface PilotRun { ask: string; reply: string; label: string | null; it
 type PlaceAct = Extract<Act, { kind: 'layout' }>;
 
 /** The first request the local parser reads as a placement, or null. */
-export function pickAsk(): { ask: string; act: PlaceAct } | null {
+export async function pickAsk(): Promise<{ ask: string; act: PlaceAct } | null> {
+  const { classify } = await import('../../jarvis/core/classify');
   const s = useStore.getState();
   for (const ask of ASKS) {
     const d = classify(ask, s.project, { view: s.view, theme: s.theme, smart: false });
@@ -37,6 +38,7 @@ export function pickAsk(): { ask: string; act: PlaceAct } | null {
 export async function runPilot(ask: string, act: PlaceAct): Promise<PilotRun> {
   const before = useStore.getState().project.items;
   const known = new Set(before.map(i => i.id));
+  const { runAct } = await import('../../jarvis/core/act');
   const out = await runAct(act);
   const st = useStore.getState();
   const items = st.project.items.filter(i => !known.has(i.id));

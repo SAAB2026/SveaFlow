@@ -119,7 +119,8 @@ describe('tool confirmations', () => {
     expect(confirmTools([{ ok: true, line: 'Plan view.' }, { ok: true, line: 'Traffic lens.' }])).toBe('Plan view. Traffic lens.');
     expect(confirmTools([{ ok: true, line: 'Plan view.' }, { ok: false, line: 'No room there.' }])).toBe('Plan view. No room there.');
     const placed = [{ ok: true, line: 'Zone added.' }, { ok: true, line: 'Quality control placed in Assembly & service.' }, { ok: true, line: 'Two workbenches placed in Assembly & service.' }];
-    expect(confirmTools(placed)).toBe('One added. Two placed.');
+    expect(confirmTools(placed)).toBe('One added. Three placed.'); // counts the items each line reports
+    expect(confirmTools([{ ok: true, line: 'Placed 2 of 4. North wall full.' }, { ok: true, line: 'M4 turned.' }])).toBe('Placed 2 of 4. North wall full. One turned.');
     expect(confirmTools([{ ok: false, line: 'No room there.' }])).toBe('No room there.');
     expect(confirmTools([])).toBe('Say again.');
     for (const r of [[{ ok: true, line: 'Sub-assembly jig placed.', edit: true }, { ok: true, line: 'Workbench placed.', edit: true }, { ok: true, line: 'M4 turned.', edit: true }]]) {

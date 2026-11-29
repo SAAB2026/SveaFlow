@@ -170,7 +170,7 @@ describe('router', () => {
     expect(spoken[0]).toMatch(/^M4 (ready|tight|blocked)/);
   });
 
-  it('brain command tool: a counted placement places every item', async () => {
+  it('brain command tool: a counted placement places what fits and says how many', async () => {
     useJarvis.setState({ smart: true });
     vi.stubGlobal('fetch', vi.fn(async () => sseResponse([
       { type: 'tool', id: 'tu1', name: 'command', input: { phrase: 'fit two workbenches near storage without reducing the corridor', why: 'Benches by storage' } },
@@ -179,8 +179,9 @@ describe('router', () => {
     const before = useStore.getState().project.items.length;
     handle('place two benches near storage and keep the corridor clear', true);
     await until(() => J().phase === 'idle' && J().route === 'brain');
-    expect(useStore.getState().project.items.length).toBe(before + 2);
-    expect(spoken[0]).toMatch(/^Two workbenches placed\./);
+    // The storage side of the sample workshop has room for one more bench, clear of the corridor.
+    expect(useStore.getState().project.items.length).toBe(before + 1);
+    expect(spoken[0]).toMatch(/^Placed 1 of 2\. Tool store full\./);
   });
 
   it('brain: a blanket "delete everything" removes nothing, even when the model sends the removals', async () => {
@@ -267,7 +268,7 @@ describe('router', () => {
     expect(useStore.getState().project.items.length).toBe(before);
   });
 
-  it('brain: four benches in one place call land as one undo step, with several tools folded together', async () => {
+  it('brain: a counted place call lands what fits as one undo step, with several tools folded together', async () => {
     useJarvis.setState({ smart: true });
     vi.stubGlobal('fetch', vi.fn(async () => sseResponse([
       { type: 'tool', id: 'p1', name: 'place', input: { asset: 'Workbench', count: 4, arrange: 'wall', side: 'north', why: 'Benches on north wall' } },
@@ -278,7 +279,9 @@ describe('router', () => {
     const before = st.project.items.length, past = st.past.length;
     handle('four workbenches along the north wall and turn M4', true);
     await until(() => J().phase === 'idle' && J().route === 'brain', 15000);
-    expect(useStore.getState().project.items.length).toBe(before + 4);
+    // The north wall holds two benches clear of the doorways and machines.
+    expect(useStore.getState().project.items.length).toBe(before + 2);
+    expect(spoken[0]).toBe('Placed 2 of 4. North wall full. One turned.');
     expect(useStore.getState().past.length).toBe(past + 1);
     useStore.getState().undo();
     expect(useStore.getState().project.items.length).toBe(before);
@@ -520,6 +523,41 @@ describe('conversation', { timeout: 20000 }, () => {
     expect(opening).toContain('Earlier this session');
     expect(opening).toContain('User: "why is the score not higher"');
     expect(opening).toContain('Request: and what limits the bottleneck most');
+  });
+
+  it('asks again at once when the request also asked something and the round only acted', async () => {
+    const overlay = call('tu_o', 'app', { action: 'overlay', value: 'solar', why: 'Solar overlay' });
+    const bodies = brainServer((_b, k) => (k === 0
+      ? [toolEv(overlay), turnOf(think('s1'), overlay), { type: 'done', ms: 1, model: 't' }]
+      : answer('Paint shop roof: most sun, no shade.')));
+    await ask('turn on the solar overlay and tell me which roof is best');
+    expect(bodies.map(b => b.round)).toEqual([1, 2]);
+    expect(bodies[1].messages[2].content[0]).toMatchObject({ type: 'tool_result', tool_use_id: 'tu_o' });
+    expect(bodies[1].messages[2].content[0]).not.toHaveProperty('is_error');
+    expect(spoken).toHaveLength(2); // the overlay at once, then the answer
+    expect(spoken[1]).toBe('Paint shop roof: most sun, no shade.');
+  });
+
+  it('a local command that is blocked goes on to the brain, which sees what ran', async () => {
+    const bodies = brainServer(() => answer('M4 can go 2 m left at most.'));
+    await ask('move M4 30 m left');
+    expect(bodies).toHaveLength(1);
+    expect(textOf(bodies[0].messages[0])).toMatch(/Since your last turn: App ran "move M4 30 m left" -> Blocked there/);
+    expect(spoken).toEqual(['M4 can go 2 m left at most.']);
+  });
+
+  it('with the brain out of reach, the local parsers still run what they can read', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch'); }));
+    handle('move M4', true); // vague: the brain's, but the parsers have a safe reading
+    await until(() => J().phase === 'idle' && J().route === 'reflex');
+    expect(spoken[0]).not.toBe('No connection. Basic commands only.');
+    handle('place 400 workbenches', true);
+    await until(() => J().phase === 'idle' && J().route === 'none');
+    expect(spoken.at(-1)).toBe('How many?');
+    brainServer(() => new Response(JSON.stringify({ error: 'Daily budget reached.' }), { status: 429 }));
+    handle('move M4', true);
+    await until(() => J().phase === 'idle' && J().route === 'reflex');
+    expect(J().limit).toBe(true);
   });
 
   it('says so in one line when the daily budget is spent, and stays on local commands', async () => {

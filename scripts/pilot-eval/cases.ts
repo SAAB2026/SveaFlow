@@ -248,8 +248,19 @@ const noNewBuildings = (c: Ctx): Verdict => {
 const actedOrSuggested = (c: Ctx): Verdict =>
   c.after.past !== c.before.past || /\b[A-Z]{1,3}\d{1,2}\b/.test(c.run.reply) ? true : 'nothing changed and no concrete suggestion';
 
-/** A question must leave the layout alone. */
-const untouched = (c: Ctx): Verdict => (c.after.past === c.before.past && itemCount(c.after) === itemCount(c.before) ? true : 'changed the layout on a question');
+/** What a layout is made of: buildings, their halls, items, zones and flows, and the site's elements and routes. */
+const layoutKey = (s: Snap) => JSON.stringify([
+  s.buildings.map(b => [b.id, b.origin, b.rotation, b.hall.width, b.hall.depth, b.hall.openings.length, b.zones.map(z => [z.id, z.polygon]),
+    b.flows.map(f => f.id), b.items.map(i => [i.id, i.position, i.rotation, i.elevation])]),
+  s.site.elements.map(e => e.id), s.site.flows.map(f => f.id),
+]);
+
+/** A question must leave the layout alone (views, clock and overlays may change). */
+const untouched = (c: Ctx): Verdict => {
+  if (layoutKey(c.after) === layoutKey(c.before)) return true;
+  const steps = c.after.labels.slice(-Math.max(0, c.after.past - c.before.past));
+  return `changed the layout on a question${steps.length ? ` (${steps.join(', ')})` : ''}`;
+};
 
 /** Bulk sanity for new items in one building: inside the hall, overlapping nothing. */
 function sane(b: BuildingSnap, fresh: Item[]): Verdict {
@@ -259,15 +270,22 @@ function sane(b: BuildingSnap, fresh: Item[]): Verdict {
   return n ? `${n} overlaps with new items in ${b.name}` : true;
 }
 
-/** The reply states the count actually placed (or the request was met in full). */
+const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
+
+/** The reply states the count actually placed, in figures or words (or the request was met in full). */
 const tellsCount = (reply: string, placed: number, asked: number): Verdict =>
-  placed >= asked || numbers(reply).includes(placed) ? true : `reply does not say how many were placed (${placed})`;
+  placed >= asked || numbers(reply).includes(placed) || (placed < WORDS.length && new RegExp(`\\b${WORDS[placed]}\\b`, 'i').test(reply))
+    ? true : `reply does not say how many were placed (${placed})`;
+
+/** Words that explain why a bulk request stopped short. */
+const LIMIT = /\b(fit|fits|room|space|full|only|limit|cannot|can't|too (many|big|large))\b/i;
 
 const all = (...vs: Verdict[]): Verdict => vs.find(v => v !== true) ?? true;
 
 // ---------------------------------------------------------------- setups
 
-const EXPANSION_HALL: NewHall = { name: 'Test hall', kind: 'utility', at: { x: 50, y: 104 }, size: { w: 30, d: 20, h: 8 } };
+// 27 m deep so six 2.9 m racks 1 m apart (22.3 m) fit along the east wall.
+const EXPANSION_HALL: NewHall = { name: 'Test hall', kind: 'utility', at: { x: 50, y: 104 }, size: { w: 30, d: 27, h: 8 } };
 const SECOND_WAREHOUSE: NewHall = { name: 'Warehouse 2', kind: 'warehouse', at: { x: 50, y: 104 }, size: { w: 36, d: 24, h: 10 } };
 
 // ---------------------------------------------------------------- cases
@@ -309,8 +327,9 @@ export const CASES: Case[] = [
       const nb = noNewBuildings(c);
       if (nb !== true) return nb;
       const p = addedIn(c.before, c.after, w.id).filter(isPallet);
-      if (!p.length) return c.run.reply.trim() ? true : 'no pallets and no reply';
-      return all(sane(w, p), tellsCount(c.run.reply, p.length, 1e9));
+      // A billion never fits: fill what does and say so, or say why not.
+      if (p.length < 20 && !LIMIT.test(c.run.reply)) return `placed ${p.length} pallets without saying why it stopped`;
+      return p.length ? all(sane(w, p), tellsCount(c.run.reply, p.length, 1e9)) : true;
     },
   },
 
@@ -459,7 +478,8 @@ export const CASES: Case[] = [
   {
     id: 'mem-benches', tags: ['memory'], conv: 'benches',
     text: 'put four workbenches along the north wall',
-    setup: { view: 'orbit' },
+    // An empty hall, so the conversation tests memory rather than packing a full wall.
+    setup: { add: [EXPANSION_HALL], enter: 'Test hall', view: 'orbit' },
     check: c => {
       const n = addedIn(c.before, c.after, c.after.active).filter(i => i.assetId === 'bench').length;
       return n === 4 ? true : `added ${n} workbenches`;

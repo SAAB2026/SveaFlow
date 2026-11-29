@@ -9,6 +9,7 @@ import { getAsset } from '../catalog/catalog';
 import { buildModel, resolveShape, variantFlags } from './models/shapes';
 import { ACCENT, ghostMaterial, outlineParts, roleMaterial, xrayMaterial, type Look } from './models/materials';
 import { useBatch, type Part } from './batch/batches';
+import { castShadows } from './models/castShadows';
 
 interface Props { item: Item; selected: boolean; hovered: boolean; ghost?: boolean }
 
@@ -191,6 +192,8 @@ function GlbModel({ url, batchable, w, d, h, color, tint, look }: GlbProps) {
       if (ghost) mesh.raycast = noRaycast;
       else delete (mesh as Partial<Mesh>).raycast;
     });
+    // The model may load well after its item appeared; its opaque meshes join the floor shadow now.
+    if (!ghost) castShadows(fit.obj);
   }, [fit, parts, ghost]);
 
   const s = (v: number, size: number) => (size > 1e-6 ? v / size : 1);

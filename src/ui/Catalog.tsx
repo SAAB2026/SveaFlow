@@ -6,7 +6,7 @@ import { CATALOG, CAD_ASSETS, SEARCH_KEYWORDS, getAsset } from '../catalog/catal
 import { useHotbar } from './Hotbar';
 import { sizeClass, SIZE_HINT } from '../analysis/status';
 import { siteGroups, isSiteAsset, moverOf, siteKeywords, type SiteGroupId } from '../catalog/siteCatalog';
-import { importCadFile, type CadStage } from '../import/cad';
+import type { CadStage } from '../import/cad';
 import { needsRehydrate, rehydrateImportedAssets } from '../import/assetStore';
 import AssetThumb from '../render/AssetThumb';
 import ProjectMenu from './ProjectMenu';
@@ -247,6 +247,7 @@ export default function Catalog({ rail = true, onRail }: { rail?: boolean; onRai
     if (!f) return;
     setStage('read'); setErr('');
     try {
+      const { importCadFile } = await import('../import/cad');
       const asset = await importCadFile(f, setStage);
       apply({ t: 'addAsset', asset }, `Import ${asset.name}`);
       setQ('');

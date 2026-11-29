@@ -3,8 +3,12 @@ import type { Setup, Snap } from './cases';
 // Functions that run inside the planner page (dev build). Each is self-contained: Playwright sends its source,
 // so it may use only its argument and the page's own globals (window.__svea, window.__jarvis) and modules.
 
-/** What the recorder saw of the brain's stream for one HTTP call. */
-export interface CallRecord { at: number; end: number | null; status: number; events: { at: number; type: string; name?: string; cost?: number }[] }
+/** One brain event; `text` is the step or spoken line, the tool input, the error, or the turn's stop reason. */
+export interface EventRecord { at: number; type: string; name?: string; cost?: number; text?: string }
+/** A tool result the page sent back at the start of this call (answers to the previous round's calls). */
+export interface ResultRecord { ok: boolean; text: string }
+/** What the recorder saw of one HTTP call to the brain. */
+export interface CallRecord { at: number; end: number | null; status: number; round: number | null; results: ResultRecord[]; events: EventRecord[] }
 export interface Recording {
   t0: number;
   calls: CallRecord[];
@@ -33,8 +37,9 @@ export interface Poll {
 
 /** Init script: tees every brain stream to log its events and timings, and follows the pilot store. */
 export function recorder() {
-  type Ev = { at: number; type: string; name?: string; cost?: number };
-  type Call = { at: number; end: number | null; status: number; events: Ev[] };
+  type Ev = { at: number; type: string; name?: string; cost?: number; text?: string };
+  type Call = { at: number; end: number | null; status: number; round: number | null; results: { ok: boolean; text: string }[]; events: Ev[] };
+  const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
   type Pilot = { phase: string; round?: number; progress?: unknown; steps: unknown[]; reply: string };
   const now = () => performance.now();
   // Room for every dev module in resource timing, so the page helpers can import the exact URLs the app loaded.
@@ -46,7 +51,17 @@ export function recorder() {
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     if (!url.includes('/api/jarvis/brain')) return orig(input, init);
-    const call: Call = { at: now(), end: null, status: 0, events: [] };
+    const call: Call = { at: now(), end: null, status: 0, round: null, results: [], events: [] };
+    try {
+      type Block = { type?: string; content?: unknown; is_error?: boolean };
+      const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as { round?: unknown; messages?: { role?: string; content?: Block[] }[] };
+      call.round = typeof body.round === 'number' ? body.round : null;
+      const last = body.messages?.[body.messages.length - 1];
+      if (last?.role === 'user' && Array.isArray(last.content)) {
+        call.results = last.content.filter(b => b.type === 'tool_result')
+          .map(b => ({ ok: !b.is_error, text: cut(typeof b.content === 'string' ? b.content : JSON.stringify(b.content), 400) }));
+      }
+    } catch { /* body is not the conversation */ }
     rec.calls.push(call);
     let res: Response;
     try { res = await orig(input, init); } catch (e) { call.end = now(); throw e; }
@@ -60,8 +75,13 @@ export function recorder() {
       const line = (l: string) => {
         if (!l.startsWith('data:')) return;
         try {
-          const e = JSON.parse(l.slice(5).trim()) as { type?: unknown; name?: unknown; costUsd?: unknown };
-          call.events.push({ at: now(), type: String(e.type), name: typeof e.name === 'string' ? e.name : undefined, cost: typeof e.costUsd === 'number' ? e.costUsd : undefined });
+          const e = JSON.parse(l.slice(5).trim()) as { type?: unknown; name?: unknown; costUsd?: unknown; text?: unknown; message?: unknown; input?: unknown; stop?: unknown };
+          const text = typeof e.text === 'string' ? e.text : typeof e.message === 'string' ? e.message
+            : e.type === 'tool' ? JSON.stringify(e.input) : e.type === 'turn' ? String(e.stop) : undefined;
+          call.events.push({
+            at: now(), type: String(e.type), name: typeof e.name === 'string' ? e.name : undefined,
+            cost: typeof e.costUsd === 'number' ? e.costUsd : undefined, text: text === undefined ? undefined : cut(text, 600),
+          });
         } catch { /* partial or non-JSON line */ }
       };
       try {
@@ -128,8 +148,17 @@ export function recording(): Recording {
 
 /** The pilot's end state for the report. */
 export function pilotState() {
-  const j = (window as unknown as { __jarvis: { getState: () => { reply: string; error: string | null; route: string | null; steps: { status: string }[] } } }).__jarvis.getState();
-  return { reply: j.reply, error: j.error, route: j.route, failedSteps: j.steps.filter(s => s.status === 'failed').length };
+  type Step = { text: string; status: string };
+  type Pilot = { reply: string; error: string | null; route: string | null; steps: Step[]; turns?: { role: string; steps: Step[] }[] };
+  const j = (window as unknown as { __jarvis: { getState: () => Pilot } }).__jarvis.getState();
+  // The pilot's turn for this request is the newest one; a user turn last means the pilot never answered.
+  const last = j.turns?.[j.turns.length - 1];
+  const steps = last?.role === 'pilot' ? last.steps : j.steps;
+  return {
+    reply: j.reply, error: j.error, route: j.route,
+    failedSteps: steps.filter(s => s.status === 'failed').length,
+    steps: steps.map(s => `${s.status === 'failed' ? 'FAILED ' : ''}${s.text}`),
+  };
 }
 
 /** Stop the request in flight (cost cap or timeout). */

@@ -474,6 +474,8 @@ export default function CameraRig() {
   useLayoutEffect(() => {
     if (inited.current) return;
     inited.current = true;
+    // The stage may open straight into a building (a project brought back after a reload, a share link).
+    setWorld(siteLevel(modeRef.current) ? 'site' : 'building', activeXf());
     const hall = useStore.getState().project.hall;
     if (modeRef.current === 'plan') { const f = planFrame(hall, size, sideRef.current); placeOrtho(f.target, f.zoom); }
     else if (siteLevel(modeRef.current)) { const p = siteHome(); applyPose(persp, p); goal.current.copy(p.target); }

@@ -49,6 +49,12 @@ export function flushSave() {
 const landingView = (v: ViewMode | undefined, p: Project): ViewMode =>
   v === 'plan' || v === 'orbit' || v === 'site' ? v : v === 'walk' ? 'orbit' : p.buildings.length > 1 ? 'site' : 'orbit';
 
+/** Leave the start screen into `view`: 3D opens with the plan-to-hall lift, the plan framed on the hall, the site as it is. */
+export const enterView = (view: ViewMode) => ({
+  started: true, view,
+  ...(view === 'orbit' ? { intro: Date.now() } : view === 'plan' ? { focus: { kind: 'hall' as const, t: Date.now() } } : {}),
+});
+
 /** A reload (or a return through the browser's history) rather than a fresh visit. */
 const isReload = () => {
   const nav = typeof performance !== 'undefined' ? performance.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined : undefined;
@@ -82,7 +88,7 @@ export function startAutosave({ storage = local, reload = isReload(), boot = BOO
     const view = landingView(last.view, last.project);
     st.load(last.project);
     useSaved.setState({ restored: { id: last.project.id, name: last.project.name, view } });
-    if (reload) st.set({ started: true, view, ...(view === 'site' ? {} : { intro: Date.now() }) });
+    if (reload) st.set(enterView(view));
   }).catch(() => { /* nothing usable stored */ });
 
   const save = async () => {

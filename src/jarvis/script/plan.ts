@@ -50,6 +50,9 @@ const KINDS = new Set<string>(['workshop', 'assembly', 'warehouse', 'office', 'p
 const ZONE_KINDS = new Set<string>(['work', 'storage', 'loading', 'keepout', 'safety', 'corridor', 'room']);
 
 const r4 = (v: number) => Math.round(v * 1e4) / 1e4;
+const turn = (d: number) => r4(((d % 360) + 360) % 360);
+/** A name the program gave, trimmed to what a label can hold. */
+const nameOf = (v: unknown, fallback: string) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 60) : fallback);
 const finite = (...v: unknown[]) => v.every(x => typeof x === 'number' && Number.isFinite(x));
 const meets = (a: Box, b: Box, gap = 0) => a.x0 < b.x1 + gap - EPS && b.x0 < a.x1 + gap - EPS && a.y0 < b.y1 + gap - EPS && b.y0 < a.y1 + gap - EPS;
 const cap1 = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -67,18 +70,21 @@ function deckIndex() {
       for (let j = Math.floor(bb.y0 / CELL); j <= Math.floor(bb.y1 / CELL); j++) out.push(`${i},${j}`);
     return out;
   };
+  /** Bodies on this deck that `b` would collide with (the first one only when `first`). */
+  const clashes = (b: Body, first = false): Body[] => {
+    const seen = new Set<Body>(), out: Body[] = [];
+    for (const k of keys(b.bb)) for (const o of cells.get(k) ?? []) {
+      if (o.id === b.id || seen.has(o)) continue;
+      seen.add(o);
+      if (meets(b.bb, o.bb) && shareHeight(b, o) && polysOverlap(b.poly, o.poly)) { out.push(o); if (first) return out; }
+    }
+    return out;
+  };
   return {
     add(b: Body) { for (const k of keys(b.bb)) { let s = cells.get(k); if (!s) cells.set(k, (s = new Set())); s.add(b); } },
     remove(b: Body) { for (const k of keys(b.bb)) cells.get(k)?.delete(b); },
-    hits(b: Body): boolean {
-      const seen = new Set<Body>();
-      for (const k of keys(b.bb)) for (const o of cells.get(k) ?? []) {
-        if (o.id === b.id || seen.has(o)) continue;
-        seen.add(o);
-        if (meets(b.bb, o.bb) && shareHeight(b, o) && polysOverlap(b.poly, o.poly)) return true;
-      }
-      return false;
-    },
+    hits: (b: Body) => clashes(b, true).length > 0,
+    clashes,
   };
 }
 type DeckIndex = ReturnType<typeof deckIndex>;
@@ -159,8 +165,10 @@ function freeSpot(site: { width: number; depth: number }, taken: Box[], blocked:
   const cx = taken.reduce((s, b) => s + b.x0 + b.x1, 0) / (2 * (taken.length || 1)) || site.width / 2;
   const cy = taken.reduce((s, b) => s + b.y0 + b.y1, 0) / (2 * (taken.length || 1)) || site.depth / 2;
   let best: Vec2 | null = null, bestD = Infinity;
-  for (let y = MARGIN; y + d + MARGIN <= site.depth; y += 2)
-    for (let x = MARGIN; x + w + MARGIN <= site.width; x += 2) {
+  // About 300 steps across the longer side, never finer than 2 m: a grown site stays quick to search.
+  const step = Math.max(2, Math.ceil(Math.max(site.width, site.depth) / 300));
+  for (let y = MARGIN; y + d + MARGIN <= site.depth; y += step)
+    for (let x = MARGIN; x + w + MARGIN <= site.width; x += step) {
       const bb = { x0: x, y0: y, x1: x + w, y1: y + d };
       if (taken.some(t => meets(t, bb, MARGIN)) || blocked.some(t => meets(t, bb, 1))) continue;
       const dist = Math.hypot(x + w / 2 - cx, y + d / 2 - cy);
@@ -197,7 +205,7 @@ export function plan(p: Project, rec: Intents): Plan {
   const names = new Set(p.buildings.map(b => b.name));
   const built: Built[] = [], refused: Plan['refused'] = [];
   for (const nb of rec.buildings) {
-    const name = typeof nb.name === 'string' ? nb.name : 'New building';
+    const name = nameOf(nb.name, 'New building');
     const sane = finite(nb.w, nb.d, nb.h, nb.levels, nb.levelHeight) && KINDS.has(nb.kind)
       && nb.w >= MIN_HALL && nb.d >= MIN_HALL && nb.w <= MAX_HALL && nb.d <= MAX_HALL
       && Number.isInteger(nb.levels) && nb.levels >= 1 && nb.levels <= MAX_LEVELS && nb.levelHeight >= 2 && nb.levelHeight <= LIMITS.maxLevelHeight && nb.h >= 2 && nb.h <= 300;
@@ -205,7 +213,11 @@ export function plan(p: Project, rec: Intents): Plan {
     let origin: Vec2;
     const auto = nb.x === undefined || nb.y === undefined;
     if (!auto) {
-      if (!finite(nb.x, nb.y) || nb.x! < 0 || nb.y! < 0) { refused.push({ name, why: 'outside the site' }); continue; }
+      // The corner must lie on the site; the building may run past its edge and the site grows to hold it.
+      if (!finite(nb.x, nb.y) || nb.x! < 0 || nb.y! < 0 || nb.x! > site.width || nb.y! > site.depth) {
+        refused.push({ name, why: `corner outside the site (${site.width} × ${site.depth} m); omit x, y for a free spot` });
+        continue;
+      }
       origin = { x: nb.x!, y: nb.y! };
       const bb = { x0: origin.x, y0: origin.y, x1: origin.x + nb.w, y1: origin.y + nb.d };
       if (taken.some(t => meets(t, bb))) { refused.push({ name, why: `overlaps another building at ${at(origin)}` }); continue; }
@@ -223,17 +235,22 @@ export function plan(p: Project, rec: Intents): Plan {
     built.push({ ref: nb.ref, id, name: unique, kind: nb.kind, w: nb.w, d: nb.d, h: nb.h, levels: nb.levels, levelHeight: nb.levelHeight, origin, auto });
   }
 
-  // Moves and removals of existing items.
+  // Moves and removals of existing items. Removals first, then every mover leaves its spot at once, so a set moved
+  // together (a row shifted by a metre) is checked against what stays, not against its own old positions.
   let moved = 0, removed = 0;
-  for (const e of rec.edits) {
+  interface Move { doc: Doc; item: Item; from: { body: Body; level: number }; next: Item; body: Body; level: number; why: Reason | null }
+  const moves: Move[] = [];
+  const latest = new Map<string, Intents['edits'][number]>();
+  for (const e of rec.edits) latest.set(`${e.b}|${e.id}`, e);
+  for (const e of latest.values()) {
     const what = 'remove' in e ? 'remove' : 'move';
     const doc = typeof e.b === 'string' ? docFor(e.b) : undefined;
-    const item = doc?.items.get(e.id);
-    if (!doc || !item || doc.isNew) { reject(what, 'missing', String(e.id)); continue; }
+    const item = typeof e.id === 'string' ? doc?.items.get(e.id) : undefined;
+    if (!doc || !item || doc.isNew) { reject(what, 'missing', String(e.id).slice(0, 60)); continue; }
     if (item.locked) { reject(what, 'locked', item.label); continue; }
-    const cur = doc.bodies.get(item.id)!;
+    const from = doc.bodies.get(item.id)!;
     if ('remove' in e) {
-      doc.decks[cur.level].remove(cur.body);
+      doc.decks[from.level].remove(from.body);
       doc.bodies.delete(item.id);
       doc.removes.add(item.id);
       removed++;
@@ -241,14 +258,36 @@ export function plan(p: Project, rec: Intents): Plan {
     }
     if (!finite(e.x, e.y, e.z, e.r, e.level)) { reject('move', 'invalid', item.label); continue; }
     if (!Number.isInteger(e.level) || e.level < 0 || e.level >= doc.decks.length) { reject('move', 'level', item.label); continue; }
-    const next: Item = { ...item, position: { x: r4(e.x), y: r4(e.y) }, rotation: r4(e.r), elevation: r4(elevationFor(e.level, doc.hall) + Math.max(0, e.z)) };
-    const body = bodyOf(next);
-    doc.decks[cur.level].remove(cur.body);
-    const why = issue(doc, next, e.level, body);
-    if (why) { doc.decks[cur.level].add(cur.body); reject('move', why, example(doc, item.label, next, e.level, why)); continue; }
-    doc.decks[e.level].add(body);
-    doc.bodies.set(item.id, { body, level: e.level });
-    doc.patches.set(item.id, { position: next.position, rotation: next.rotation, elevation: next.elevation });
+    const next: Item = { ...item, position: { x: r4(e.x), y: r4(e.y) }, rotation: turn(e.r), elevation: r4(elevationFor(e.level, doc.hall) + Math.max(0, e.z)) };
+    moves.push({ doc, item, from, next, body: bodyOf(next), level: e.level, why: null });
+  }
+  for (const m of moves) m.doc.decks[m.from.level].remove(m.from.body);
+  const byBody = new Map<Body, Move>();
+  for (const m of moves) {
+    m.why = issue(m.doc, m.next, m.level, m.body);
+    if (!m.why) { m.doc.decks[m.level].add(m.body); byBody.set(m.body, m); }
+  }
+  // A mover that stays takes its old spot back; any mover that landed there stays too, and so on.
+  let back = moves.filter(m => m.why);
+  while (back.length) {
+    const more: Move[] = [];
+    for (const m of back) {
+      for (const o of m.doc.decks[m.from.level].clashes(m.from.body)) {
+        const other = byBody.get(o);
+        if (!other) continue;
+        other.why = 'overlap';
+        byBody.delete(o);
+        other.doc.decks[other.level].remove(other.body);
+        more.push(other);
+      }
+      m.doc.decks[m.from.level].add(m.from.body);
+    }
+    back = more;
+  }
+  for (const m of moves) {
+    if (m.why) { reject('move', m.why, example(m.doc, m.item.label, m.next, m.level, m.why)); continue; }
+    m.doc.bodies.set(m.item.id, { body: m.body, level: m.level });
+    m.doc.patches.set(m.item.id, { position: m.next.position, rotation: m.next.rotation, elevation: m.next.elevation });
     moved++;
   }
 
@@ -256,11 +295,11 @@ export function plan(p: Project, rec: Intents): Plan {
   let zones = 0;
   for (const z of rec.zones) {
     const doc = typeof z.b === 'string' ? docFor(z.b) : undefined;
-    if (!doc) { reject('zone', 'building', z.name || z.kind); continue; }
-    if (!finite(z.x0, z.y0, z.x1, z.y1) || !ZONE_KINDS.has(z.kind)) { reject('zone', 'invalid', z.name || String(z.kind)); continue; }
+    if (!doc) { reject('zone', 'building', nameOf(z.name, String(z.kind))); continue; }
+    if (!finite(z.x0, z.y0, z.x1, z.y1) || !ZONE_KINDS.has(z.kind)) { reject('zone', 'invalid', nameOf(z.name, String(z.kind))); continue; }
     const x0 = Math.max(0, z.x0), y0 = Math.max(0, z.y0), x1 = Math.min(doc.hall.width, z.x1), y1 = Math.min(doc.hall.depth, z.y1);
-    if (x1 - x0 < 0.5 || y1 - y0 < 0.5) { reject('zone', 'outside', z.name || z.kind); continue; }
-    const kind = z.kind as ZoneKind, name = z.name || `${cap1(kind)} zone`;
+    if (x1 - x0 < 0.5 || y1 - y0 < 0.5) { reject('zone', 'outside', nameOf(z.name, z.kind)); continue; }
+    const kind = z.kind as ZoneKind, name = nameOf(z.name, `${cap1(kind)} zone`);
     const zone = kind === 'corridor'
       ? corridor(uid('z'), name, x0, y0, x1, y1, r4(Math.min(x1 - x0, y1 - y0)))
       : zoneOf(uid('z'), name, kind, x0, y0, x1, y1, kind === 'keepout' ? { hard: true } : {});
@@ -277,16 +316,16 @@ export function plan(p: Project, rec: Intents): Plan {
   };
   for (const pl of rec.places) {
     const doc = typeof pl.b === 'string' ? docFor(pl.b) : undefined;
-    if (!doc) { reject('place', 'building', String(pl.a)); continue; }
+    if (!doc) { reject('place', 'building', String(pl.a).slice(0, 60)); continue; }
     const a = typeof pl.a === 'string' ? assetOf(pl.a) : null;
-    if (!a) { reject('place', 'asset', String(pl.a)); continue; }
+    if (!a) { reject('place', 'asset', String(pl.a).slice(0, 60)); continue; }
     if (!finite(pl.x, pl.y, pl.z, pl.r, pl.level)) { reject('place', 'invalid', a.name); continue; }
     if (!Number.isInteger(pl.level) || pl.level < 0 || pl.level >= doc.decks.length) { reject('place', 'level', `${a.name} level ${pl.level}`); continue; }
     const prefix = labelPrefix(a.category);
     const n = (doc.labels.get(prefix) ?? 0) + 1;
     const item: Item = {
-      id: uid('it'), assetId: a.id, label: `${prefix}${n}`, name: typeof pl.name === 'string' && pl.name ? pl.name : a.name,
-      position: { x: r4(pl.x), y: r4(pl.y) }, rotation: r4(pl.r), elevation: r4(elevationFor(pl.level, doc.hall) + Math.max(0, pl.z)),
+      id: uid('it'), assetId: a.id, label: `${prefix}${n}`, name: nameOf(pl.name, a.name),
+      position: { x: r4(pl.x), y: r4(pl.y) }, rotation: turn(pl.r), elevation: r4(elevationFor(pl.level, doc.hall) + Math.max(0, pl.z)),
       size: { ...a.size }, color: a.color, props: {}, provenance: { ...a.provenance },
     };
     const body = bodyOf(item);

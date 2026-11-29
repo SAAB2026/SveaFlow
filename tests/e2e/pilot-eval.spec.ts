@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { resolve } from 'node:path';
 import { select, type Case, type Setup, type Snap, type Verdict } from '../../scripts/pilot-eval/cases';
-import { applySetup, begin, cancelRequest, pilotState, poll, recorder, recording, snapshot, type Poll } from '../../scripts/pilot-eval/page';
+import { applySetup, begin, cancelRequest, pilotState, poll, recorder, recording, snapshot, type Poll, type Recording } from '../../scripts/pilot-eval/page';
 import { stubBrain } from '../../scripts/pilot-eval/stub';
 import { markdown, writeReport, type CaseResult, type Report } from '../../scripts/pilot-eval/report';
 
@@ -69,9 +69,20 @@ const setupOf = (c: Case, cases: Case[]): Setup => (c.conv ? cases.find(x => x.c
 
 /** A case that could not run to the end. */
 const unrun = (c: Case, why: string, costUsd = 0, pageErrors: string[] = []): CaseResult => ({
-  id: c.id, tags: c.tags, conv: c.conv ?? null, text: c.text, pass: false, why, route: null, firstMs: null, totalMs: 0,
+  id: c.id, at: new Date().toISOString(), tags: c.tags, conv: c.conv ?? null, text: c.text, pass: false, why, route: null, firstMs: null, totalMs: 0,
   rounds: 0, calls: 0, tools: [], failedSteps: 0, costUsd: round6(costUsd), reply: '', error: null, timedOut: false, pageErrors,
+  steps: [], trace: [],
 });
+
+/** The brain calls of one request as readable lines, times in seconds from the send. */
+function traceOf(rec: Recording): string[] {
+  const t = (at: number) => `+${((at - rec.t0) / 1000).toFixed(2)}s`;
+  return rec.calls.flatMap((k, n) => [
+    `${t(k.at)} call ${n + 1}${k.round === null ? '' : ` round ${k.round}`}${k.status && k.status !== 200 ? ` HTTP ${k.status}` : ''}`,
+    ...k.results.map(r => `  result ${r.ok ? 'ok' : 'ERROR'}: ${r.text}`),
+    ...k.events.map(e => `  ${t(e.at)} ${e.type}${e.name ? ` ${e.name}` : ''}${e.cost !== undefined ? ` $${e.cost.toFixed(4)}` : ''}${e.text ? ` ${e.text}` : ''}`),
+  ]);
+}
 
 test('pilot eval', async ({ page, baseURL }) => {
   test.skip(MODE !== 'stub' && MODE !== 'live', 'set EVAL=stub or EVAL=live to run the pilot bench');
@@ -79,6 +90,10 @@ test('pilot eval', async ({ page, baseURL }) => {
   expect(chosen.length, 'cases selected').toBeGreaterThan(0);
   test.setTimeout(chosen.length * (CASE_MS + 30_000) + 60_000);
 
+  if (LIVE) {
+    const status = await (await page.request.get('/api/jarvis/status')).json() as { smart?: boolean };
+    expect(status.smart, 'the server reports its brain ready (key loaded, budget left)').toBe(true);
+  }
   let current: Case | null = null;
   const stub = LIVE ? null : await stubBrain(page, () => current);
   await page.addInitScript(recorder);
@@ -119,6 +134,7 @@ test('pilot eval', async ({ page, baseURL }) => {
 
       current = c;
       stub?.reset();
+      const sentAt = new Date().toISOString();
       await page.evaluate(begin);
       await page.evaluate(t => (window as unknown as { __jarvisHeard: (t: string, f: boolean) => void }).__jarvisHeard(t, true), c.text);
 
@@ -159,7 +175,7 @@ test('pilot eval', async ({ page, baseURL }) => {
       }
       const why = timedOut ? `timed out after ${Math.round(CASE_MS / 1000)} s${verdict === true ? '' : `; ${verdict}`}` : verdict === true ? null : verdict;
       results.push({
-        id: c.id, tags: c.tags, conv: c.conv ?? null, text: c.text, pass: why === null, why,
+        id: c.id, at: sentAt, tags: c.tags, conv: c.conv ?? null, text: c.text, pass: why === null, why,
         route: pilot.route,
         firstMs: firstEvent ? Math.round(firstEvent - rec.t0) : rec.firstOut ? Math.round(rec.firstOut - rec.t0) : null,
         totalMs: Math.round(Math.max(0, lastEnd - rec.t0)),
@@ -167,8 +183,11 @@ test('pilot eval', async ({ page, baseURL }) => {
         calls: rec.calls.length,
         tools, failedSteps: pilot.failedSteps, costUsd: round6(cost),
         reply: pilot.reply, error: pilot.error, timedOut, pageErrors: [...pageErrors],
+        steps: pilot.steps, trace: traceOf(rec),
       });
       if (capped) { stopped = `cost cap $${CAP.toFixed(2)} reached during ${c.id}`; break; }
+      // Past a server refusal the pilot runs local commands only, so later results would not measure the brain.
+      if (rec.calls.some(k => k.status === 429)) { stopped = `server refused a brain call (HTTP 429, budget or rate limit) during ${c.id}`; break; }
     }
   } finally {
     const r = report();

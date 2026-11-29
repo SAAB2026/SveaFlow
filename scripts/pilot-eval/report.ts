@@ -5,6 +5,8 @@ import { join } from 'node:path';
 
 export interface CaseResult {
   id: string;
+  /** When the request was sent (ISO), to line results up with code that changed during a run. */
+  at: string;
   tags: string[];
   conv: string | null;
   text: string;
@@ -26,6 +28,10 @@ export interface CaseResult {
   error: string | null;
   timedOut: boolean;
   pageErrors: string[];
+  /** The pilot's steps for this request as shown to the user (failed ones marked). */
+  steps: string[];
+  /** Every brain call in order: tool results sent back, then the events streamed, with times from the send. */
+  trace: string[];
 }
 
 export interface Report {
@@ -47,14 +53,19 @@ const cell = (t: string, n = 70) => {
   return one.length > n ? `${one.slice(0, n - 1)}…` : one;
 };
 
-function median(values: number[]): number | null {
+/** The q-quantile (0..1) by linear interpolation; null for no values. */
+function quantile(values: number[], q: number): number | null {
   if (!values.length) return null;
-  const v = [...values].sort((a, b) => a - b), m = Math.floor(v.length / 2);
-  return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+  const v = [...values].sort((a, b) => a - b), at = (v.length - 1) * q, lo = Math.floor(at);
+  return v[lo] + (v[Math.min(lo + 1, v.length - 1)] - v[lo]) * (at - lo);
 }
 
 export function markdown(r: Report): string {
   const pass = r.results.filter(x => x.pass).length;
+  const ran = r.results.filter(x => x.calls || x.route);
+  const first = ran.flatMap(x => (x.firstMs === null ? [] : [x.firstMs])), total = ran.map(x => x.totalMs);
+  const brain = ran.filter(x => x.calls);
+  const mean = (v: number[]) => (v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0);
   const tags = [...new Set(r.results.flatMap(x => x.tags))].sort();
   const byTag = tags.map(t => {
     const of = r.results.filter(x => x.tags.includes(t));
@@ -63,9 +74,12 @@ export function markdown(r: Report): string {
   const lines = [
     `# Pilot eval ${r.at} (${r.mode})`,
     '',
-    `${r.baseUrl} · ${pass}/${r.results.length} passed · $${usd(r.spentUsd)} of $${r.capUsd.toFixed(2)} · ` +
-      `median first ${s(median(r.results.flatMap(x => (x.firstMs === null ? [] : [x.firstMs]))))} s · median total ${s(median(r.results.map(x => x.totalMs)))} s` +
+    `${r.baseUrl} · ${pass}/${r.results.length} passed · $${usd(r.spentUsd)} of $${r.capUsd.toFixed(2)}` +
       (r.stopped ? ` · stopped: ${r.stopped}` : ''),
+    '',
+    `First event median ${s(quantile(first, 0.5))} s, p90 ${s(quantile(first, 0.9))} s · total median ${s(quantile(total, 0.5))} s, p90 ${s(quantile(total, 0.9))} s · ` +
+      `${brain.length} of ${ran.length} went to the brain: rounds mean ${mean(brain.map(x => x.rounds)).toFixed(1)}, ` +
+      `cost per case mean $${usd(mean(brain.map(x => x.costUsd)))}, max $${usd(Math.max(0, ...brain.map(x => x.costUsd)))}`,
     '',
     byTag,
     '',

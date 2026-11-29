@@ -138,7 +138,8 @@ async function finish(id: number, line: string, reply?: string) {
 
 // ---------------------------------------------------------------- routes
 
-async function reflex(id: number, acts: Act[], sp: Spec | null, t0: number, text = '') {
+/** `handoff`: a blocked part may go on to the brain (not when the brain just failed and this is the fallback). */
+async function reflex(id: number, acts: Act[], sp: Spec | null, t0: number, text = '', handoff = true): Promise<void> {
   J().set({ route: 'reflex', phase: 'acting' });
   setActing(true);
   const from = useStore.getState().past.length;
@@ -146,6 +147,7 @@ async function reflex(id: number, acts: Act[], sp: Spec | null, t0: number, text
   const tAct = now();
   const lines: string[] = [];
   let detail: string | undefined;
+  let blocked = false;
   const nav = acts.some(a => a.kind === 'app' && (a.cmd.kind === 'view' || a.cmd.kind === 'goto' || a.cmd.kind === 'lens'));
   let reused = false;
   for (let k = 0; k < acts.length; k++) {
@@ -158,13 +160,19 @@ async function reflex(id: number, acts: Act[], sp: Spec | null, t0: number, text
     J().step({ id: `r${id}-${k}`, text: o.line.replace(/\.$/, ''), status: o.ok ? 'done' : 'failed' });
     lines.push(o.line);
     // Every part runs: a blocked part is reported, it does not cancel the rest.
+    if (!o.ok) blocked = true;
     if (!o.ok && o.detail) detail = detail ? `${detail} ${o.detail}` : o.detail;
   }
   if (sp && !reused && !nav) revert(sp);
-  if (!moves && acts.length > 1) foldHistory(from, turnLabel(text));
-  lat({ act: now() - tAct, total: now() - t0 });
   const line = lines.join(' ');
   noteLocal(text, detail ? `${line} ${detail}` : line);
+  if (blocked && handoff && !moves && J().smart) {
+    // The brain takes over a blocked part: it sees what ran and why the rest did not, and finds another way.
+    lat({ act: now() - tAct });
+    return brain(id, text, t0, from);
+  }
+  if (!moves && acts.length > 1) foldHistory(from, turnLabel(text));
+  lat({ act: now() - tAct, total: now() - t0 });
   await finish(id, line, detail ? `${line} ${detail}` : undefined);
 }
 
@@ -172,6 +180,8 @@ async function reflex(id: number, acts: Act[], sp: Spec | null, t0: number, text
 export const OFFLINE_LINE = 'No connection. Basic commands only.';
 /** Spoken when only the brain could handle a request and it is out of reach (offline, or the daily limit). */
 export const LOCAL_LINE = 'Not a local command.';
+/** Spoken when the local parsers will not guess a count ("put some benches", "place 400 racks"). */
+export const HOW_MANY = 'How many?';
 
 /** UTC day on which the server reported the daily budget spent, or null. */
 let limitOn: string | null = null;
@@ -239,6 +249,12 @@ export function foldHistory(from: number, label: string) {
   });
 }
 
+/** Route a request: with `smart` only exact local commands stay local, without it the parsers take what they read safely. */
+function decide(text: string, smart: boolean): Decision {
+  const s = useStore.getState();
+  return classify(text, s.project, { view: s.view, theme: s.theme, smart, refs: liveRefs() });
+}
+
 const turnLabel = (text: string) => `Pilot: ${text.trim().replace(/\s+/g, ' ').slice(0, 48)}`;
 
 // ---------------------------------------------------------------- brain
@@ -263,22 +279,12 @@ export function resetConversation() {
 }
 
 /** Calls whose outcome the model needs before it is done: answers and checks, and things it builds on next. */
-const LOOKS = new Set(['inspect', 'query', 'measure', 'find', 'script', 'zone', 'hall', 'flow']);
+const LOOKS = new Set(['inspect', 'script', 'building', 'zone', 'hall', 'flow']);
 const builds = (name: string, input: Record<string, unknown>) => LOOKS.has(name) || (name === 'app' && input.action === 'new_building');
-/** "212 of 500 fit": a job that did only part of what was asked. */
-const PART = /\b(\d+) of (\d+)\b/;
-
+/** The request asks something ("... and tell me which roof is best"): it wants words, not only actions. */
+const ASKS = /\?|\b(tell me|explain|what|which|why|how|who|when|is there|are there|is it|are they)\b/i;
 /** What a tool did, for the model. */
-function resultText(r: ExecResult): string {
-  const v = (r as { result?: unknown }).result;
-  return typeof v === 'string' && v.trim() ? v : r.text || r.line;
-}
-
-function partial(r: ExecResult): boolean {
-  if ((r as { partial?: unknown }).partial === true) return true;
-  const m = PART.exec(resultText(r));
-  return !!m && Number(m[1]) < Number(m[2]);
-}
+const resultText = (r: ExecResult) => r.result?.trim() || r.text || r.line;
 
 /**
  * The first user message of a request. A fresh conversation opens with the catalogue, a recap of the session
@@ -306,14 +312,14 @@ function resultsMessage(results: ToolResult[], state: Snapshot, round: number): 
   return conv.user([[changed, last].filter(Boolean).join('\n\n')], results);
 }
 
-async function brain(id: number, text: string, t0: number) {
+/** `from`: the history entry where this request's changes start, so one undo takes them all back. */
+async function brain(id: number, text: string, t0: number, from = useStore.getState().past.length): Promise<void> {
   J().set({ route: 'brain', phase: 'thinking', gesture: 'think' });
   setActing(true);
   const c = new AbortController();
   ctl = c;
   const tB = now();
   let first = false, n = 0, tools = 0, actMs = 0, removals = 0, history = false;
-  const from = useStore.getState().past.length;
   let error: string | null = null;
   let unreachable = false;
   const spoken: string[] = [];
@@ -451,10 +457,12 @@ async function brain(id: number, text: string, t0: number) {
       return r ? toolResult(call.id, r.ok, resultText(r)) : toolResult(call.id, false, 'Not run: the input did not match the tool.');
     });
     // The model looks at the results now when something failed or only partly worked, when it read or built
-    // something it works on next, or when it talked alongside its calls (it is mid-plan). Otherwise everything
-    // asked is done, and the results wait for the next request instead of costing a round now.
-    const failed = calls.some(call => { const r = ran.get(call.id); return !r || !r.ok || partial(r); });
-    const look = failed || got.stop === 'max_tokens' || got.content.some(b => b.type === 'text') || calls.some(call => builds(call.name, call.input));
+    // something it works on next, when it talked alongside its calls (it is mid-plan), or when the request also
+    // asked something it has not answered yet. Otherwise everything asked is done, and the results wait for the
+    // next request instead of costing a round now.
+    const failed = calls.some(call => { const r = ran.get(call.id); return !r || !r.ok || r.partial; });
+    const unanswered = ASKS.test(text) && !spoken.length;
+    const look = failed || unanswered || got.stop === 'max_tokens' || got.content.some(b => b.type === 'text') || calls.some(call => builds(call.name, call.input));
     if (!look || round === MAX_ROUNDS) {
       conv.pending = answers;
       break;
@@ -477,6 +485,12 @@ async function brain(id: number, text: string, t0: number) {
   lat({ brain_total: now() - tB, act: actMs, total: now() - t0 });
   if (error) J().set({ error });
   if (error && !tools && !spoken.length) {
+    if (unreachable || !J().smart) {
+      // The brain is out of reach: the local parsers still do what they can read safely.
+      const local = decide(text, false);
+      if (local.route === 'reflex') return reflex(id, local.acts, null, t0, text, false);
+      if (local.route === 'none' && local.why === 'count') return none(id, local.suggestions, t0, HOW_MANY);
+    }
     // "Say again" would only invite the same failed request: say that the line is down and what still works.
     await none(id, suggestionsFor(text), t0, unreachable ? OFFLINE_LINE : J().smart ? undefined : LOCAL_LINE);
     return;
@@ -543,15 +557,14 @@ async function onFinal(raw: string, opts?: HeardOptions) {
   openTurn(id, raw);
   // The budget is per UTC day: on a new day the brain is worth asking again.
   if (limitOn && limitOn !== utcDay()) { limitOn = null; J().set({ smart: true, limit: false }); }
-  const s = useStore.getState();
-  const decide = (smart: boolean): Decision => classify(text, s.project, { view: s.view, theme: s.theme, smart, refs: liveRefs() });
-  const decision = decide(J().smart);
+  const decision = decide(text, J().smart);
   lat({ route: now() - t0 });
   if (decision.route === 'reflex') return reflex(id, decision.acts, sp, t0, text);
   if (sp) revert(sp);
   if (decision.route === 'brain') return brain(id, text, t0);
+  if (decision.why === 'count') return none(id, decision.suggestions, t0, HOW_MANY);
   // Out of reach, a request only the brain could handle gets an honest line rather than "say again".
-  if (!J().smart && decide(true).route === 'brain') return none(id, decision.suggestions, t0, LOCAL_LINE);
+  if (!J().smart && decide(text, true).route === 'brain') return none(id, decision.suggestions, t0, LOCAL_LINE);
   return none(id, decision.suggestions, t0);
 }
 
