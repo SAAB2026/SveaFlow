@@ -5,6 +5,7 @@ import { useStore } from '../../core/store';
 import { resolvedBuildings } from '../../core/site';
 import { sunDirection } from '../../env/sun';
 import { useEnvStore } from '../../env/envStore';
+import { useSimStore } from '../../sim/simStore';
 import { BuildingShadows, SunClock, SunLight, type V3 } from './SunClock';
 import WindRose from './WindCompass';
 import { GateWind, RoofGlow } from './Facades';
@@ -18,7 +19,10 @@ export default function EnvLayer() {
   const project = useStore(s => s.project);
   const panelOpen = useStore(s => s.panel === 'env');
   const overlay = useEnvStore(s => s.overlay);
-  const t = useEnvStore(s => s.timeUtc);
+  const envT = useEnvStore(s => s.timeUtc);
+  // While the day reel plays, the sun follows its clock (minutes from local midnight, rounded to 2 min so the
+  // light only recomputes when the sun has visibly moved).
+  const reelMin = useSimStore(s => (s.on ? Math.round(s.t / 2) * 2 : null));
   const stored = useEnvStore(s => s.climate);
   const invalidate = useThree(s => s.invalidate);
   useEffect(() => useEnvStore.subscribe(() => invalidate()), [invalidate]);
@@ -31,6 +35,8 @@ export default function EnvLayer() {
   const climate = stored ?? loc?.climate ?? null;
 
   const lat = loc?.lat ?? 0, lon = loc?.lon ?? 0, north = loc?.northDeg ?? 0;
+  // Local solar time to UTC: the site's longitude shifts noon by 4 minutes per degree.
+  const t = reelMin === null ? envT : Math.floor(envT / 86_400_000) * 86_400_000 + (reelMin - lon * 4) * 60_000;
   const [dx, dy, dz] = loc ? sunDirection(lat, lon, t, north) : [0, 1, 0];
   // Stable identity per rounded direction so lighting and shadows only recompute when the sun has moved.
   const k = (v: number) => Math.round(v * 2000) / 2000;
@@ -38,7 +44,7 @@ export default function EnvLayer() {
 
   if (!loc) return null;
   // An overlay keeps the live sun only while it has something to draw (wind, solar and climate need the summary).
-  const live = panelOpen || overlay === 'sun' || (overlay !== null && !!climate);
+  const live = panelOpen || reelMin !== null || overlay === 'sun' || (overlay !== null && !!climate);
   const span = Math.max(W, D);
   const arcR = Math.max(40, span * 0.62);
   const roseR = Math.max(14, Math.min(60, Math.min(W, D) * 0.3));
