@@ -184,11 +184,21 @@ export interface ItemIndex {
 
 const indexes = new WeakMap<Item[], { hall: Hall; n: number; index: ItemIndex }>();
 
+// Footprints of unchanged item objects carry over between layouts, so a drag recomputes only the moved items.
+const footprints = new WeakMap<Item, { fp: Vec2[]; box: Box }>();
+const shapeOf = (i: Item) => {
+  let f = footprints.get(i);
+  if (!f) { const fp = footprint(i); footprints.set(i, (f = { fp, box: bounds(fp) })); }
+  return f;
+};
+const footprintOf = (i: Item) => shapeOf(i).fp;
+const boxOf = (i: Item) => shapeOf(i).box;
+
 export function itemIndex(p: Pick<Project, 'items' | 'hall'>): ItemIndex {
   const hit = indexes.get(p.items);
   if (hit && hit.hall === p.hall && hit.n === p.items.length) return hit.index;
-  const fps = p.items.map(i => footprint(i));
-  const boxes = fps.map(bounds);
+  const fps = p.items.map(footprintOf);
+  const boxes = p.items.map(boxOf);
   const decked = levelCount(p.hall) > 1;
   const level = p.items.map(i => (decked ? levelOf(i, p.hall) : 0));
   const rel = p.items.map((i, k) => (decked ? i.elevation - elevationFor(level[k], p.hall) : i.elevation));

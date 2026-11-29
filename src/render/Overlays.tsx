@@ -115,19 +115,44 @@ function haloGeometry(items: Item[]) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.BufferAttribute(col, 4));
-  // Bounds from the footprints, not by walking every vertex of the rings.
+  haloBounds(g, items);
+  return g;
+}
+const tmpA = new THREE.Vector3();
+
+/** Bounding sphere of the halos from the footprints, not by walking every ring vertex. */
+function haloBounds(g: THREE.BufferGeometry, items: Item[]) {
   const box = new THREE.Box3();
   for (const it of items) {
     const r = Math.hypot(it.size.w, it.size.d) / 2 + HALO[HALO.length - 1][0];
     box.expandByPoint(tmpA.set(it.position.x - r, HALO_Y, it.position.y - r)).expandByPoint(tmpA.set(it.position.x + r, HALO_Y, it.position.y + r));
   }
   g.boundingSphere = box.isEmpty() ? new THREE.Sphere() : box.getBoundingSphere(new THREE.Sphere());
-  return g;
 }
-const tmpA = new THREE.Vector3();
 
 function Halos({ items, color, opacity }: { items: Item[]; color: string; opacity: number }) {
-  const g = useMemo(() => haloGeometry(items), [items]);
+  // Every item's rings have the same vertex count, so when the list keeps its length (a drag, a status that holds)
+  // only the slots of items that changed are rewritten and uploaded.
+  const last = useRef<{ items: Item[]; g: THREE.BufferGeometry } | null>(null);
+  const g = useMemo(() => {
+    const prev = last.current;
+    if (prev && prev.items.length === items.length && items.length) {
+      const pos = prev.g.getAttribute('position') as THREE.BufferAttribute;
+      const per = pos.array.length / items.length;
+      items.forEach((it, k) => {
+        if (it === prev.items[k]) return;
+        (pos.array as Float32Array).set(haloOf(it).pos, k * per);
+        pos.addUpdateRange(k * per, per);
+      });
+      pos.needsUpdate = true;
+      haloBounds(prev.g, items);
+      last.current = { items, g: prev.g };
+      return prev.g;
+    }
+    const geo = haloGeometry(items);
+    last.current = { items, g: geo };
+    return geo;
+  }, [items]);
   useEffect(() => () => g.dispose(), [g]);
   if (!items.length) return null;
   return (

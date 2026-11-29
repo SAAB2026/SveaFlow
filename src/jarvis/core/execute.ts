@@ -239,6 +239,13 @@ async function placeFew(input: Record<string, unknown>, p: Project, asset: Asset
   let moved = '';
   if (!res.items.length) {
     const alt = placeElsewhere(p, spec);
+    if (!alt && count === 1) {
+      // One item: the planner's own search before refusing, as the Ask bar would place it.
+      const target = anchor?.kind === 'item' ? { kind: 'item' as const, id: anchor.item.id, name: tagOf(anchor.item) }
+        : anchor?.kind === 'zone' ? { kind: 'zone' as const, id: anchor.zone.id, name: anchor.zone.name } : undefined;
+      const o = await runLayout({ kind: 'place', assetId: asset.id, assetName: asset.name, target, within: arrange === 'fill' && target?.kind === 'zone', keepCorridor: true }, anchor?.kind === 'point' ? anchor.at : undefined);
+      if (o.ok) return { ok: true, line: o.line, text: `${o.line} Placed by the wider search: the arranged spots were full.`, edit: true };
+    }
     if (!alt) return fail('No room there.', `${res.short ?? 'No free floor for it.'} Try another zone or side, or check free floor with inspect.`);
     res = alt.res;
     moved = alt.where;

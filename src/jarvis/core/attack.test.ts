@@ -317,7 +317,8 @@ describe('cases from the live bench', () => {
     expect(c.ok).toBe(true);
     const g = building('Small jets');
     const decks = g.doc.hall.levels ?? 1;
-    expect(decks).toBeLessThanOrEqual(2);
+    // One or two decks would push the site out past its fence; three fit inside it.
+    expect(decks).toBeLessThanOrEqual(3);
     const r = await call('place', { asset: 'Aircraft, complete', count: 20, building: 'Small jets' });
     expect(r.ok).toBe(true);
     const items = building('Small jets').doc.items;
@@ -326,4 +327,12 @@ describe('cases from the live bench', () => {
     const onTop = items.filter(i => i.elevation === top).length;
     expect(onTop).toBeGreaterThanOrEqual(Math.ceil(20 / decks));
   }, 60_000);
+
+  it('one item the arranger has no spot for still goes where the planner finds one', async () => {
+    const before = project().items.length;
+    const r = await call('command', { phrase: 'fit a small jig near storage' });
+    const q = await call('place', { asset: 'Small assembly jig', near: 'Storage' });
+    expect(r.ok || q.ok).toBe(true);
+    expect(project().items.length).toBeGreaterThan(before);
+  });
 });

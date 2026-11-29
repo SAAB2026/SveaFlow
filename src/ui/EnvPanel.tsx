@@ -103,12 +103,46 @@ function usePlayer(active: boolean, timeZone: string | undefined, lon: number) {
   }, [active, playing, timeZone, lon]);
 }
 
-/** Small OpenStreetMap credit in the stage corner whenever map tiles are on screen. */
+/**
+ * OpenStreetMap credit in the stage corner whenever map tiles are on screen: a small "©" that shows the full line on
+ * hover, focus or click. The line is always in the page, so screen readers read it and Tab reaches its link.
+ */
 function MapCredit() {
   const view = useStore(st => st.view);
   const tiles = useMapState(st => st.tiles);
+  const [open, setOpen] = useState(false);
+  const pinned = useRef(false);
+  const root = useRef<HTMLDivElement>(null);
+  const shut = () => { pinned.current = false; setOpen(false); };
+
+  // A click elsewhere closes it.
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: PointerEvent) => { if (!root.current?.contains(e.target as Node)) shut(); };
+    document.addEventListener('pointerdown', down);
+    return () => document.removeEventListener('pointerdown', down);
+  }, [open]);
+
   if (view !== 'site' || !tiles) return null;
-  return <a className={s.osm} href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">{OSM_CREDIT}</a>;
+  const inside = (n: EventTarget | null) => !!n && !!root.current?.contains(n as Node);
+  return (
+    <div
+      ref={root}
+      className={s.credit}
+      data-open={open || undefined}
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => { if (!pinned.current && !inside(document.activeElement)) setOpen(false); }}
+      onFocus={() => setOpen(true)}
+      onBlur={e => { if (!pinned.current && !inside(e.relatedTarget)) setOpen(false); }}
+      onKeyDown={e => { if (e.key === 'Escape' && open) { e.stopPropagation(); shut(); } }}
+    >
+      <button
+        type="button" className={s.creditBtn} aria-label="Map credits" aria-expanded={open}
+        onClick={() => { if (open && pinned.current) shut(); else { pinned.current = true; setOpen(true); } }}
+      >©</button>
+      <a className={s.osm} href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">{OSM_CREDIT}</a>
+    </div>
+  );
 }
 
 export default function EnvPanel() {

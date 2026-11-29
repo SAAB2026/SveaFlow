@@ -7,8 +7,9 @@ import { nextChange, outdoorVerdict, skyOf, useWeather, type OutdoorStatus } fro
 import s from './WeatherChip.module.css';
 import CloseButton from './CloseButton';
 
-// Live weather on the site: one status chip (Ready, Tight, Blocked for outdoor work), and the numbers behind it
-// on demand. Refreshes every 15 minutes while the site is on screen.
+// Live weather on the site: one light inline status (Ready, Tight, Blocked for outdoor work) with the fact that matters
+// (temperature and wind when ready, else what holds work up), and the full numbers on demand. Refreshes every 15
+// minutes while the site is on screen.
 
 type Icon = ComponentType<{ size?: number; 'aria-hidden'?: boolean; className?: string }>;
 const SKY: Record<ReturnType<typeof skyOf>['kind'], Icon> = {
@@ -55,6 +56,8 @@ export default function WeatherChip() {
   const SkyIcon = SKY[sky.kind];
   const change = nextChange(weather);
   const now = weather.now;
+  // When ready, the temperature and wind; otherwise the cause, the part of the first reason before its colon.
+  const fact = v.reasons.length ? v.reasons[0].split(':')[0] : `${fmt(now.tempC)} °C · ${fmt(now.windMs)} m/s`;
 
   return (
     <div className={s.wrap} data-chrome>
@@ -62,7 +65,8 @@ export default function WeatherChip() {
         title={`Outdoor work: ${WORD[v.status]}${v.reasons.length ? ` · ${v.reasons[0]}` : ''}`}>
         <SkyIcon size={16} aria-hidden />
         <span className={s.dot} style={{ background: COLOR[v.status] }} aria-hidden />
-        <span>Outdoor {WORD[v.status].toLowerCase()}</span>
+        <span className={s.word}><span className="sr-only">Outdoor work </span>{WORD[v.status]}</span>
+        <span className={s.fact}>{fact}</span>
       </button>
       {open && (
         <div ref={card} className={s.card} role="dialog" aria-label="Weather at the site">

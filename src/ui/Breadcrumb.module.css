@@ -43,20 +43,12 @@
 .add { color: var(--accent); font-weight: 600; }
 .add svg { color: var(--accent); }
 
-.hint {
-  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px;
-  border-radius: 999px; background: color-mix(in srgb, var(--panel) 82%, transparent); border: 1px solid var(--line);
-  color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;
-  animation: crumbIn var(--med, 220ms) var(--ease, ease-out) 120ms both;
-}
-
 @keyframes crumbIn { from { opacity: 0; transform: translateX(-6px); } }
 @keyframes labelIn { from { opacity: 0; transform: translateY(4px); } }
 
 @media (max-width: 760px) {
   :global(.app[data-rail='closed']) .project { display: none; }
   .root { top: 108px; left: 10px; max-width: calc(100vw - 20px); }
-  .hint { display: none; }
   .label { max-width: 110px; }
 }
 

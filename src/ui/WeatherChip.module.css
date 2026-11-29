@@ -1,17 +1,20 @@
-/* Live weather chip, bottom-right of the stage beside the Day toggle (site view only) */
+/* Live weather status, bottom-right of the stage beside the Day toggle (site view only): light glass over the scene */
 .wrap { position: absolute; right: 112px; bottom: 16px; z-index: 20; }
 
 .chip {
   display: inline-flex; align-items: center; gap: 7px;
-  height: var(--h-control); padding: 0 14px 0 11px;
-  border: 1px solid var(--line); border-radius: 999px;
-  background: var(--panel); color: var(--ink);
-  font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer;
-  box-shadow: var(--shadow);
+  height: var(--h-control); padding: 0 12px 0 10px;
+  border: 0; border-radius: 999px;
+  background: color-mix(in srgb, var(--panel) 55%, transparent); color: var(--ink);
+  backdrop-filter: blur(10px) saturate(1.2); -webkit-backdrop-filter: blur(10px) saturate(1.2);
+  font: inherit; font-size: 13px; white-space: nowrap; cursor: pointer;
   transition: transform var(--fast) var(--ease), background var(--fast);
 }
 div.chip { position: absolute; right: 112px; bottom: 16px; z-index: 20; cursor: default; color: var(--muted); }
-.chip:hover { background: var(--hover); }
+.chip:hover { background: color-mix(in srgb, var(--panel) 85%, transparent); }
+.word { font-weight: 600; }
+/* Room for the cause without reaching the tool dock on laptop widths. */
+.fact { max-width: 96px; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
 .chip:active { transform: scale(.96); }
 .chip[aria-expanded='true'] { background: var(--accent-soft); border-color: transparent; }
 .chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

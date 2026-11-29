@@ -107,3 +107,17 @@ describe('propose', () => {
     expect(r.proposals[0].facts[0]).toMatch(/Narrowest point 1\.90 m/);
   });
 });
+
+describe('alternatives a user can tell apart', () => {
+  it('place options have distinct titles, without bare letters when names differ', () => {
+    for (const text of ['fit a small jig near storage', 'add a workbench', 'add a tool cabinet near M4', 'place a pallet']) {
+      const p = sample();
+      const intent = parseCommand(text, p);
+      if (intent.kind !== 'place') continue;
+      const r = propose(intent, p);
+      const titles = r.proposals.map(x => x.title);
+      expect(new Set(titles).size, text).toBe(titles.length);
+      if (titles.some(t => /^[A-F] · /.test(t))) expect(new Set(titles.map(t => t.replace(/^[A-F] · /, ''))).size, text).toBeLessThan(titles.length);
+    }
+  });
+});

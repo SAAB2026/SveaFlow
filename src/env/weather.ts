@@ -41,18 +41,18 @@ const THUNDER = new Set([95, 96, 99]);
 const FREEZING = new Set([56, 57, 66, 67]);
 const FOG = new Set([45, 48]);
 
-/** Ready, Tight or Blocked for outdoor movement in one hour of weather, with plain reasons. */
+/** Ready, Tight or Blocked for outdoor movement in one hour of weather, with plain reasons ("Cause: what it means"). */
 export function outdoorVerdict(h: WeatherHour): OutdoorVerdict {
   const blocked: string[] = [], tight: string[] = [];
   if (THUNDER.has(h.code)) blocked.push('Thunderstorm: stop outdoor work');
   if (FREEZING.has(h.code)) blocked.push('Freezing rain: icy routes');
-  if (h.gustMs >= GUST_STOP) blocked.push('Gusts too strong for towing and lifts');
+  if (h.gustMs >= GUST_STOP) blocked.push('Storm gusts: no towing or lifts');
   else if (h.gustMs >= GUST_SLOW) tight.push('Strong gusts: tow slowly, no high loads');
   if (h.snowCm > 0) tight.push('Snow: clear routes and gates');
   else if (h.precipMm >= 0.5) tight.push('Rain: cover parts between buildings');
   if (FOG.has(h.code)) tight.push('Fog: slow traffic in the yard');
   if (h.tempC <= -10) tight.push('Severe cold: short outdoor shifts');
-  else if (h.tempC <= 0 && h.precipMm > 0 && !FREEZING.has(h.code)) tight.push('Below freezing and wet: risk of ice');
+  else if (h.tempC <= 0 && h.precipMm > 0 && !FREEZING.has(h.code)) tight.push('Ice risk: below freezing and wet');
   if (h.tempC >= 30) tight.push('Heat: shade and water for outdoor crews');
   if (blocked.length) return { status: 'blocked', reasons: [...blocked, ...tight] };
   if (tight.length) return { status: 'tight', reasons: tight };

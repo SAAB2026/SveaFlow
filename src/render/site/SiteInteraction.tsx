@@ -20,12 +20,15 @@ import {
 } from '../fx/state';
 import { cloneBuilding, dropHeld, useClip } from '../../core/actions';
 import * as sfx from '../../ui/sfx';
+import { LogIn } from 'lucide-react';
+import css from './EnterPill.module.css';
 
 // Site view handling: hover, select, open and move buildings, and place buildings and outdoor things
 // from the library. Pointer events are read from the canvas directly, so it works next to any site renderer
 // that tags each building's root group with userData.buildingId.
 
 const DRAG_PX = 4;
+const PILL_OUT_MS = 150;
 const LIFT = 0.8;          // a carried building rises this far, metres
 const SHAKE_MS = 320;
 const ELEMENT_GRID = 0.5;
@@ -95,6 +98,25 @@ export default function SiteInteraction({ children }: { children?: ReactNode }) 
   const view = useStore(s => s.view);
   const [ghost, setGhostState] = useState<Ghost | null>(null);
   const [carry, setCarry] = useState<Carry | null>(null);
+  /**
+   * A clicked building's "Enter" pill, at the spot that was clicked. Any press outside it, or the selection moving on,
+   * fades it out (`out`) before it goes.
+   */
+  const [enterAt, setEnterAt] = useState<{ id: Id; at: [number, number, number]; out?: boolean } | null>(null);
+  const live = enterAt && !enterAt.out ? enterAt : null;
+  useEffect(() => {
+    if (!live) return;
+    const close = () => {
+      setEnterAt(p => (p === live ? { ...p, out: true } : p));
+      window.setTimeout(() => setEnterAt(p => (p?.out && p.id === live.id && p.at === live.at ? null : p)), PILL_OUT_MS);
+    };
+    const onPress = (e: PointerEvent) => { if (!(e.target as HTMLElement | null)?.closest?.(`.${css.pill}`)) close(); };
+    window.addEventListener('pointerdown', onPress, true);
+    const unsub = useStore.subscribe(s => {
+      if (s.view !== 'site' || s.selection.length !== 1 || s.selection[0] !== `b:${live.id}`) close();
+    });
+    return () => { window.removeEventListener('pointerdown', onPress, true); unsub(); };
+  }, [live]);
   const ghostRef = useRef<Ghost | null>(null);
   const drag = useRef<Drag | null>(null);
   const lastPt = useRef<{ p: Vec2; alt: boolean } | null>(null);
@@ -137,14 +159,16 @@ export default function SiteInteraction({ children }: { children?: ReactNode }) 
     aim(cx, cy);
     return caster.ray.intersectPlane(ground, tmp) ? { x: tmp.x, y: tmp.z } : null;
   };
-  const buildingAt = (cx: number, cy: number): Id | null => {
+  /** The building under the pointer and the spot on it that was hit. */
+  const buildingHit = (cx: number, cy: number): { id: Id; point: THREE.Vector3 } | null => {
     aim(cx, cy);
     for (const h of caster.intersectObjects(buildingRoots(get().scene), true)) {
       const id = buildingIdOf(h.object);
-      if (id) return id;
+      if (id) return { id, point: h.point.clone() };
     }
     return null;
   };
+  const buildingAt = (cx: number, cy: number): Id | null => buildingHit(cx, cy)?.id ?? null;
 
   const tick = (guides: Guide[]) => {
     const key = guideKey(guides);
@@ -272,8 +296,8 @@ export default function SiteInteraction({ children }: { children?: ReactNode }) 
     if (d?.kind === 'building' && d.active) { returnBuilding(d.id); sfx.undo(); }
   };
 
-  const latest = useRef({ updateGhost, placeHeld, moveBuilding, rotateBuilding, release, cancelCarry, returnBuilding, groundAt, buildingAt });
-  latest.current = { updateGhost, placeHeld, moveBuilding, rotateBuilding, release, cancelCarry, returnBuilding, groundAt, buildingAt };
+  const latest = useRef({ updateGhost, placeHeld, moveBuilding, rotateBuilding, release, cancelCarry, returnBuilding, groundAt, buildingAt, buildingHit });
+  latest.current = { updateGhost, placeHeld, moveBuilding, rotateBuilding, release, cancelCarry, returnBuilding, groundAt, buildingAt, buildingHit };
 
   useEffect(() => {
     lastGuides.current = '';
@@ -386,7 +410,12 @@ export default function SiteInteraction({ children }: { children?: ReactNode }) 
       if (!d) return;
       const s = useStore.getState();
       if (d.kind === 'building') {
-        if (!d.active) { s.select([`b:${d.id}`]); return; }
+        if (!d.active) {
+          s.select([`b:${d.id}`]);
+          const hit = latest.current.buildingHit(d.cx, d.cy);
+          if (hit?.id === d.id) setEnterAt({ id: d.id, at: [hit.point.x, hit.point.y, hit.point.z] });
+          return;
+        }
         if (bad) { sfx.invalid(); latest.current.returnBuilding(d.id); return; }
         s.endGesture('Move building');
         const b = resolvedBuildings(useStore.getState().project).find(x => x.id === d.id);
@@ -508,9 +537,24 @@ export default function SiteInteraction({ children }: { children?: ReactNode }) 
         </>
       )}
 
+      {enterAt && <EnterPill key={`${enterAt.id}:${enterAt.at.join(',')}`} id={enterAt.id} at={enterAt.at} out={!!enterAt.out} />}
+
       {guides.map((gd, k) => (
         <Line key={k} points={[[gd.a.x, 0.08, gd.a.y], [gd.b.x, 0.08, gd.b.y]]} color={ACCENT} lineWidth={1.5} transparent opacity={0.9} />
       ))}
     </>
+  );
+}
+
+/** A soft "Enter" pill where a building was clicked; a click on it opens the building. */
+function EnterPill({ id, at, out }: { id: Id; at: [number, number, number]; out: boolean }) {
+  const name = useStore(s => s.project.buildings.find(b => b.id === id)?.name ?? '');
+  return (
+    <Html position={at} zIndexRange={[24, 0]} style={{ pointerEvents: 'none' }}>
+      <button type="button" className={`${css.pill} ${out ? css.out : ''}`} aria-label={`Enter ${name}`} title={name}
+        onPointerDown={e => e.stopPropagation()} onClick={() => enterBuildingView(id)}>
+        <LogIn size={14} aria-hidden />Enter
+      </button>
+    </Html>
   );
 }

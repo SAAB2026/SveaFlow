@@ -434,6 +434,8 @@ export async function runPlaceMany(intent: Extract<Intent, { kind: 'place' }>, n
   if (!res.items.length) {
     // A dense hall: the nearest legal alternative, and the line says where they went.
     const alt = placeElsewhere(p, spec);
+    // One item: the planner's own search (the Ask bar's) before refusing, so the pilot never refuses what it would place.
+    if (!alt && n === 1) return runLayout(intent, point);
     if (!alt) return settle({ ok: false, line: 'No room there.', detail: res.short });
     res = alt.res;
     moved = alt.where;

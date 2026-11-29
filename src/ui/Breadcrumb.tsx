@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, ChevronRight, Globe2, LandPlot, MousePointerClick, Plus, Scan } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Globe2, LandPlot, Plus, Scan } from 'lucide-react';
 import { useStore } from '../core/store';
 import { activeBuilding } from '../core/site';
 import { useWorld } from '../render/scene/world';
@@ -13,14 +13,11 @@ import s from './Breadcrumb.module.css';
 // project menu, which normally heads the library, leads the pill as its logo mark.
 
 const ROOM_KINDS: ZoneKind[] = ['room', 'work', 'loading', 'storage'];
-const ENTERED_KEY = 'sveaflow:entered';
-const readEntered = () => { try { return localStorage.getItem(ENTERED_KEY) === '1'; } catch { return false; } };
 
 export default function Breadcrumb() {
   const view = useStore(st => st.view);
   const project = useStore(st => st.project);
   const focus = useStore(st => st.focus);
-  const tool = useStore(st => st.tool); // site drawing tools use 'route'
   const world = useWorld(st => st.world);
   const near = useNav(st => (st.inRoom ? st.room : null)); // the room the camera or walker is in, at room scale
   const [open, setOpen] = useState<'none' | 'building' | 'room'>('none');
@@ -37,13 +34,6 @@ export default function Breadcrumb() {
     });
   }, [open]);
   useEffect(() => { if (view === 'site') setOpen('none'); }, [view]);
-  // The double-click hint is only needed until the first time a building is entered.
-  const [entered, setEntered] = useState(readEntered);
-  useEffect(() => {
-    if (entered || (view !== 'plan' && view !== 'orbit' && view !== 'walk')) return;
-    setEntered(true);
-    try { localStorage.setItem(ENTERED_KEY, '1'); } catch { /* storage blocked */ }
-  }, [view, entered]);
 
   const atWorld = view === 'world';
   // Walking out on the compound is site level, whichever building was open last.
@@ -172,11 +162,6 @@ export default function Breadcrumb() {
         )}
       </ol>
 
-      {view === 'site' && !entered && tool !== 'route' && (
-        <span className={s.hint}>
-          <MousePointerClick size={14} aria-hidden />Double-click to enter
-        </span>
-      )}
     </nav>
   );
 }

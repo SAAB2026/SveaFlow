@@ -408,6 +408,31 @@ function placementSearch(ctx: Ctx, spec: PlaceSpec, base: Item, first = false): 
   });
 }
 
+/** Part of the hall a point is in, for telling apart options in the same zone: "north-west", "centre". */
+function hallPart(at: Vec2, p: Project): string {
+  const ns = at.y < p.hall.depth / 3 ? 'north' : at.y > (2 * p.hall.depth) / 3 ? 'south' : '';
+  const ew = at.x < p.hall.width / 3 ? 'west' : at.x > (2 * p.hall.width) / 3 ? 'east' : '';
+  return ns && ew ? `${ns}-${ew}` : ns || ew || 'centre';
+}
+
+/**
+ * Alternatives a user can tell apart: one that matches another in title and checks and stands within a metre of it
+ * is dropped; titles that still collide get the part of the hall, and letters only when even that collides.
+ */
+function distinct(list: PlanProposal[], p: Project): PlanProposal[] {
+  const at = (pr: PlanProposal) => pr.ghostItems[0]?.position;
+  const sameChecks = (a: PlanProposal, b: PlanProposal) => a.checks.map(c => `${c.status}:${c.text}`).join('|') === b.checks.map(c => `${c.status}:${c.text}`).join('|');
+  const kept: PlanProposal[] = [];
+  for (const pr of list) {
+    const twin = kept.find(k => k.title === pr.title && sameChecks(k, pr) && (!at(k) || !at(pr) || Math.hypot(at(k)!.x - at(pr)!.x, at(k)!.y - at(pr)!.y) < 1));
+    if (!twin) kept.push(pr);
+  }
+  const clash = (xs: PlanProposal[]) => new Set(xs.map(x => x.title)).size < xs.length;
+  if (!clash(kept)) return kept;
+  const placed = kept.map(pr => (kept.filter(k => k.title === pr.title).length > 1 && at(pr) ? { ...pr, title: `${pr.title}, ${hallPart(at(pr)!, p)}` } : pr));
+  return clash(placed) ? placed.map((pr, k) => ({ ...pr, title: `${'ABCDEF'[k]} · ${pr.title}` })) : placed;
+}
+
 function proposePlace(p: Project, intent: Extract<Intent, { kind: 'place' }>): PlanResult {
   const ctx = buildCtx(p);
   const asset = knownAssets(p).find(a => a.id === intent.assetId) ?? getAsset(intent.assetId, p.library);
@@ -420,16 +445,14 @@ function proposePlace(p: Project, intent: Extract<Intent, { kind: 'place' }>): P
   const picked = pickDiverse(ctx, cands, c => [{ t: 'addItems', items: [c.item] }], 3, intent.minCorridor);
 
   if (picked.length) {
-    const letters = ['A', 'B', 'C'];
-    return {
-      proposals: picked.map(({ c, ops, corridor }, k) => {
-        const z = zoneAt(p, c.item.position);
-        const checks = commonChecks(ctx, c.ev, corridor, new Set());
-        if (target) checks.splice(2, 0, { status: 'info', text: c.gap < 1e-3 && target.zone ? `Inside ${target.name}` : `${m(c.gap)} from ${target.name}` });
-        const turned = c.item.rotation ? `, turned ${c.item.rotation}°` : '';
-        return proposal(`${letters[k]} · ${z ? z.name : 'Open floor'}${turned}`, ops, [c.item], c.cost, checks, intent.target?.kind === 'item' ? [intent.target.id] : []);
-      }),
-    };
+    const options = picked.map(({ c, ops, corridor }) => {
+      const z = zoneAt(p, c.item.position);
+      const checks = commonChecks(ctx, c.ev, corridor, new Set());
+      if (target) checks.splice(2, 0, { status: 'info', text: c.gap < 1e-3 && target.zone ? `Inside ${target.name}` : `${m(c.gap)} from ${target.name}` });
+      const turned = c.item.rotation ? `, turned ${c.item.rotation}°` : '';
+      return proposal(`${z ? z.name : 'Open floor'}${turned}`, ops, [c.item], c.cost, checks, intent.target?.kind === 'item' ? [intent.target.id] : []);
+    });
+    return { proposals: distinct(options, p) };
   }
 
   // Nothing fits: explain with measured free space and offer concrete alternatives.
