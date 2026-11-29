@@ -2,6 +2,7 @@ import type { Building, Project, SiteElement, SiteFlow, Vec2 } from '../core/typ
 import { rect } from '../core/geometry';
 import { sampleWorkshop } from './sampleWorkshop';
 import { buildingFromTemplate } from './templates';
+import { freshId } from './ids';
 
 // An aerostructures compound around the measured workshop. A ring road circles the site, an inner road
 // splits it into a production half (warehouse, assembly hall) and a support half (offices, workshop, paint).
@@ -131,7 +132,7 @@ export function sampleSite(): Project {
   const { underlay: _u, ...rest } = ws;
   return {
     ...rest,
-    id: 'site-aerostructures', name: 'Aerostructures plant',
+    id: freshId('site-aerostructures'), name: 'Aerostructures plant',
     underlay: ws.underlay,
     site: { width: 160, depth: 139, elements, flows, location: { lat: 58.3150, lon: 15.5000, name: 'Linköping', northDeg: 0 } },
     buildings: [workshop, assembly, warehouse, paint, office],

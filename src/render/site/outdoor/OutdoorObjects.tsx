@@ -14,13 +14,14 @@ const BASE = { ghost: false, xray: false, selected: false, hovered: false };
 
 function Inst({ part, mats }: { part: Part; mats: THREE.Matrix4[] }) {
   const ref = useRef<THREE.InstancedMesh>(null);
+  // A new geometry or material makes a new mesh, which needs its matrices again.
   useLayoutEffect(() => {
     const m = ref.current;
     if (!m) return;
     mats.forEach((x, i) => m.setMatrixAt(i, x));
     m.instanceMatrix.needsUpdate = true;
     m.computeBoundingSphere();
-  }, [mats]);
+  }, [mats, part[0], part[1]]);
   if (!mats.length) return null;
   return <instancedMesh key={mats.length} ref={ref} args={[part[0], part[1], mats.length]} raycast={noRaycast} />;
 }

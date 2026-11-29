@@ -12,7 +12,7 @@ import { objectsOf, objectFootprint } from './objects';
 export type Blocker = 'outside' | 'building' | 'runway' | 'taxiway' | 'road' | 'element' | 'object';
 
 export const BLOCKER_TEXT: Record<Blocker, string> = {
-  outside: 'Outside site', building: 'Overlaps building', runway: 'Runway kept clear', taxiway: 'On taxiway',
+  outside: 'Outside site', building: 'On building', runway: 'Runway strip', taxiway: 'On taxiway',
   road: 'On road', element: 'Overlaps', object: 'Overlaps',
 };
 
@@ -23,6 +23,8 @@ export interface CheckOpts {
   taxiways?: boolean;
   /** Elements asked for by name: their surface is allowed. */
   allow?: Iterable<Id>;
+  /** Open ground only: stay off aprons, parking lots and yards, which fill by their own layouts. */
+  openGround?: boolean;
 }
 
 interface Lane { id: Id; pts: Vec2[]; half: number }
@@ -99,6 +101,7 @@ export function checker(p: Project, opts: CheckOpts = {}): Checker {
     const size = e.kind === 'tree' ? { w: 1.5, d: 1.5, h: 1 } : e.size!;
     return footprint({ position: e.position!, rotation: e.rotation ?? 0, size });
   });
+  const paved = opts.openGround ? els.filter(e => (e.kind === 'apron' || e.kind === 'parking' || e.kind === 'yard') && e.polygon && e.polygon.length > 2).map(e => e.polygon!) : [];
   const buildings = resolvedBuildings(p).map(buildingFootprint);
   const grid = new Grid();
   for (const o of objectsOf(p.site)) if (!exclude.has(o.id)) grid.add(objectFootprint(o));
@@ -111,7 +114,7 @@ export function checker(p: Project, opts: CheckOpts = {}): Checker {
       if (crosses(poly, runways)) return 'runway';
       if (crosses(poly, taxiways)) return 'taxiway';
       if (crosses(poly, roads)) return 'road';
-      if (crosses(poly, fences) || points.some(q => polysOverlap(poly, q))) return 'element';
+      if (crosses(poly, fences) || points.some(q => polysOverlap(poly, q)) || paved.some(q => polysOverlap(poly, q))) return 'element';
       if (grid.hits(poly)) return 'object';
       return null;
     },

@@ -103,7 +103,9 @@ export async function pilotIdle(page: Page, timeout = 30_000) {
 }
 
 /** A message block as the page sends it to the brain. */
-export type Block = { type: string; text?: string; tool_use_id?: string; content?: string; is_error?: boolean; id?: string; name?: string };
+export type Block = {
+  type: string; text?: string; tool_use_id?: string; content?: string; is_error?: boolean; id?: string; name?: string; input?: Record<string, unknown>;
+};
 export interface BrainCall { round: number; text: string; messages: { role: string; content: Block[] | string }[] }
 /** What one canned round does: steps, tool calls and words, in order. */
 export type RoundEvent = { type: 'step' | 'say'; text: string } | { type: 'tool'; name: string; input: Record<string, unknown> };
@@ -127,7 +129,7 @@ export async function stubBrain(page: Page, rounds: RoundEvent[][]): Promise<Bra
     calls.push(call);
     const round = rounds[call.round - 1] ?? [{ type: 'say', text: 'Done.' }];
     const events = round.map(e => (e.type === 'tool' ? { ...e, id: `toolu_stub_${++ids}` } : e));
-    const content = events.flatMap(e => (e.type === 'say' ? [{ type: 'text', text: e.text }] : 'id' in e ? [{ type: 'tool_use', id: e.id, name: e.name, input: e.input }] : []));
+    const content = events.flatMap((e): Block[] => (e.type === 'say' ? [{ type: 'text', text: e.text }] : 'id' in e ? [{ type: 'tool_use', id: e.id, name: e.name, input: e.input }] : []));
     const stop = content.some(b => b.type === 'tool_use') ? 'tool_use' : 'end_turn';
     await r.fulfill({
       status: 200, headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' },

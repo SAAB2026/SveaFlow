@@ -265,4 +265,65 @@ describe('cases from the live bench', () => {
     expect(overlaps(project().items)).toBe(0);
     expect(r.result).toMatch(/two rows/);
   });
+
+  it('a name that fits several items is never guessed: the result lists the tags', async () => {
+    const benches = project().items.filter(i => i.name === 'Workbench');
+    const name = benches.length > 1 ? 'Workbench' : project().items.find(i => project().items.filter(x => x.name === i.name).length > 1)!.name;
+    const before = project();
+    for (const [tool, input] of [['move', { target: name, dx: 1 }], ['edit', { action: 'lock', targets: [name] }], ['remove', { targets: [name] }]] as const) {
+      const r = await call(tool, input);
+      expect(r.ok, tool).toBe(false);
+      expect(r.line, tool).toBe('Which one?');
+      expect(r.result, tool).toMatch(/names \d+ items \(.+\): name one tag/);
+    }
+    expect(project()).toBe(before);
+  });
+
+  it('hall resize stays within hall sizes and says the allowed range', async () => {
+    const before = project();
+    for (const metres of [1e9, -1e9, -project().hall.width]) {
+      const r = await call('hall', { action: 'resize', side: 'east', metres });
+      expect(r.ok).toBe(false);
+      expect(r.result).toMatch(/halls are 6-600 m, so metres must be/);
+    }
+    expect(project()).toBe(before);
+  });
+
+  it('as many as fit stops at one call\'s cap and says there is room for more', async () => {
+    st().load(sampleSite());
+    useStore.setState({ view: 'site' });
+    await call('building', { action: 'create', kind: 'warehouse', name: 'Vast', w: 300, d: 200 });
+    const r = await call('place', { asset: 'pallet', arrange: 'fill', building: 'Vast' });
+    expect(r.ok).toBe(true);
+    expect(r.partial).toBe(true);
+    expect(r.result).toMatch(/One call places at most 5000; the decks used have room for \d+ more/);
+  }, 60_000);
+
+  it('a 12-deck hall is searched quickly: empty decks share one search', async () => {
+    st().load(sampleSite());
+    useStore.setState({ view: 'site' });
+    await call('building', { action: 'create', kind: 'warehouse', name: 'Tower', w: 300, d: 200, levels: 12 });
+    const t = Date.now();
+    const r = await call('inspect', { what: 'capacity', asset: 'pallet', where: { building: 'Tower' } });
+    expect(r.ok).toBe(true);
+    expect(r.result).toMatch(/Room for \d+ more EUR pallet \((\d+\+){11}\d+ by deck\)/);
+    expect(Date.now() - t).toBeLessThan(2500);
+  }, 60_000);
+
+  it('a garage for a small load gets the fewest decks that fit, filled from the roof down', async () => {
+    st().load(sampleSite());
+    useStore.setState({ view: 'site' });
+    const c = await call('building', { action: 'create', kind: 'parking', name: 'Small jets', fit_asset: 'Aircraft, complete', fit_count: 20 });
+    expect(c.ok).toBe(true);
+    const g = building('Small jets');
+    const decks = g.doc.hall.levels ?? 1;
+    expect(decks).toBeLessThanOrEqual(2);
+    const r = await call('place', { asset: 'Aircraft, complete', count: 20, building: 'Small jets' });
+    expect(r.ok).toBe(true);
+    const items = building('Small jets').doc.items;
+    expect(items).toHaveLength(20);
+    const top = Math.max(...items.map(i => i.elevation));
+    const onTop = items.filter(i => i.elevation === top).length;
+    expect(onTop).toBeGreaterThanOrEqual(Math.ceil(20 / decks));
+  }, 60_000);
 });

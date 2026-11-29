@@ -271,6 +271,15 @@ describe('cancel, back-to-back runs and races', () => {
     expect(overlaps(project().items.filter(i => i.elevation < 0.1))).toBe(0);
   });
 
+  it('what a run builds is shown and selected on the site', async () => {
+    const r = await run('building({name: "Shown", kind: "warehouse", w: 30, d: 20});');
+    expect(r.ok).toBe(true);
+    const b = resolvedBuildings(project()).find(x => x.name === 'Shown')!;
+    expect(st().selection).toEqual([`b:${b.id}`]);
+    expect(st().view).toBe('site');
+    expect(st().focus).toMatchObject({ kind: 'building', id: b.id });
+  });
+
   it('undo right after a big script restores the exact project', async () => {
     const before = project();
     const r = await run('const g = building({name: "Bulk", kind: "warehouse", w: 80, d: 60}); for (const c of rows({x0: 1, y0: 1, x1: 79, y1: 59, asset: "pallet", gap: 0.3})) place("pallet", {x: c.x, y: c.y, building: g});');

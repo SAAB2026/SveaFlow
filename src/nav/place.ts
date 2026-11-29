@@ -17,20 +17,18 @@ export interface Place {
   icon: string;
   /** Short code matched exactly, e.g. "M3". */
   tag?: string;
-  /** Keyboard shortcut shown on command rows. */
-  hint?: string;
   /** Extra words that match but are not shown. */
   keywords?: string;
 }
 
 export type CommandId = 'plan' | 'orbit' | 'walk' | 'sim' | 'lenses' | 'present' | 'newBuilding' | 'presets' | 'importDrawing';
 
-export interface CommandDef { id: CommandId; label: string; icon: string; hint?: string; keywords?: string }
+export interface CommandDef { id: CommandId; label: string; icon: string; keywords?: string }
 
 export const COMMAND_DEFS: CommandDef[] = [
-  { id: 'plan', label: 'Plan view', icon: 'plan', hint: '1', keywords: '2d top drawing' },
-  { id: 'orbit', label: '3D', icon: 'orbit', hint: '2', keywords: 'orbit three hall' },
-  { id: 'walk', label: 'Walk', icon: 'walk', hint: '3', keywords: 'first person operator' },
+  { id: 'plan', label: 'Plan view', icon: 'plan', keywords: '2d top drawing' },
+  { id: 'orbit', label: '3D', icon: 'orbit', keywords: 'orbit three hall' },
+  { id: 'walk', label: 'Walk', icon: 'walk', keywords: 'first person operator' },
   { id: 'sim', label: 'Day simulation', icon: 'sim', keywords: 'simulate run shift play time' },
   { id: 'lenses', label: 'Lenses', icon: 'lens', keywords: 'look style heat' },
   { id: 'present', label: 'Present', icon: 'present', keywords: 'tour show slideshow' },
@@ -75,7 +73,7 @@ export function indexPlaces(project: Project): Place[] {
     out.push({ kind: 'version', id: pr.id, label: pr.name, path: 'Versions', icon: 'version', keywords: pr.note });
   }
   for (const c of COMMAND_DEFS) {
-    out.push({ kind: 'command', id: c.id, label: c.label, path: '', icon: c.icon, hint: c.hint, keywords: c.keywords });
+    out.push({ kind: 'command', id: c.id, label: c.label, path: '', icon: c.icon, keywords: c.keywords });
   }
   return out;
 }

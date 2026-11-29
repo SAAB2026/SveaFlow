@@ -204,7 +204,6 @@ function Row({ place, query, id, index, active, onHover, onPick }: {
         <span className={s.label}>{highlight(name, query)}</span>
         {place.path && <span className={s.path}>{place.path}</span>}
       </span>
-      {place.hint && <kbd className="kbd" aria-label={`Shortcut ${place.hint}`}>{place.hint}</kbd>}
     </div>
   );
 }

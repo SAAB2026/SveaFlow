@@ -22,5 +22,7 @@ button.trigger:active .mark { transform: scale(.94); }
 .compact .trigger { width: auto; height: 30px; padding: 0 2px; }
 .compact .mark { width: 26px; height: 26px; border-radius: 8px; }
 .compact .text, .compact .chev { display: none; }
+.compact .editing .text { display: flex; width: 180px; }
+.compact .editing .product { display: none; }
 .compact .menu { top: 38px; left: 0; right: auto; min-width: 220px; }
 .menu :global(.end) { display: inline-flex; gap: 2px; }

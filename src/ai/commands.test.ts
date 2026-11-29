@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { useStore } from '../core/store';
 import { commitActive } from '../core/site';
 import { sampleSite } from '../data/sampleSite';
-import { parseAppCommand } from './commands';
+import { closest, parseAppCommand } from './commands';
 import { runAppCommand } from './runCommand';
 
 const st = () => useStore.getState();
@@ -31,5 +31,20 @@ describe('site routes asked for in words', () => {
     expect(runAppCommand(command('add a truck route'))).toEqual({ chip: 'Pick the stops', fail: true });
     expect(runAppCommand(command('add a truck route from the main gate to the moon'))).toEqual({ chip: 'Pick the other stop', fail: true });
     expect(st().project.site.flows).toHaveLength(flows);
+  });
+});
+
+describe('suggestions for text nothing understood', () => {
+  beforeEach(() => st().load(commitActive(sampleSite())));
+  const labels = (text: string) => closest(text, st().project, { view: 'site' }, 3).map(x => x.label);
+
+  it('never offers a preset, which replaces the project, unless one is asked for', () => {
+    expect(labels('put 500 fighter jets in a car parking garage').some(l => /^Load /.test(l))).toBe(false);
+    expect(labels('fill the warehouse with racks').some(l => /^Load |presets/i.test(l))).toBe(false);
+    expect(labels('load the airfield example').some(l => /^Load /.test(l))).toBe(true);
+  });
+
+  it('matches places by whole words of their names, not letters inside a word', () => {
+    expect(labels('make this hall better').some(l => /marshalling/i.test(l))).toBe(false);
   });
 });

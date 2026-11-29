@@ -749,21 +749,35 @@ export function packFloor(doc: Floor, spec: PackSpec): PackResult {
   const label = labeller(doc, spec.asset.category);
   const items: Item[] = [];
   const fills: DeckFill[] = [];
+  // Empty upper decks under the same walls hold the same spots: work them out once (a 12-deck hall in one pass).
+  const same = new Map<string, Spot[]>();
   for (const k of order) {
-    const ix = index(k);
+    // Enough placed: later decks are not searched (the decks used still report their room).
+    if (items.length >= want) break;
+    const key = k > 0 && !deckItems.get(k)?.length
+      ? hall.walls.filter(wl => !perimeter(wl.a, wl.b) && wl.height > decks.floor(k) + 0.1).map(wl => wl.id).join(',') : null;
+    const known = key === null ? undefined : same.get(key);
+    const free: Spot[] = [];
+    if (known) free.push(...known);
+    else {
+      const ix = index(k);
+      for (const s of best?.spots ?? []) {
+        const ok = fits(s, ix);
+        if (!ok) continue;
+        free.push(s);
+        ix.feet.add(ok[0]);
+        ix.access.add(ok[1]);
+      }
+      if (key !== null) same.set(key, free);
+    }
     const elevation = decks.floor(k);
-    let placed = 0, room = 0;
-    for (const s of best?.spots ?? []) {
-      const ok = fits(s, ix);
-      if (!ok) continue;
-      room++;
-      ix.feet.add(ok[0]);
-      ix.access.add(ok[1]);
-      if (items.length >= want) continue;
+    let placed = 0;
+    for (const s of free) {
+      if (items.length >= want) break;
       items.push({ ...proto, id: `it_${Math.random().toString(36).slice(2, 9)}`, label: label(), position: { x: s.x, y: s.y }, rotation: norm360(s.rot), elevation });
       placed++;
     }
-    fills.push({ deck: k, placed, room });
+    fills.push({ deck: k, placed, room: free.length });
   }
   const how = best?.how ?? pattern;
   if (items.length >= want) return { items, decks: fills, how };

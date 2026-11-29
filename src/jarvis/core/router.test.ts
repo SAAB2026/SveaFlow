@@ -5,7 +5,7 @@ import { useLens } from '../../render/look/lensStore';
 import { registerSpeaker, useJarvis, type AssistantBlock, type BrainEvent, type BrainMessage, type JarvisPhase } from '../contract';
 import { checkConversation } from '../../../server/jarvis/conversation';
 import { dropNotes, pendingNotes } from './context';
-import { handle, resetConversation } from './router';
+import { handle, offers, resetConversation } from './router';
 
 const spoken: string[] = [];
 let phases: JarvisPhase[] = [];
@@ -63,11 +63,11 @@ describe('router', () => {
     expect(useStore.getState().pastLabels.at(-1)).toBe('Pilot: place workbench');
   });
 
-  it('none: without the brain, a request only it could handle says so, with two suggestions', async () => {
+  it('none: without the brain, a request only it could handle says so', async () => {
     handle('make it look nicer please', true);
     await until(() => J().phase === 'idle' && J().route === 'none');
     expect(spoken).toEqual(['Not a local command.']);
-    expect(J().reply).toMatch(/^Not a local command\. Try: \S/);
+    expect(J().reply).toMatch(/^Not a local command\./); // with suggestions only when they clearly match
   });
 
   it('a new request clears the last answer at once', async () => {
@@ -125,6 +125,10 @@ describe('router', () => {
     expect(J().smart).toBe(false);
     expect(J().limit).toBe(false);
     expect(spoken).toEqual(['Not a local command.']);
+  });
+
+  it('never offers a project-replacing action as a way out of a failure', () => {
+    expect(offers(['Load Airfield', 'Show traffic', 'Open presets', 'load assembly campus', 'Plan view'])).toEqual(['Show traffic', 'Plan view']);
   });
 
   it('a passing brain error still invites a retry', async () => {
@@ -411,7 +415,7 @@ describe('conversation', { timeout: 20000 }, () => {
     expect(spoken[0]).toMatch(/^Workbench placed\./); // the failure was fixed, so only the outcome is spoken
   });
 
-  it('follows up at once when the model builds something to work on, and confirms the first part meanwhile', async () => {
+  it('follows up at once when the model builds something to work on, with one confirmation at the end', async () => {
     const zone = call('tu_z', 'zone', { action: 'add', name: 'Inspection', kind: 'work', side: 'southeast', w: 4, d: 3, why: 'Inspection corner' });
     const bodies = brainServer((_b, k) => (k === 0
       ? [toolEv(zone), turnOf(think('s1'), zone), { type: 'done', ms: 1, model: 't' }]
@@ -419,19 +423,33 @@ describe('conversation', { timeout: 20000 }, () => {
     await ask('set up an inspection corner with a bench in it');
     expect(bodies.map(b => b.round)).toEqual([1, 2]);
     expect(bodies[1].messages[2].content[0]).toMatchObject({ type: 'tool_result', tool_use_id: 'tu_z' });
-    expect(spoken).toHaveLength(2); // the zone while the model works on, then the bench
-    expect(spoken[1]).toMatch(/^Workbench placed\./);
-    expect(J().reply.startsWith(spoken[0])).toBe(true);
+    expect(spoken).toEqual(['Zone added. Workbench placed.']);
   });
 
-  it('follows up at once when the model talked alongside its calls', async () => {
+  it('asks again shortly when the server is still finishing the last call, and the brain stays on', async () => {
+    const bodies = brainServer((_b, k) => (k < 2 ? new Response(JSON.stringify({ error: 'Busy.' }), { status: 429 }) : answer('Score 91.')));
+    await ask('why is the score not higher');
+    expect(bodies).toHaveLength(3);
+    expect(spoken).toEqual(['Score 91.']);
+    expect(J().smart).toBe(true);
+  });
+
+  it('follows up at once when a request for many got a single placement', async () => {
+    const bodies = brainServer((_b, k) => (k === 0
+      ? [toolEv(bench), turnOf(bench), { type: 'done', ms: 1, model: 't' }]
+      : answer('One fits there.')));
+    await ask('fill the space by the saw with workbenches');
+    expect(bodies.map(b => b.round)).toEqual([1, 2]);
+    expect(spoken).toEqual(['One fits there.']);
+  });
+
+  it('does not speak notes written beside calls, and follows up because the model is mid-plan', async () => {
     const bodies = brainServer((_b, k) => (k === 0
       ? [{ type: 'say', text: 'Bench first.' }, toolEv(bench), turnOf({ type: 'text', text: 'Bench first.' }, bench), { type: 'done', ms: 1, model: 't' }]
       : answer('All set.')));
     await ask('make space for a bench by the saw and keep the aisle');
     expect(bodies.map(b => b.round)).toEqual([1, 2]);
-    expect(spoken[0]).toBe('Bench first.');
-    expect(spoken).toContain('All set.');
+    expect(spoken).toEqual(['All set.']);
   });
 
   it('answers a call the server could not pass on with an error, and follows up', async () => {
@@ -534,8 +552,7 @@ describe('conversation', { timeout: 20000 }, () => {
     expect(bodies.map(b => b.round)).toEqual([1, 2]);
     expect(bodies[1].messages[2].content[0]).toMatchObject({ type: 'tool_result', tool_use_id: 'tu_o' });
     expect(bodies[1].messages[2].content[0]).not.toHaveProperty('is_error');
-    expect(spoken).toHaveLength(2); // the overlay at once, then the answer
-    expect(spoken[1]).toBe('Paint shop roof: most sun, no shade.');
+    expect(spoken).toEqual(['Paint shop roof: most sun, no shade.']); // the answer, no confirmation pile before it
   });
 
   it('a local command that is blocked goes on to the brain, which sees what ran', async () => {

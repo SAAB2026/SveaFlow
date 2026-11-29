@@ -3,7 +3,7 @@ import { bounds, footprint, pointInPoly, polygonArea } from '../core/geometry';
 import { buildingFootprint, resolvedBuildings, toSite } from '../core/site';
 import { JET, apronOf, taxiwayOf, type Taxiway } from '../render/airfield/airfieldGeom';
 import { parkingBays } from '../render/site/util';
-import { kindOf, type Spacing } from './assets';
+import { fold as plain, kindOf, type Spacing } from './assets';
 import type { Checker } from './checks';
 
 // Where outdoor objects go: named areas of the site and the spots inside them, in the order they fill.
@@ -30,7 +30,7 @@ const NAMES: Record<AreaKind, string> = {
   apron: 'Apron', parking: 'Parking', yard: 'Yard', lawn: 'Lawn', taxiway: 'Taxiway', road: 'Road', runway: 'Runway', dock: 'Dock',
 };
 
-const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/^the\s+/, '').trim();
+const fold = (s: string) => plain(s).replace(/^the\s+/, '');
 const isArea = (e: SiteElement): e is SiteElement & { kind: AreaKind } => (AREA_KINDS as string[]).includes(e.kind)
   && (!!e.polygon?.length || !!e.path?.length || !!e.position);
 

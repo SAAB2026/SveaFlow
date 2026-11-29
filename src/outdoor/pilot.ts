@@ -3,9 +3,9 @@ import type { ExecResult } from '../jarvis/core/execute';
 import { useStore } from '../core/store';
 import { footprint, pointInPoly } from '../core/geometry';
 import { buildingFootprint, resolvedBuildings } from '../core/site';
-import { findOutdoorAsset, kindOf, spacingOf } from './assets';
+import { findOutdoorAsset, fold as plain, kindOf, spacingOf } from './assets';
 import { checker, type Checker } from './checks';
-import { makeObject, nextTags, objectFootprint, objectsOf, prefixFor } from './objects';
+import { makeBatch, makeObject, objectFootprint, objectsOf } from './objects';
 import {
   apronSlots, areaKindOf, areaName, areaSize, baySlots, dockSlots, findAreas, gridSlots, homeKinds, nearSlots, pathSlots, take,
   type Area, type Slot,
@@ -37,20 +37,23 @@ export interface OutdoorRequest {
 export const MAX_OUTDOOR = 5000;
 const RESULT_MAX = 800;
 const REACH = [25, 80, 200, 500];
+/** A home area counts as near a target when its edge is within this many metres of the target's centre. */
+const NEAR_AREA = 120;
 
-const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/^the\s+/, '').trim();
-const plural = (n: number, w: string) => (n === 1 || /(s|aircraft)$/.test(w) ? w : `${w}s`);
+const fold = (s: string) => plain(s).replace(/^the\s+/, '');
+/** "cars", "aircraft", "containers 40 ft": the noun takes the s, a size after it stays. */
+const plural = (n: number, w: string) => (n === 1 || /(s|aircraft)$/.test(w) ? w : w.replace(/^(.*?[a-z])( \d.*)?$/, '$1s$2'));
 const short = (a: AssetDef) => a.name.replace(/,.*$/, '');
 const round = (v: number) => Math.round(v);
 const clip = (s: string) => (s.length > RESULT_MAX ? `${s.slice(0, RESULT_MAX - 1)}…` : s);
 const fail = (line: string, text: string): ExecResult => ({ ok: false, line, text, result: clip(text) });
 
 /** Outline (or point) of what `near` names: a building, a site element or an outdoor object tag. */
-function targetOf(p: Project, name: string): { pts: Vec2[]; label: string; area?: Area } | null {
+function targetOf(p: Project, name: string): { pts: Vec2[]; label: string; area?: Area; building?: boolean } | null {
   const q = fold(name);
   if (!q) return null;
   const b = resolvedBuildings(p).find(x => fold(x.name) === q) ?? resolvedBuildings(p).find(x => fold(x.name).includes(q));
-  if (b) return { pts: buildingFootprint(b), label: b.name };
+  if (b) return { pts: buildingFootprint(b), label: b.name, building: true };
   const { areas, byName } = findAreas(p, name);
   const el = byName ? areas[0]?.el : undefined;
   if (el) {
@@ -82,7 +85,9 @@ function fillArea(p: Project, area: Area, a: AssetDef, req: OutdoorRequest, coun
   const row = req.arrange === 'row';
   if (area.kind === 'dock') {
     const docks = p.site.elements.filter(e => e.kind === 'dock');
-    const r = run(dockSlots(p, a, docks));
+    const slots = dockSlots(p, a, docks);
+    if (near) slots.sort((s, t) => Math.hypot(s.position.x - near.x, s.position.y - near.y) - Math.hypot(t.position.x - near.x, t.position.y - near.y));
+    const r = run(slots);
     return { ...r, where: docks.length ? 'at the docks' : 'at the building gates' };
   }
   if (el.path && el.path.length > 1) {
@@ -103,7 +108,7 @@ function fillArea(p: Project, area: Area, a: AssetDef, req: OutdoorRequest, coun
   return { ...run(grid), where: `${area.kind === 'apron' || area.kind === 'lawn' ? 'on' : 'in'} ${area.name}` };
 }
 
-function areasFor(p: Project, a: AssetDef, req: OutdoorRequest, nearPt?: Vec2): { areas: Area[]; byName: boolean } | string {
+function areasFor(p: Project, a: AssetDef, req: OutdoorRequest, nearPt?: Vec2, nearBuilding = false): { areas: Area[]; byName: boolean } | string {
   if (req.area && !/^(site|outside|outdoors?|ground|open ground|anywhere|free)$/.test(fold(req.area))) {
     const found = findAreas(p, req.area);
     if (found.areas.length) return found;
@@ -123,7 +128,12 @@ function areasFor(p: Project, a: AssetDef, req: OutdoorRequest, nearPt?: Vec2): 
     const d = (x: Area) => (nearPt && x.el.polygon ? Math.hypot(centreOf(x.el.polygon).x - nearPt.x, centreOf(x.el.polygon).y - nearPt.y) : -areaSize(x));
     pool.push(...of.sort((s, t) => d(s) - d(t)));
   }
-  return { areas: pool, byName: false };
+  // Near something, the closest home area comes first whatever its kind (the yard in front of a hangar before the apron).
+  const gap = (x: Area) => (x.el.polygon && nearPt ? Math.hypot(centreOf(x.el.polygon).x - nearPt.x, centreOf(x.el.polygon).y - nearPt.y) : 0);
+  if (!nearPt) return { areas: pool, byName: false };
+  // Near something, only home areas close to it count (docks only beside a building), closest first; else open ground.
+  const close = pool.filter(x => (x.kind === 'dock' ? nearBuilding : !!x.el.polygon && gap(x) - Math.max(...x.el.polygon.map(q => Math.hypot(q.x - centreOf(x.el.polygon!).x, q.y - centreOf(x.el.polygon!).y))) < NEAR_AREA));
+  return { areas: close.sort((s, t) => (s.kind === 'dock' ? -1 : t.kind === 'dock' ? 1 : gap(s) - gap(t))), byName: false };
 }
 
 /** Place outdoor objects for the pilot. Never throws; one undo step when anything was placed. */
@@ -135,13 +145,13 @@ export function placeOutdoor(req: OutdoorRequest): ExecResult {
   const fill = req.arrange === 'fill';
   const count = req.count === undefined || !Number.isFinite(req.count) ? (fill ? MAX_OUTDOOR : 1) : Math.max(1, Math.min(MAX_OUTDOOR, Math.round(req.count)));
 
-  let near: { pts: Vec2[]; label: string; area?: Area } | null = null;
+  let near: ReturnType<typeof targetOf> = null;
   if (req.near) {
     near = targetOf(p, req.near);
     if (!near || !near.pts.length) return fail('Target not found.', `Nothing called "${req.near}" on the site.`);
   }
   const nearPt = req.at ?? (near ? centreOf(near.pts) : undefined);
-  const plan = near?.area && !req.area ? { areas: [near.area], byName: true } : areasFor(p, a, req, nearPt);
+  const plan = near?.area && !req.area ? { areas: [near.area], byName: true } : areasFor(p, a, req, nearPt, !!near?.building);
   if (typeof plan === 'string') return fail('No such area.', plan);
 
   const placed: Slot[] = [];
@@ -154,15 +164,17 @@ export function placeOutdoor(req: OutdoorRequest): ExecResult {
     if (f.slots.length) { placed.push(...f.slots); parts.push(`${f.slots.length} ${f.where}`); }
     if (plan.byName) break;
   }
-  // Open ground: round the target, else round the site centre, widening until enough fit.
-  if (placed.length < count && !plan.byName && (!plan.areas.length || req.at || near)) {
-    const target = req.at ? [req.at] : near && !near.area ? near.pts : [{ x: p.site.width / 2, y: p.site.depth / 2 }];
+  // Open ground (never instead of an area asked for): round the point or target, else beside the home area that
+  // filled up, else round the site centre, widening until enough fit.
+  if (placed.length < count && !plan.byName && !req.area) {
+    const home = plan.areas.find(x => x.el.polygon)?.el.polygon;
+    const target = req.at ? [req.at] : near && !near.area ? near.pts : home ?? [{ x: p.site.width / 2, y: p.site.depth / 2 }];
     const spacing = spacingOf(a, req.spacing);
     for (const reach of REACH) {
-      const check = checker({ ...p, site: { ...p.site, objects: [...objectsOf(p.site), ...placed.map(s => makeObject(a, s.position, s.rotation))] } });
+      const check = checker({ ...p, site: { ...p.site, objects: [...objectsOf(p.site), ...placed.map(s => makeObject(a, s.position, s.rotation))] } }, { openGround: true });
       const got = take(nearSlots(target, a, spacing, reach, req.rotation), a, count - placed.length, check);
       if (got.length >= count - placed.length || reach === REACH[REACH.length - 1]) {
-        if (got.length) { placed.push(...got); parts.push(`${got.length} on open ground ${req.at ? `near ${round(req.at.x)},${round(req.at.y)}` : near ? `near ${near.label}` : 'mid-site'}`); }
+        if (got.length) { placed.push(...got); parts.push(`${got.length} on open ground ${req.at ? `near ${round(req.at.x)},${round(req.at.y)}` : near && !near.area ? `near ${near.label}` : home ? `beside ${plan.areas.find(x => x.el.polygon)!.name}` : 'mid-site'}`); }
         break;
       }
     }
@@ -170,12 +182,12 @@ export function placeOutdoor(req: OutdoorRequest): ExecResult {
 
   const name = short(a);
   if (!placed.length) {
-    const where = plan.areas.length ? plan.areas.map(x => x.name).slice(0, 3).join(', ') : near ? `near ${near.label}` : 'on the site';
-    return fail('No room there.', `No free spot for a ${name} (${a.size.w} x ${a.size.d} m) ${where}: roads, runway strip, buildings and other objects are kept clear. Try another area or near another building.`);
+    const where = plan.areas.length ? `in ${plan.areas.map(x => x.name).slice(0, 3).join(', ')}` : near ? `near ${near.label}` : 'on the site';
+    return fail('No room there.', `No room for a ${name.toLowerCase()} (${a.size.w} x ${a.size.d} m) ${where}: roads, runway strip, buildings and other objects are kept clear. Try another area or near another building.`);
   }
   const objs: SiteObject[] = objectsOf(p.site);
-  const tags = nextTags(objs, prefixFor(a), placed.length);
-  const made = placed.map((s, i) => makeObject(a, s.position, s.rotation, tags[i]));
+  const made = makeBatch(a, placed, objs);
+  const tags = made.map(o => o.label);
   st.apply({ t: 'setSite', site: { ...p.site, objects: [...objs, ...made] } }, `Place ${made.length > 1 ? `${made.length} × ` : ''}${a.name}`);
 
   const n = made.length;
@@ -184,10 +196,14 @@ export function placeOutdoor(req: OutdoorRequest): ExecResult {
   const line = partial ? `${n} of ${count} placed.` : `${n === 1 ? `${name} placed` : `${what} placed`}.`;
   const range = n > 1 ? `${tags[0]}-${tags[n - 1]}` : tags[0];
   const c = centreOf(made.map(o => o.position));
-  const roomText = room > n ? ` Room for ${room - n} more there.` : partial ? ' The area is full.' : '';
+  const where = parts.length === 1 ? ` ${parts[0].replace(/^\d+ /, '')}` : `: ${parts.join(', ')}`;
+  const text = partial
+    ? `${n} of ${count} ${plural(count, name.toLowerCase())}${where}. Area full.`
+    : `${what}${where}.${room > n ? ` Room for ${room - n} more.` : ''}`;
+  // The model also gets the tags, where they stand and why the rest did not fit, for the next step.
   const why = partial ? ` ${count - n} did not fit: roads, runway strip, buildings and objects are kept clear.` : '';
-  const text = `${what} placed outdoors (${parts.join('; ')}), tags ${range}, around ${round(c.x)},${round(c.y)}.${why}${roomText}`;
-  return { ok: true, line, text, result: clip(text), edit: true, ...(partial ? { partial: true } : {}) };
+  const result = `${text} Tags ${range}, around site ${round(c.x)},${round(c.y)}.${why}`;
+  return { ok: true, line, text, result: clip(result), edit: true, ...(partial ? { partial: true } : {}) };
 }
 
 /** Whether a place request is meant for the open site rather than a building. */

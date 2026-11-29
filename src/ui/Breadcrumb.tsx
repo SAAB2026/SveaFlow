@@ -5,11 +5,12 @@ import { activeBuilding } from '../core/site';
 import { useWorld } from '../render/scene/world';
 import { useNav } from '../nav/navStore';
 import { KIND_ICON, openGallery } from './TemplateGallery';
-import { onMenuKey, useDismiss } from './ProjectMenu';
+import ProjectMenu, { onMenuKey, useDismiss } from './ProjectMenu';
 import type { ZoneKind } from '../core/types';
 import s from './Breadcrumb.module.css';
 
-// Where am I: Site › Building › Room. Each crumb is also the switcher for its level.
+// Where am I: Site › Building › Room. Each crumb is also the switcher for its level. While the library is hidden the
+// project menu, which normally heads the library, leads the pill as its logo mark.
 
 const ROOM_KINDS: ZoneKind[] = ['room', 'work', 'loading', 'storage'];
 const ENTERED_KEY = 'sveaflow:entered';
@@ -84,12 +85,16 @@ export default function Breadcrumb() {
   return (
     <nav ref={root} className={s.root} aria-label="Location">
       <ol className={`pill ${s.pill}`}>
-        <li className={s.li}>
+        <li className={`${s.li} ${s.fixed} ${s.project}`}>
+          <ProjectMenu compact />
+          <span className={s.bar} aria-hidden />
+        </li>
+        <li className={`${s.li} ${s.fixed}`}>
           <button className={`${s.crumb} ${atWorld ? s.current : ''}`} onClick={() => { setOpen('none'); useStore.getState().set({ view: 'world', placing: null, focus: null }); }} aria-current={atWorld ? 'page' : undefined} title="World map">
             <Globe2 size={15} aria-hidden className={s.icon} />
           </button>
         </li>
-        <li className={s.li}>
+        <li className={`${s.li} ${s.fixed}`}>
           <ChevronRight size={14} className={s.sep} aria-hidden />
           <button className={`${s.crumb} ${onSite ? s.current : ''}`} onClick={toSite} aria-current={onSite ? 'page' : undefined}>
             <LandPlot size={15} aria-hidden className={s.icon} />
@@ -134,7 +139,7 @@ export default function Breadcrumb() {
         )}
 
         {!atSite && building && rooms.length > 0 && (
-          <li className={`${s.li} ${s.enter}`}>
+          <li className={`${s.li} ${s.enter} ${s.room}`}>
             <ChevronRight size={14} className={s.sep} aria-hidden />
             <button
               className={`${s.crumb} ${room ? s.current : s.quiet}`}

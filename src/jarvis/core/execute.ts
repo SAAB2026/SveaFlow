@@ -8,7 +8,7 @@ import { knownAssets, norm, resolveAsset, resolveTarget } from '../../ai/parse';
 import { rank, score, type Place } from '../../nav/place';
 import { activeBuilding, buildingFootprint, enterBuilding, resolvedBuildings, toSite } from '../../core/site';
 import { carryRiders, groupAction, removeAction, rotateAction, rotateBuildingOps, swapAction } from '../../core/actions';
-import { resizeHall, resizeOps, openingOnWall, openingClash, addOpening, removeOpening, nextName, type Side as WallSide } from '../../core/hallEdit';
+import { MAX_HALL, MIN_HALL, resizeHall, resizeOps, openingOnWall, openingClash, addOpening, removeOpening, nextName, type Side as WallSide } from '../../core/hallEdit';
 import { corridorWidth, findConflicts } from '../../analysis/checks';
 import { allStatuses, type Reason } from '../../analysis/status';
 import { spokenName, words } from './text';
@@ -18,14 +18,13 @@ import { resolveDeixis } from './deixis';
 import { liveRefs, remember } from './context';
 import {
   LEAD_MS, MAX_DECKS, baySpots, plan as planLayout, dropItems, fullLine, inBuilding, makeBuilding, placeElsewhere, relaxedLine, runAct, runApp, runLayout, runNudge,
-  settle, siteBlocker, siteOpsFor, siteSpot, siteTarget, wait, type Outcome,
+  settle, siteBlocker, siteOpsFor, siteSpot, siteTarget, wait, type Made, type Outcome, type SiteSpot,
 } from './act';
 import { assetGrounded } from './grounded';
 import { layoutScore } from '../../analysis/score';
 import type { PlanProposal } from '../../ai/planner';
 import { MAX_COUNT, arrangeItems, hallSide, packFloor, type Anchor, type Arrange, type Floor, type Pack, type Side } from './arrange';
 import { assetByWord, decksOf, findBuilding, kindOfWords, matchItems, type Where } from '../ontology';
-import { PARKING_DECKS } from '../../data/templates';
 
 // Runs one brain tool call (JARVIS_TOOLS) against the live layout and reports what happened, both as a short
 // spoken line and as a compact account for the model of what changed, what failed and why.
@@ -102,6 +101,22 @@ function findItem(phrase: string, p: Pick<Project, 'items' | 'zones' | 'hall'>):
   const hits = p.items.filter(i => norm(i.name).includes(norm(q)));
   return hits.length === 1 ? hits[0] : undefined;
 }
+
+/** Items a plain name fits equally ("workbench" with four benches): the brain must say which. Empty for tags and unique names. */
+function namesMany(phrase: string, p: Pick<Project, 'items'>): Item[] {
+  const q = norm(phrase).trim().replace(/^(the|a|an)\s+/, '');
+  if (!q) return [];
+  const words = q.split(/\s+/);
+  if (p.items.some(i => words.includes(i.label.toLowerCase()))) return [];
+  const exact = p.items.filter(i => norm(i.name).trim() === q);
+  if (exact.length) return exact.length > 1 ? exact : [];
+  const hits = p.items.filter(i => norm(i.name).includes(q));
+  return hits.length > 1 ? hits : [];
+}
+
+/** "Workbench names 4 items (A1, A2, A3, A4): name one tag." */
+const whichOne = (phrase: string, many: Item[]) =>
+  `"${cut(phrase, 40)}" names ${many.length} items (${many.slice(0, 6).map(tagOf).join(', ')}${many.length > 6 ? ', ...' : ''}): name one tag, or use bulk for all of them.`;
 
 function findZone(phrase: string, p: Pick<Project, 'zones'>): Zone | undefined {
   const q = norm(phrase);
@@ -274,8 +289,10 @@ async function placeMany(input: Record<string, unknown>, p: Project, asset: Asse
   if (side && side !== 'centre' && pattern !== 'wall') { const hs = hallSide(side, target.doc.hall); region ??= hs.region; from ??= hs.corner; }
   const W = target.doc.hall.width, D = target.doc.hall.depth;
   const wall = dirOf(side) ?? (from ? (['north', 'south', 'west', 'east'] as Dir[]).sort((a, b) => edgeGap(a, from!, W, D) - edgeGap(b, from!, W, D))[0] : 'north');
+  // A garage fills from the top deck down: the roof is what the site shows, so a load under capacity still reads as full.
+  const topDown = target.kind === 'parking' && !level ? Array.from({ length: decksOf(target.doc.hall).count }, (_, k) => decksOf(target.doc.hall).count - 1 - k) : undefined;
   const res = packFloor(floor, {
-    asset, count, pattern, region, room, decks: level ? [level - 1] : undefined, rotation: num(input.rotation), spacing: num(input.spacing),
+    asset, count, pattern, region, room, decks: level ? [level - 1] : topDown, rotation: num(input.rotation), spacing: num(input.spacing),
     rows, side: wall, from, inner, spots: pattern === 'fill' ? baySpots(target, asset) : undefined,
   });
   const n = res.items.length;
@@ -297,18 +314,21 @@ async function placeMany(input: Record<string, unknown>, p: Project, asset: Asse
   } else st.select([`b:${target.id}`]);
   if (!open) st.set({ focus: { kind: inside ? 'hall' : 'building', id: target.id, t: Date.now() } });
 
-  const used = res.decks.filter(d => d.placed > 0);
+  const used = res.decks.filter(d => d.placed > 0).sort((a, b) => a.deck - b.deck);
   const onDecks = decksOf(target.doc.hall).count > 1
     ? ` on ${used.length === 1 ? `deck ${used[0].deck + 1}` : `decks ${used[0].deck + 1}-${used[used.length - 1].deck + 1}`} (${used.map(d => d.placed).join('+')})` : '';
   const finite = asked !== Infinity;
-  const short = finite && n < asked;
+  // "As many as fit" stops at one call's cap while there is room for more: that is short too.
+  const spots = res.decks.reduce((t, d) => t + d.room, 0);
+  const short = finite ? n < asked : n === MAX_BULK && spots > n;
   const tags = n > 1 ? `${res.items[0].label}-${res.items[n - 1].label}` : res.items[0].label;
   // Fewer than asked: the room ran out, or one call's cap was reached with room to spare.
-  const why = !short ? '' : n === count && asked > count
+  const why = !short ? '' : !finite ? ` One call places at most ${MAX_BULK}; the decks used have room for ${spots - n} more: place again with arrange fill.`
+    : n === count && asked > count
     ? ` One call places at most ${MAX_BULK}: place the other ${asked - n} with another call.`
     : ` ${asked - n} did not fit: ${target.name}${deckTxt} ${res.short ?? 'full'}.`;
-  const text = `${n}${short ? ` of ${asked}` : finite ? '' : ' (as many as fit)'} ${asset.name} placed in ${target.name}${onDecks}, ${res.how}, ${tags}.${why} ${roomText(res.decks, decksOf(target.doc.hall).count)}${!open && inside ? ` Now inside ${target.name}.` : ''}`;
-  const line = !short ? `${n <= 12 ? countWord(n) : n} ${n === 1 ? nm : plural(nm)} placed.` : asked > MAX_BULK && n < count ? `${n} placed, ${target.name} full.` : `Placed ${n} of ${asked}.`;
+  const text = `${n}${short && finite ? ` of ${asked}` : finite || short ? '' : ' (as many as fit)'} ${asset.name} placed in ${target.name}${onDecks}, ${res.how}, ${tags}.${why} ${roomText([...res.decks].sort((a, b) => a.deck - b.deck), decksOf(target.doc.hall).count)}${!open && inside ? ` Now inside ${target.name}.` : ''}`;
+  const line = !short || !finite ? `${n <= 12 ? countWord(n) : n} ${n === 1 ? nm : plural(nm)} placed.` : asked > MAX_BULK && n < count ? `${n} placed, ${target.name} full.` : `Placed ${n} of ${asked}.`;
   return { ok: true, line, text: text.trim(), edit: true, partial: short };
 }
 
@@ -413,6 +433,8 @@ async function runMove(input: Record<string, unknown>): Promise<ExecResult> {
   const who = named(str(input.target)).text;
   const group = groupOf(who, p);
   if (group.length > 1) return moveGroup(group, input, p);
+  const many = namesMany(who, p);
+  if (many.length) return fail('Which one?', whichOne(who, many));
   const item = findItem(who, p);
   if (!item) return fail('Item not found.', `Nothing called "${str(input.target)}" in the open building ${openOf(p)?.name ?? ''}.`);
   const dx = num(input.dx) ?? 0, dy = num(input.dy) ?? 0;
@@ -445,17 +467,24 @@ async function runMove(input: Record<string, unknown>): Promise<ExecResult> {
   return { ok: true, line, text: `${line}${statusNote(p, useStore.getState().project, [item.id])}`, edit: true };
 }
 
-function itemsOf(names: string[], p: Project): { items: Item[]; missing: string[] } {
-  const items: Item[] = [], missing: string[] = [];
+/** Items named by tags, ranges or names; names that fit several items are left out and listed in `unclear`. */
+function itemsOf(names: string[], p: Project): { items: Item[]; missing: string[]; unclear: string[] } {
+  const items: Item[] = [], missing: string[] = [], unclear: string[] = [];
   for (const raw of names) {
     const text = named(raw).text;
     const group = groupOf(text, p);
+    const many = group.length > 1 ? [] : namesMany(text, p);
+    if (many.length) { unclear.push(whichOne(raw, many)); continue; }
     const found = group.length > 1 ? group : [findItem(text, p)].filter((i): i is Item => !!i);
     if (!found.length) missing.push(raw);
     for (const it of found) if (!items.includes(it)) items.push(it);
   }
-  return { items, missing };
+  return { items, missing, unclear };
 }
+
+/** Why named items were not used: not in the layout, or a name that fits several. */
+const notUsed = (missing: string[], unclear: string[]) =>
+  `${missing.length ? `Nothing called ${missing.join(', ')} in this layout.` : ''}${unclear.length ? ` ${unclear.join(' ')}` : ''}`.trim();
 
 const listOf = (v: unknown) => (Array.isArray(v) ? v.map(str).filter(Boolean) : []);
 
@@ -469,11 +498,11 @@ async function runEdit(input: Record<string, unknown>): Promise<ExecResult> {
     if (!z && !items.length && names.length) return fail('Not found.', `Nothing called ${names.join(', ')}.`);
     return result(await runLayout({ kind: 'tidy', itemIds: items.length ? items.map(i => i.id) : undefined, zoneId: z?.id }), true);
   }
-  const { items, missing } = itemsOf(names, p);
-  if (!items.length) return fail('Item not found.', `Nothing called ${names.join(', ') || 'that'} in this layout.`);
+  const { items, missing, unclear } = itemsOf(names, p);
+  if (!items.length) return fail(unclear.length ? 'Which one?' : 'Item not found.', notUsed(missing, unclear) || 'Nothing called that in this layout.');
   const tags = items.length > 2 ? `${countWord(items.length)} items` : items.map(tagOf).join(' and ');
   const at = itemsCentre(items);
-  const note = missing.length ? ` Not found: ${missing.join(', ')}.` : '';
+  const note = missing.length || unclear.length ? ` ${notUsed(missing, unclear)}` : '';
   const done = (r: ExecResult): ExecResult => (note ? { ...r, text: r.text + note, partial: r.ok } : r);
   switch (action) {
     case 'rotate': {
@@ -526,14 +555,14 @@ async function runRemove(input: Record<string, unknown>): Promise<ExecResult> {
   const legacy = str(input.target);
   if (legacy) names.push(legacy);
   if (names.length > MAX_REMOVALS) return fail('Name each item to remove.', `At most ${MAX_REMOVALS} by name; bulk remove takes a filter.`);
-  const { items, missing } = itemsOf(names, p);
-  if (!items.length) return fail('Item not found.', `Nothing called ${names.join(', ') || 'that'} in this layout.`);
+  const { items, missing, unclear } = itemsOf(names, p);
+  if (!items.length) return fail(unclear.length ? 'Which one?' : 'Item not found.', notUsed(missing, unclear) || 'Nothing called that in this layout.');
   if (items.length > MAX_REMOVALS) return fail('Name each item to remove.', `That names ${items.length}; at most ${MAX_REMOVALS} by name, bulk remove takes a filter.`);
   const a = removeAction(p, items.map(i => i.id));
   if (!a) return fail('Item is locked.', 'Locked items stay; unlock them first.');
   const tags = items.length > 2 ? `${countWord(items.length)} items` : items.map(tagOf).join(' and ');
   const r = await applyStep(a.ops, `Pilot: remove ${tags}`, itemsCentre(items), `${tags} removed.`);
-  return missing.length ? { ...r, text: `${r.text} Not found: ${missing.join(', ')}.`, partial: true } : r;
+  return r.ok && (missing.length || unclear.length) ? { ...r, text: `${r.text} ${notUsed(missing, unclear)}`, partial: true } : r;
 }
 
 /** "Clear the hall": every unlocked floor item (or those in one zone) in one step, so one undo brings all back. */
@@ -696,6 +725,12 @@ async function runHall(input: Record<string, unknown>): Promise<ExecResult> {
   if (action === 'resize') {
     const m = num(input.metres);
     if (!side || !m) return fail('Say a wall and metres.');
+    const across = side === 'e' || side === 'w';
+    const size = (across ? hall.width : hall.depth) + m;
+    if (size < MIN_HALL || size > MAX_HALL) {
+      const lo = MIN_HALL - (across ? hall.width : hall.depth), hi = MAX_HALL - (across ? hall.width : hall.depth);
+      return fail('Cannot resize that.', `That makes the hall ${r1(size)} m ${across ? 'wide' : 'deep'}; halls are ${MIN_HALL}-${MAX_HALL} m, so metres must be ${r1(lo)} to ${r1(hi)} here.`);
+    }
     const ops = resizeOps(p, side, m);
     if (!ops.length) return fail('Cannot resize that.');
     return applyStep(ops, `Pilot: resize hall`, null, m > 0 ? 'Hall extended.' : 'Hall shortened.');
@@ -937,16 +972,25 @@ async function createBuilding(input: Record<string, unknown>, p: Project): Promi
   if (near && !target) return fail('Not found on the site.', `Nothing called "${near}" on the site. Buildings: ${buildingList(p)}.`);
   const dir = dirOf(input.side), at = pointOf(input.at), rotation = num(input.angle);
   const levels = int(input.levels);
-  // A garage sized for a load takes more decks before the site has to grow.
-  const tries = kind === 'parking' && fit && levels === undefined ? Array.from({ length: MAX_DECKS - PARKING_DECKS + 1 }, (_, k) => PARKING_DECKS + k) : [levels];
-  let made = makeBuilding(p, { kind, name, w: num(input.w), d: num(input.d), levels: tries[0], furnished: input.furnished === true, fit });
-  let spot = siteSpot(p, made.building.doc.hall.width, made.building.doc.hall.depth, { target, dir, at, rotation });
-  for (const L of tries.slice(1)) {
-    if (!spot.grown) break;
-    const next = makeBuilding(p, { kind, name, levels: L, fit });
-    const s2 = siteSpot(p, next.building.doc.hall.width, next.building.doc.hall.depth, { target, dir, at, rotation });
-    made = next; spot = s2;
+  const w = num(input.w), d = num(input.d);
+  let made = makeBuilding(p, { kind, name, w, d, levels, furnished: input.furnished === true, fit });
+  let spot: SiteSpot | undefined;
+  if (kind === 'parking' && fit && levels === undefined && w === undefined && d === undefined) {
+    // A garage sized for a load: the fewest decks whose footprint stays near the size of the site's biggest building
+    // (and fits without growing the site when it can), so 20 jets get one or two full decks, not four with one on the roof.
+    const biggest = Math.max(1200, ...resolvedBuildings(p).map(b => b.doc.hall.width * b.doc.hall.depth));
+    let first: { made: Made; spot: SiteSpot } | undefined;
+    for (let L = 1; L <= MAX_DECKS; L++) {
+      const m = makeBuilding(p, { kind, name, levels: L, fit });
+      const h = m.building.doc.hall;
+      if (h.width * h.depth > 1.5 * biggest && L < MAX_DECKS) continue;
+      const sp = siteSpot(p, h.width, h.depth, { target, dir, at, rotation });
+      first ??= { made: m, spot: sp };
+      if (!sp.grown) { first = { made: m, spot: sp }; break; }
+    }
+    if (first) { made = first.made; spot = first.spot; }
   }
+  spot ??= siteSpot(p, made.building.doc.hall.width, made.building.doc.hall.depth, { target, dir, at, rotation });
   const b: Building = { ...made.building, origin: spot.origin, rotation: spot.rotation };
   if (!await commitOps([...siteOpsFor(p, spot), { t: 'addBuilding', building: b }], `Pilot: add ${b.name}`, null)) return changedUnder();
   showOnSite(b.id);
@@ -1335,7 +1379,10 @@ const SCRIPT = Object.values(import.meta.glob<ScriptModule>('../script/index.ts'
 
 async function runScriptTool(input: Record<string, unknown>): Promise<ExecResult> {
   if (!SCRIPT) return fail('Scripts unavailable.', 'This build has no script runtime; use the other tools.');
-  const mod = await SCRIPT();
+  let mod: ScriptModule;
+  try { mod = await SCRIPT(); } catch (e) {
+    return fail('Scripts unavailable.', `The script runtime did not load (${e instanceof Error ? e.message : String(e)}); use the other tools.`);
+  }
   return mod.runScript({ code: typeof input.code === 'string' ? input.code : '', why: str(input.why) || 'Script' });
 }
 
@@ -1469,7 +1516,8 @@ export async function execute(tool: ToolCall): Promise<ExecResult> {
   try {
     r = await run(tool.name, input);
   } catch (e) {
-    r = fail('That failed.', e instanceof Error ? e.message : String(e));
+    const applied = useStore.getState().project !== before ? 'part of it was applied (see Changes)' : 'nothing was applied';
+    r = fail('That failed.', `${tool.name} stopped on an internal error (${cut(e instanceof Error ? e.message : String(e), 200)}); ${applied}. Try other inputs or another tool.`);
   }
   let summary: string;
   try {

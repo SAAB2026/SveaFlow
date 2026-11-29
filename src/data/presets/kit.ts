@@ -2,6 +2,7 @@ import type {
   Building, BuildingDoc, BuildingKind, Hall, Item, Opening, Project, Site, SiteElement, SiteLocation, Size3, Vec2, Wall, WorkDay, Zone, ZoneKind,
 } from '../../core/types';
 import { rect } from '../../core/geometry';
+import { freshId } from '../ids';
 import { getAsset } from '../../catalog/catalog';
 
 // Small builders shared by the presets. Sizes come from the catalog when the asset is known there, so a
@@ -124,7 +125,7 @@ export function makeProject(o: {
   const active = o.buildings.find(b => b.id === o.active) ?? o.buildings[0];
   const { hall: h, zones, items, flows, underlay } = active.doc;
   return {
-    schema: 'sveaflow/1', id: o.id, name: o.name,
+    schema: 'sveaflow/1', id: freshId(o.id), name: o.name,
     hall: h, zones, items, flows, ...(underlay ? { underlay } : {}),
     library: [], comments: [], proposals: [],
     site: { ...o.site, location: o.location },

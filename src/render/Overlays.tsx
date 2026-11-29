@@ -83,27 +83,48 @@ const HALO_Y = 0.02;
  */
 const HALO: [number, number, number][] = [[0, 0.02, 0.14], [0.1, 0.1, 0.14], [0.1, 0.1, 1], [0.15, 0.15, 1]];
 
-/** Soft rounded ring hugging each footprint, alpha in the vertex colours; one mesh per status. */
-function haloGeometry(items: Item[]) {
+/** Ring triangles (positions, vertex colours) of one item, kept while the item object is unchanged. */
+const haloParts = new WeakMap<Item, { pos: Float32Array; col: Float32Array }>();
+function haloOf(it: Item) {
+  let h = haloParts.get(it);
+  if (h) return h;
   const pos: number[] = [], col: number[] = [];
-  for (const it of items) {
-    const rings = HALO.map(([pad, r, a]) => ({
-      pts: roundRect(0, 0, it.size.w + pad * 2, it.size.d + pad * 2, r, 4).map(v => toPlan(it, v.x, v.y)), a,
-    }));
-    for (let k = 0; k + 1 < rings.length; k++) {
-      const A = rings[k], B = rings[k + 1], n = A.pts.length;
-      for (let i = 0; i < n; i++) {
-        const j = (i + 1) % n, a = A.pts[i], b = A.pts[j], c = B.pts[j], d = B.pts[i];
-        pos.push(a.x, HALO_Y, a.y, b.x, HALO_Y, b.y, c.x, HALO_Y, c.y, a.x, HALO_Y, a.y, c.x, HALO_Y, c.y, d.x, HALO_Y, d.y);
-        col.push(1, 1, 1, A.a, 1, 1, 1, A.a, 1, 1, 1, B.a, 1, 1, 1, A.a, 1, 1, 1, B.a, 1, 1, 1, B.a);
-      }
+  const rings = HALO.map(([pad, r, a]) => ({
+    pts: roundRect(0, 0, it.size.w + pad * 2, it.size.d + pad * 2, r, 4).map(v => toPlan(it, v.x, v.y)), a,
+  }));
+  for (let k = 0; k + 1 < rings.length; k++) {
+    const A = rings[k], B = rings[k + 1], n = A.pts.length;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n, a = A.pts[i], b = A.pts[j], c = B.pts[j], d = B.pts[i];
+      pos.push(a.x, HALO_Y, a.y, b.x, HALO_Y, b.y, c.x, HALO_Y, c.y, a.x, HALO_Y, a.y, c.x, HALO_Y, c.y, d.x, HALO_Y, d.y);
+      col.push(1, 1, 1, A.a, 1, 1, 1, A.a, 1, 1, 1, B.a, 1, 1, 1, A.a, 1, 1, 1, B.a, 1, 1, 1, B.a);
     }
   }
+  h = { pos: new Float32Array(pos), col: new Float32Array(col) };
+  haloParts.set(it, h);
+  return h;
+}
+
+/** Soft rounded ring hugging each footprint, alpha in the vertex colours; one mesh per status. */
+function haloGeometry(items: Item[]) {
+  const parts = items.map(haloOf);
+  const pos = new Float32Array(parts.reduce((n, p) => n + p.pos.length, 0));
+  const col = new Float32Array(parts.reduce((n, p) => n + p.col.length, 0));
+  let a = 0, b = 0;
+  for (const p of parts) { pos.set(p.pos, a); col.set(p.col, b); a += p.pos.length; b += p.col.length; }
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(col, 4));
+  // Bounds from the footprints, not by walking every vertex of the rings.
+  const box = new THREE.Box3();
+  for (const it of items) {
+    const r = Math.hypot(it.size.w, it.size.d) / 2 + HALO[HALO.length - 1][0];
+    box.expandByPoint(tmpA.set(it.position.x - r, HALO_Y, it.position.y - r)).expandByPoint(tmpA.set(it.position.x + r, HALO_Y, it.position.y + r));
+  }
+  g.boundingSphere = box.isEmpty() ? new THREE.Sphere() : box.getBoundingSphere(new THREE.Sphere());
   return g;
 }
+const tmpA = new THREE.Vector3();
 
 function Halos({ items, color, opacity }: { items: Item[]; color: string; opacity: number }) {
   const g = useMemo(() => haloGeometry(items), [items]);

@@ -12,9 +12,10 @@ import AssetThumb from '../render/AssetThumb';
 import ProjectMenu from './ProjectMenu';
 import Outliner, { SiteTile } from './Outliner';
 import { handoff } from './handoff';
+import { outdoorKeywords, parkedGroup } from '../outdoor/assets';
 import s from './Catalog.module.css';
 
-type GroupId = 'suggested' | 'recent' | 'cad' | 'machines' | 'jigs' | 'products' | 'benches' | 'storage' | 'robots' | 'logistics' | SiteGroupId;
+type GroupId = 'suggested' | 'recent' | 'cad' | 'machines' | 'jigs' | 'products' | 'benches' | 'storage' | 'robots' | 'logistics' | SiteGroupId | 'parked';
 const GROUPS: { id: Exclude<GroupId, SiteGroupId | 'suggested' | 'recent'>; name: string }[] = [
   { id: 'cad', name: 'CAD' }, { id: 'machines', name: 'Machines' }, { id: 'jigs', name: 'Jigs' }, { id: 'products', name: 'Aircraft' },
   { id: 'benches', name: 'Benches' }, { id: 'storage', name: 'Storage' }, { id: 'robots', name: 'Robots' },
@@ -58,6 +59,15 @@ function matches(hay: string, query: string) {
   const words = hay.split(/[^a-z0-9]+/).filter(Boolean);
   return query.split(/\s+/).filter(Boolean).every(w =>
     hay.includes(w) || (w.length >= 4 && words.some(h => near(w, h) || (h.length > w.length && near(w, h.slice(0, w.length))))));
+}
+
+/** How closely a name answers the query: 3 every word is a whole word of it, 2 starts one, 1 inside it, 0 elsewhere. */
+function nameRank(name: string, query: string) {
+  const words = name.split(/[^a-z0-9]+/).filter(Boolean);
+  const q = query.split(/\s+/).filter(Boolean);
+  if (q.every(w => words.includes(w))) return 3;
+  if (q.every(w => words.some(h => h.startsWith(w)))) return 2;
+  return q.every(w => name.includes(w)) ? 1 : 0;
 }
 
 const SUGGEST: Record<string, string[]> = {
@@ -104,6 +114,9 @@ export default function Catalog({ rail = true, onRail }: { rail?: boolean; onRai
   const scroller = useRef<HTMLDivElement>(null);
   const hovered = useRef(false);
   const peekTimer = useRef<number>(0);
+  // Previews wait for a real pointer move over the list, so a pointer that was resting where the list appears (after
+  // the start screen's button, or while results change) opens none.
+  const armed = useRef(false);
 
   useEffect(() => {
     const root = document.documentElement.style;
@@ -125,7 +138,7 @@ export default function Catalog({ rail = true, onRail }: { rail?: boolean; onRai
 
   useEffect(() => () => window.clearTimeout(peekTimer.current), []);
   // A row that filtering or switching lists removes cannot fire mouseleave, so drop its preview here.
-  useEffect(() => { window.clearTimeout(peekTimer.current); setPeek(null); }, [q, onSite]);
+  useEffect(() => { window.clearTimeout(peekTimer.current); setPeek(null); armed.current = false; }, [q, onSite]);
 
   // Imported models are stored by asset id; a loaded project gets live URLs for them again.
   useEffect(() => {
@@ -159,14 +172,22 @@ export default function Catalog({ rail = true, onRail }: { rail?: boolean; onRai
   const groups = useMemo(() => {
     const t = fold(q.trim());
     const match = (a: AssetDef, g: string) =>
-      !t || matches(fold(`${a.name} ${a.category} ${g} ${isSiteAsset(a) ? siteKeywords(a) : SEARCH_KEYWORDS[a.id] ?? ''}`), t);
-    if (onSite) return siteGroups().map(g => ({ ...g, items: g.items.filter(a => match(a, g.name)) })).filter(g => g.items.length > 0);
+      !t || matches(fold(`${a.name} ${a.category} ${g} ${isSiteAsset(a) ? siteKeywords(a) : SEARCH_KEYWORDS[a.id] ?? outdoorKeywords(a)}`), t);
+    // While searching, the closest names lead: within each group, and the group holding the best one goes first.
+    const byRank = <G extends { items: AssetDef[] }>(list: G[]): G[] => {
+      if (!t) return list;
+      const r = (a: AssetDef) => nameRank(fold(a.name), t);
+      return list
+        .map(g => ({ ...g, items: [...g.items].sort((a, b) => r(b) - r(a)) }))
+        .sort((a, b) => r(b.items[0]) - r(a.items[0]));
+    };
+    if (onSite) return byRank([...siteGroups(), parkedGroup()].map(g => ({ ...g, items: g.items.filter(a => match(a, g.name)) })).filter(g => g.items.length > 0));
     const seen = new Set<string>();
     const cad = [...CAD_ASSETS, ...library].filter(a => !seen.has(a.id) && !!seen.add(a.id));
-    return GROUPS.map(g => {
+    return byRank(GROUPS.map(g => {
       const pool = g.id === 'cad' ? cad : CATALOG.filter(a => !seen.has(a.id) && GROUP_OF[a.category] === g.id);
       return { ...g, items: pool.filter(a => match(a, g.name)) };
-    }).filter(g => g.items.length > 0);
+    }).filter(g => g.items.length > 0));
   }, [library, q, onSite]);
 
   // Suggested (needs a selection) and Recent sit above the groups; both hide while searching.
@@ -234,6 +255,7 @@ export default function Catalog({ rail = true, onRail }: { rail?: boolean; onRai
   };
 
   const showPeek = (a: AssetDef, el: HTMLElement) => {
+    if (!armed.current) return;
     window.clearTimeout(peekTimer.current);
     const r = el.getBoundingClientRect();
     const top = Math.max(8, Math.min(window.innerHeight - 220, r.top + r.height / 2 - 100));
@@ -304,7 +326,7 @@ export default function Catalog({ rail = true, onRail }: { rail?: boolean; onRai
             {q && <button className={s.clear} onClick={() => { setQ(''); search.current?.focus(); }} aria-label="Clear search"><X size={13} /></button>}
           </label>
 
-          <div className={s.scroll} ref={scroller} onScroll={hidePeek} onPointerEnter={() => setOverList(true)} onPointerLeave={() => setOverList(false)}>
+          <div className={s.scroll} ref={scroller} onScroll={hidePeek} onPointerEnter={() => setOverList(true)} onPointerLeave={() => { setOverList(false); armed.current = false; }}>
             {allGroups.map(g => {
               const open = searching || !closed.has(g.id);
               return (
@@ -327,12 +349,13 @@ export default function Catalog({ rail = true, onRail }: { rail?: boolean; onRai
                         onDragStart={e => onDragStart(e, a)}
                         onDragEnd={e => { if (e.dataTransfer.dropEffect === 'none' && useStore.getState().placing?.id === a.id) set({ placing: null }); }}
                         onMouseEnter={e => showPeek(a, e.currentTarget)}
+                        onPointerMove={e => { if (!armed.current) { armed.current = true; showPeek(a, e.currentTarget); } }}
                         onMouseLeave={hidePeek}
                         aria-pressed={mover ? undefined : placing?.id === a.id}
                       >
                         <span className={s.tile} data-tile><Thumb asset={a} size={36} /></span>
                         <span className={s.name}>{a.name}</span>
-                        {a.category !== ('site' as typeof a.category) && !mover && <span className={s.size} title={SIZE_HINT[size]}>{size}</span>}
+                        {!onSite && <span className={s.size} title={SIZE_HINT[size]}>{size}</span>}
                         {mover && <span className={s.size}>Route</span>}
                       </button>
                     );

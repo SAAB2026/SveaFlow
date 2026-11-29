@@ -17,7 +17,7 @@ export function jarvisApi(): Plugin {
     if (!cached || Date.now() - cached.at > 3000) cached = { at: Date.now(), env: loadEnv(mode, envDir, '') };
     return cached.env;
   };
-  const jarvis = createJarvis({ env });
+  const jarvis = createJarvis({ env, exposeCost: true });
 
   const middleware = (req: IncomingMessage, res: ServerResponse, next: (err?: unknown) => void) => {
     if (!req.url?.startsWith('/api/jarvis/')) return next();

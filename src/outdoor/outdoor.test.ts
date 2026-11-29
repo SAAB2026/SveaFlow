@@ -116,6 +116,12 @@ describe('placing outdoors for the pilot', () => {
     for (const o of objectsOf(project().site)) expect(yards.some(y => pointInPoly(o.position, y))).toBe(true);
   });
 
+  it('stages ground equipment on the hard standing closest to a hangar', () => {
+    const r = placeOutdoor({ asset: 'ground power unit', count: 3, near: 'Maintenance hangar' });
+    expect(r.text).toMatch(/^3 ground power units in Hangar apron\. Room for \d+ more\.$/);
+    expect(placeOutdoor({ asset: 'Container 40 ft', count: 2, area: 'Fuel farm' }).text).toMatch(/^2 containers 40 ft in Fuel farm/);
+  });
+
   it('tells outdoor requests from building ones', () => {
     const p = project();
     expect(wantsOutdoor({ building: 'site' }, p)).toBe(true);

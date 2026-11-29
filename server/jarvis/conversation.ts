@@ -6,19 +6,35 @@ import type { AssistantBlock, BrainMessage, UserBlock } from '../../src/jarvis/c
 
 /** Most messages one request may carry: about twenty spoken requests with a follow-up round each. */
 export const MAX_MESSAGES = 80;
-/** Most characters one request may carry across all blocks; the browser starts a fresh conversation well before this. */
-export const MAX_CONVERSATION_CHARS = 120_000;
-const MAX_TEXT = 24_000;
+/**
+ * Most UTF-8 bytes one request may carry across all blocks. Spend is held at one token per byte (the most a
+ * tokenizer can produce), so this bounds the worst case; the browser starts a fresh conversation at 30 kB.
+ */
+export const MAX_CONVERSATION_BYTES = 48_000;
+const MAX_TEXT = 16_000;
 const MAX_RESULT = 4_000;
-const MAX_SIGNATURE = 40_000;
+const MAX_SIGNATURE = 24_000;
 const MAX_BLOCKS = 64;
 const ID = /^[a-zA-Z0-9_-]{1,100}$/;
 const NAME = /^[a-zA-Z0-9_-]{1,64}$/;
 
-export type Checked = { ok: true; messages: BrainMessage[]; chars: number } | { ok: false; error: string };
+export type Checked = { ok: true; messages: BrainMessage[]; bytes: number } | { ok: false; error: string };
+
+/** UTF-8 length of a string, without encoding it. */
+export function utf8(s: string): number {
+  let n = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c < 0x80) n += 1;
+    else if (c < 0x800) n += 2;
+    else if (c >= 0xd800 && c < 0xdc00 && i + 1 < s.length) { n += 4; i++; }
+    else n += 3;
+  }
+  return n;
+}
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-const str = (v: unknown, max: number, empty = false): v is string => typeof v === 'string' && v.length <= max && (empty || v.trim().length > 0);
+const str = (v: unknown, max: number, empty = false): v is string => typeof v === 'string' && utf8(v) <= max && (empty || v.trim().length > 0);
 
 function userBlock(b: unknown): UserBlock | null {
   if (!isObj(b)) return null;
@@ -47,13 +63,13 @@ function assistantBlock(b: unknown): AssistantBlock | null {
   }
 }
 
-function blockChars(b: UserBlock | AssistantBlock): number {
+function blockBytes(b: UserBlock | AssistantBlock): number {
   switch (b.type) {
-    case 'text': return b.text.length;
-    case 'tool_result': return b.content.length;
-    case 'thinking': return b.thinking.length + b.signature.length;
+    case 'text': return utf8(b.text);
+    case 'tool_result': return utf8(b.content);
+    case 'thinking': return utf8(b.thinking) + b.signature.length;
     case 'redacted_thinking': return b.data.length;
-    case 'tool_use': return b.name.length + JSON.stringify(b.input).length;
+    case 'tool_use': return b.name.length + utf8(JSON.stringify(b.input));
     case 'fallback': return 0;
   }
 }
@@ -61,7 +77,7 @@ function blockChars(b: UserBlock | AssistantBlock): number {
 /**
  * Checks a conversation from the browser: user first and last, roles alternating, only the block types the
  * pilot uses, every tool call answered by a result in the next user message (results first), within the caps.
- * `chars` is what the request's worst-case cost is held against.
+ * `bytes` is what the request's worst-case cost is held against.
  */
 export function checkConversation(raw: unknown): Checked {
   if (!Array.isArray(raw) || !raw.length) return { ok: false, error: 'Missing messages.' };
@@ -69,7 +85,7 @@ export function checkConversation(raw: unknown): Checked {
   const out: BrainMessage[] = [];
   const open = new Set<string>();
   const seen = new Set<string>();
-  let chars = 0;
+  let bytes = 0;
   for (let k = 0; k < raw.length; k++) {
     const m = raw[k];
     const role = k % 2 === 0 ? 'user' : 'assistant';
@@ -82,7 +98,7 @@ export function checkConversation(raw: unknown): Checked {
         // Results answer the calls of the message just before, ahead of any text.
         if (c.type === 'tool_result' && (content.some(x => x.type === 'text') || !open.delete(c.tool_use_id))) return { ok: false, error: 'Unmatched tool result.' };
         content.push(c);
-        chars += blockChars(c);
+        bytes += blockBytes(c);
       }
       if (open.size) return { ok: false, error: 'Tool call without a result.' };
       out.push({ role, content });
@@ -97,14 +113,14 @@ export function checkConversation(raw: unknown): Checked {
           open.add(c.id);
         }
         content.push(c);
-        chars += blockChars(c);
+        bytes += blockBytes(c);
       }
       out.push({ role, content });
     }
-    if (chars > MAX_CONVERSATION_CHARS) return { ok: false, error: 'Conversation too long.' };
+    if (bytes > MAX_CONVERSATION_BYTES) return { ok: false, error: 'Conversation too long.' };
   }
   if (out[out.length - 1].role !== 'user') return { ok: false, error: 'Last message must be the user.' };
-  return { ok: true, messages: out, chars };
+  return { ok: true, messages: out, bytes };
 }
 
 /** The text a model without the conversation needs: the opening reference and layout, then the newest user text. */

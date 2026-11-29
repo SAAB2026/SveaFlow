@@ -40,10 +40,17 @@ export function levelOf(item: Pick<Item, 'elevation'>, hall: Decked): number {
   return Math.min(n - 1, Math.max(0, k));
 }
 
-/** The deck being viewed and edited: the one picked, else the top deck, clamped to the building. */
-export function activeDeck(s: { activeLevel: number | null; project: { hall: Pick<Hall, 'levels'> } }): number {
+/**
+ * The deck being viewed and edited: the one picked, clamped to the building. Until one is picked, the highest deck that
+ * holds anything (a building opens on its contents, the decks above cut away), else the top deck.
+ */
+export function activeDeck(s: { activeLevel: number | null; project: { hall: Decked; items?: Pick<Item, 'elevation'>[] } }): number {
   const n = levelCount(s.project.hall);
-  return s.activeLevel === null ? n - 1 : Math.min(n - 1, Math.max(0, Math.round(s.activeLevel)));
+  if (s.activeLevel !== null) return Math.min(n - 1, Math.max(0, Math.round(s.activeLevel)));
+  if (n === 1 || !s.project.items?.length) return n - 1;
+  let top = -1;
+  for (const i of s.project.items) top = Math.max(top, levelOf(i, s.project.hall));
+  return top;
 }
 
 /**

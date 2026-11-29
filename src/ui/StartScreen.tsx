@@ -12,6 +12,7 @@ import type { Project } from '../core/types';
 import s from './StartScreen.module.css';
 import { useFocusTrap } from './useFocusTrap';
 import { enterView, useSaved } from '../services/autosave';
+import { replaceProject } from './UndoToast';
 
 const clampDim = (v: number) => Math.min(200, Math.max(4, Number.isFinite(v) ? v : 4));
 
@@ -44,7 +45,7 @@ export default function StartScreen() {
 
   useEffect(() => { if (!started) setGone(false); }, [started]);
 
-  const openSample = () => { useStore.getState().load(sampleSite()); useStore.getState().set(enterView('site')); };
+  const openSample = () => replaceProject(sampleSite(), enterView('site'));
   const primary = resume ? () => useStore.getState().set(enterView(resume.view)) : openSample;
   const primaryRef = useRef(primary);
   primaryRef.current = primary;

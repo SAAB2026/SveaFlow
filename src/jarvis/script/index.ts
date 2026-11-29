@@ -195,6 +195,13 @@ export async function runScriptWith(input: ScriptInput, run: Runner, signal: Abo
     const st = useStore.getState();
     st.apply(pl.ops, label);
     if (pl.gone.length) { const gone = new Set(pl.gone); st.select(useStore.getState().selection.filter(id => !gone.has(id))); }
+    // What a run built (or filled elsewhere) is shown and selected on the site, as the building tool does.
+    if (pl.show) {
+      const view = useStore.getState().view;
+      if (pl.built.length && view !== 'site' && view !== 'world') st.set({ view: 'site' });
+      if (pl.built.length || view === 'site' || view === 'world') st.set({ focus: { kind: 'building', id: pl.show, t: Date.now() } });
+      st.select([`b:${pl.show}`]);
+    }
     J().set({ gesture: 'nod' });
     return { ok: true, line, text: result, result, edit: true, ...(partial ? { partial } : {}) };
   } catch (e) {

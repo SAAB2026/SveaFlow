@@ -1,41 +1,35 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { Text } from '@react-three/drei';
-import type { Building } from '../../core/types';
+import type { Building, Item } from '../../core/types';
 import { useStore } from '../../core/store';
 import { rad } from '../../core/geometry';
 import { elevationFor, levelCount } from '../../core/levels';
-import { getAsset } from '../../catalog/catalog';
 import ItemModel from '../ItemModel';
 import { buildDecks } from './decks';
+import { ObjectSet } from '../site/outdoor/OutdoorObjects';
+import { OBJECT_Y } from '../site/outdoor/models';
 
 // A parking building on the site: an open multi-storey car park, decks and ramps in view, every parked car on its deck.
 
 const PLINTH = 0.15;
-/** Above this many vehicles the site shows them as simple blocks. */
+/** Above this many vehicles the site draws them instanced. */
 const MODELS_MAX = 300;
 const noRaycast = () => {};
-const unitBox = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
-const blockMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.55, metalness: 0.15 });
 
-function Blocks({ b }: { b: Building }) {
-  const ref = useRef<THREE.InstancedMesh>(null);
+/** A full garage: identical vehicles share one instanced draw per model part, deck by deck. */
+function Parked({ items }: { items: Item[] }) {
   const library = useStore(s => s.project.library);
-  const items = b.doc.items;
-  useLayoutEffect(() => {
-    const m = ref.current;
-    if (!m) return;
-    const M = new THREE.Matrix4(), q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
-    items.forEach((it, i) => {
-      M.compose(new THREE.Vector3(it.position.x, it.elevation, it.position.y), q.setFromAxisAngle(UP, rad(it.rotation)), new THREE.Vector3(it.size.w, it.size.h, it.size.d));
-      m.setMatrixAt(i, M);
-      m.setColorAt(i, c.set(it.color ?? getAsset(it.assetId, library)?.color ?? '#94a3b8'));
-    });
-    m.instanceMatrix.needsUpdate = true;
-    if (m.instanceColor) m.instanceColor.needsUpdate = true;
-    m.computeBoundingSphere();
-  }, [items, library]);
-  return <instancedMesh key={items.length} ref={ref} args={[unitBox, blockMat, items.length]} raycast={noRaycast} />;
+  const decks = useMemo(() => {
+    const by = new Map<number, Item[]>();
+    for (const it of items) {
+      const y = +it.elevation.toFixed(3);
+      const list = by.get(y);
+      if (list) list.push(it); else by.set(y, [it]);
+    }
+    return [...by];
+  }, [items]);
+  return <>{decks.map(([y, list]) => <ObjectSet key={y} objects={list} library={library} lift={y - OBJECT_Y} />)}</>;
 }
 
 export default function ParkingShell({ b, dark }: { b: Building; dark: boolean }) {
@@ -57,7 +51,7 @@ export default function ParkingShell({ b, dark }: { b: Building; dark: boolean }
       {geo.caps && <mesh geometry={geo.caps} material={material.flat} />}
       {geo.tops && <mesh geometry={geo.tops} material={material.flat} />}
       {geo.marks && <mesh geometry={geo.marks} material={material.marks} raycast={noRaycast} renderOrder={1} />}
-      {items.length > MODELS_MAX ? <Blocks b={b} /> : items.map(it => (
+      {items.length > MODELS_MAX ? <Parked items={items} /> : items.map(it => (
         <group key={it.id} position={[it.position.x, it.elevation, it.position.y]} rotation={[0, rad(it.rotation), 0]}>
           <ItemModel item={it} selected={false} hovered={false} />
         </group>

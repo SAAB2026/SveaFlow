@@ -1,7 +1,8 @@
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { SESSION_RULES, claudeWorstCaseUsd, fallbacksEnabled, resetFallbacks } from './claude.js';
+import { FALLBACK_FACTOR, SESSION_RULES, claudeWorstCaseUsd, fallbacksEnabled, resetFallbacks } from './claude.js';
+import { utf8 } from './conversation.js';
 import { pickTier, readConfig, type Env } from './config.js';
 import { Guards } from './guards.js';
 import { createJarvis, rateKey, type JarvisOptions } from './handlers.js';
@@ -80,7 +81,7 @@ const KEYS: Env = { ANTHROPIC_API_KEY: 'test-anthropic', NEBIUS_API_KEY: 'test-n
 function setup(env: Env, routes: Parameters<typeof mockFetch>[0], extra: Partial<JarvisOptions> = {}) {
   const { f, calls } = mockFetch(routes);
   const logs: string[] = [];
-  const jarvis = createJarvis({ env: () => env, fetch: f, log: l => logs.push(l), ...extra });
+  const jarvis = createJarvis({ env: () => env, fetch: f, log: l => logs.push(l), exposeCost: true, ...extra });
   return { jarvis, calls, logs };
 }
 
@@ -158,11 +159,11 @@ describe('Guards', () => {
     }
     t += 61_000;
     expect(g.take('brain', 'a')).toBe(false);
-    expect(g.takeChars(15, 20)).toBe(true);
-    expect(g.takeChars(10, 20)).toBe(false);
-    g.returnChars(15);
-    expect(g.takeChars(20, 20)).toBe(true);
-    expect(g.hasChars(20)).toBe(false);
+    expect(g.takeChars(15, 20, 'a')).toBe(true);
+    expect(g.takeChars(10, 20, 'a')).toBe(false);
+    g.returnChars(15, 'a');
+    expect(g.takeChars(20, 20, 'a')).toBe(true);
+    expect(g.hasChars(20, 'a')).toBe(false);
   });
 });
 
@@ -255,7 +256,7 @@ describe('POST /api/jarvis/brain', () => {
     const { jarvis, calls, logs } = setup(KEYS, { claude: goodTurn });
     await events(await jarvis.handle(post('brain', { text: 'lay out a full composite line in this hall', state: 'S', context: 'Catalogue: Workbench 2.4x0.9.' }), LOCAL));
     const body = calls[0].body!;
-    expect(body).toMatchObject({ model: 'claude-opus-5-5', speed: 'fast', output_config: { effort: 'low' }, max_tokens: 4000 });
+    expect(body).toMatchObject({ model: 'claude-opus-5-5', speed: 'fast', output_config: { effort: 'low' }, max_tokens: 3000 });
     const content = (body.messages as { content: { text: string; cache_control?: unknown }[] }[])[0].content;
     expect(content[0]).toEqual({ type: 'text', text: 'Catalogue: Workbench 2.4x0.9.', cache_control: HOUR });
     expect(content[1].text).toBe('State summary:\nS\n\nRequest: lay out a full composite line in this hall');
@@ -351,8 +352,9 @@ describe('JARVIS_UNLOCK', () => {
     const remote = { ip: '203.0.113.9', local: false };
     expect((await jarvis.handle(post('brain', { text: 'x' }), remote)).status).toBe(401);
     expect((await jarvis.handle(post('brain', { text: 'x', unlock: 'wrong' }), remote)).status).toBe(401);
-    expect((await jarvis.handle(post('brain', { text: 'x', unlock: 'open-sesame' }), remote)).status).toBe(200);
-    expect((await jarvis.handle(post('brain', { text: 'x' }, { 'x-jarvis-unlock': 'open-sesame' }), remote)).status).toBe(200);
+    const done = async (r: Promise<Response>) => { const res = await r; await res.text(); return res.status; };
+    expect(await done(jarvis.handle(post('brain', { text: 'x', unlock: 'open-sesame' }), remote))).toBe(200);
+    expect(await done(jarvis.handle(post('brain', { text: 'x' }, { 'x-jarvis-unlock': 'open-sesame' }), remote))).toBe(200);
     expect((await jarvis.handle(get('stt-token'), remote)).status).toBe(401);
     expect((await jarvis.handle(get('stt-token', { 'x-jarvis-unlock': 'open-sesame' }), remote)).status).toBe(200);
     expect(await statusOf(jarvis, remote)).toMatchObject({ smart: false, brain: null, locked: true });
@@ -450,10 +452,11 @@ describe('spend and limit hardening', () => {
     const { jarvis } = setup({ ANTHROPIC_API_KEY: 'a', JARVIS_DAILY_CAP_USD: '0.05' }, { claude: async () => { await gate; return goodTurn(); } });
     const first = await jarvis.handle(post('brain', { text: 'x' }), LOCAL);
     expect(first.status).toBe(200);
-    expect((await jarvis.handle(post('brain', { text: 'x' }), LOCAL)).status).toBe(429);
+    const other = { ip: '10.9.9.9', local: true };
+    expect((await jarvis.handle(post('brain', { text: 'x' }), other)).status).toBe(429);
     open();
     expect((await events(first)).at(-1)?.type).toBe('done'); // costs 0.012, under the cap
-    expect((await jarvis.handle(post('brain', { text: 'x' }), LOCAL)).status).toBe(200);
+    expect((await jarvis.handle(post('brain', { text: 'x' }), other)).status).toBe(200);
   });
 
   it('ends a stalled Claude stream with an error at the deadline and releases its hold', async () => {
@@ -518,7 +521,7 @@ describe('spend and limit hardening', () => {
 
   it('caps speech-to-text tokens per day across all callers, and status checks store nothing', () => {
     const g = new Guards(() => Date.UTC(2026, 10, 28, 12));
-    for (let i = 0; i < 1500; i++) expect(g.take('stt', `10.0.${i >> 8}.${i & 255}`)).toBe(true);
+    for (let i = 0; i < 300; i++) expect(g.take('stt', `10.0.${i >> 8}.${i & 255}`)).toBe(true);
     expect(g.take('stt', '192.0.2.1')).toBe(false);
     const fresh = new Guards(() => Date.UTC(2026, 10, 28, 12));
     for (let i = 0; i < 100; i++) fresh.canCall('brain', `198.51.100.${i}`);
@@ -626,38 +629,39 @@ describe('conversation', () => {
     const many: unknown[] = [];
     for (let k = 0; k < 81; k++) many.push(k % 2 === 0 ? asked(`turn ${k}`) : said('Done.'));
     expect((await jarvis.handle(ask(many), LOCAL)).status).toBe(413);
-    const big = asked('x'.repeat(24_000));
-    expect((await jarvis.handle(ask([big, said('Done.'), big, said('Done.'), big, said('Done.'), big, said('Done.'), big, said('Done.'), big]), LOCAL)).status).toBe(413);
-    expect((await jarvis.handle(ask([asked('x'.repeat(24_001))]), LOCAL)).status).toBe(400);
+    const big = asked('x'.repeat(15_000));
+    expect((await jarvis.handle(ask([big, said('Done.'), big, said('Done.'), big, said('Done.'), big]), LOCAL)).status).toBe(413);
+    expect((await jarvis.handle(ask([asked('x'.repeat(16_001))]), LOCAL)).status).toBe(400);
   });
 
   it('holds the worst case of the whole conversation against the daily cap', async () => {
-    const env = { ANTHROPIC_API_KEY: 'a', JARVIS_DAILY_CAP_USD: '0.5' };
+    const small = claudeWorstCaseUsd(utf8(JSON.stringify(opening)), 'quick');
+    const env = { ANTHROPIC_API_KEY: 'a', JARVIS_DAILY_CAP_USD: String(small * 1.5) };
     const gated = () => {
       let open!: () => void;
       const gate = new Promise<void>(r => { open = r; });
       return { open, route: async () => { await gate; return goodTurn(); } };
     };
-    const long = [opening, said('Done.'), asked('y'.repeat(23_000)), said('Done.'), asked('z'.repeat(23_000)), said('Done.'), asked('w'.repeat(23_000)), said('Done.'), asked('v'.repeat(23_000))];
-    expect(claudeWorstCaseUsd(92_000, 'quick')).toBeGreaterThan(0.5);
-    expect(claudeWorstCaseUsd(200, 'quick')).toBeLessThan(0.25);
+    const long = [opening, said('Done.'), asked('y'.repeat(15_000)), said('Done.'), asked('z'.repeat(15_000))];
+    expect(claudeWorstCaseUsd(30_000, 'quick')).toBeGreaterThan(small * 1.5);
+    const two = { ip: '10.0.0.2', local: true };
 
     const a = gated();
     const first = setup(env, { claude: a.route });
     const big = await first.jarvis.handle(ask(long), LOCAL);
     expect(big.status).toBe(200);
-    expect((await first.jarvis.handle(ask([opening]), LOCAL)).status).toBe(429); // the long one in flight could reach the cap
+    expect((await first.jarvis.handle(ask([opening]), two)).status).toBe(429); // the long one in flight could reach the cap
     a.open();
     await events(big);
-    expect((await first.jarvis.handle(ask([opening]), LOCAL)).status).toBe(200);
+    expect((await first.jarvis.handle(ask([opening]), two)).status).toBe(200);
 
     const b = gated();
     const second = setup(env, { claude: b.route });
-    const small = await second.jarvis.handle(ask([opening]), LOCAL);
-    const other = await second.jarvis.handle(ask([opening]), LOCAL);
+    const one = await second.jarvis.handle(ask([opening]), LOCAL);
+    const other = await second.jarvis.handle(ask([opening]), two);
     expect(other.status).toBe(200); // a short one leaves room
     b.open();
-    await Promise.all([events(small), events(other)]);
+    await Promise.all([events(one), events(other)]);
   });
 
   it('answers the budget-spent case with a 429 the browser recognises', async () => {
@@ -700,5 +704,124 @@ describe('conversation', () => {
     await events(await jarvis.handle(ask([opening, fell, asked('Request: next')]), LOCAL));
     expect((calls[0].body?.messages as { content: unknown[] }[])[1].content).toHaveLength(2);
     expect((calls[1].body?.messages as { content: unknown[] }[])[1].content).toEqual([{ type: 'text', text: 'Done.' }]);
+  });
+});
+
+// ---- spend hardening: bytes, calls in flight, per-caller share, fallbacks ----
+
+describe('spend hardening (bytes, concurrency, callers)', () => {
+  it('holds one token per UTF-8 byte the browser sent, and more while refusal fallbacks are on', () => {
+    const ascii = claudeWorstCaseUsd(10_000, 'quick', false);
+    expect(claudeWorstCaseUsd(40_000, 'quick', false)).toBeCloseTo(ascii + 30_000 * 16e-6, 6);
+    expect(claudeWorstCaseUsd(10_000, 'quick', true)).toBeCloseTo(ascii * FALLBACK_FACTOR, 6);
+    expect(utf8('a')).toBe(1);
+    expect(utf8('²')).toBe(2);
+    expect(utf8('€')).toBe(3);
+    expect(utf8('😀')).toBe(4);
+  });
+
+  it('measures the conversation in UTF-8 bytes, so wide characters cannot slip past the cap', async () => {
+    const { jarvis } = setup(KEYS, { claude: goodTurn });
+    const wide = (n: number) => ({ role: 'user', content: [{ type: 'text', text: '😀'.repeat(n) }] });
+    expect((await jarvis.handle(ask([wide(4_100)]), LOCAL)).status).toBe(400); // 16.4 kB in one block
+    const reply = said('Done.');
+    expect((await jarvis.handle(ask([wide(3_900), reply, wide(3_900), reply, wide(3_900), reply, wide(3_900)]), LOCAL)).status).toBe(413);
+    expect((await jarvis.handle(post('brain', { text: 'x', state: '😀'.repeat(12_000), context: '😀'.repeat(12_000) }), LOCAL)).status).toBe(413);
+  });
+
+  it('runs at most three brain calls per instance and one per caller, refused before anything is held', async () => {
+    const gates: (() => void)[] = [];
+    const { jarvis } = setup(KEYS, { claude: async () => { await new Promise<void>(r => gates.push(r)); return goodTurn(); } });
+    const from = (ip: string) => ({ ip, local: true });
+    const a = await jarvis.handle(ask([opening]), from('10.0.0.1'));
+    expect(a.status).toBe(200);
+    const again = await jarvis.handle(ask([opening]), from('10.0.0.1'));
+    expect(again.status).toBe(429);
+    expect(await again.json()).toEqual({ error: 'Busy.' });
+    const b = await jarvis.handle(ask([opening]), from('10.0.0.2'));
+    const c = await jarvis.handle(ask([opening]), from('10.0.0.3'));
+    expect([b.status, c.status]).toEqual([200, 200]);
+    expect((await jarvis.handle(ask([opening]), from('10.0.0.4'))).status).toBe(429);
+    while (gates.length < 3) await new Promise(r => setTimeout(r, 5));
+    for (const g of gates) g();
+    await Promise.all([events(a), events(b), events(c)]);
+    expect((await jarvis.handle(ask([opening]), from('10.0.0.1'))).status).toBe(200);
+  });
+
+  it('refuses a caller past its share of the day while others go on', async () => {
+    const { jarvis } = setup({ ANTHROPIC_API_KEY: 'a', JARVIS_DAILY_CAP_USD: '0.05' }, { claude: goodTurn });
+    const one = { ip: '10.0.0.7', local: true };
+    await events(await jarvis.handle(ask([opening]), one)); // $0.012, past 20% of $0.05
+    const refused = await jarvis.handle(ask([opening]), one);
+    expect(refused.status).toBe(429);
+    expect(await refused.json()).toEqual({ error: 'Daily budget reached.' });
+    expect((await jarvis.handle(ask([opening]), { ip: '10.0.0.8', local: true })).status).toBe(200);
+  });
+
+  it('meters every attempt behind a refusal fallback', async () => {
+    const rescued = () => anthropicStream([
+      start(),
+      ...textBlock(0, ['Done.']),
+      { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: {
+        output_tokens: 100,
+        iterations: [
+          { type: 'message', model: 'claude-opus-5-5', input_tokens: 1000, output_tokens: 50, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, cache_creation: null },
+          { type: 'fallback_message', model: 'claude-opus-5', input_tokens: 1000, output_tokens: 100, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, cache_creation: null },
+        ],
+      } },
+      { type: 'message_stop' },
+    ]);
+    const { jarvis } = setup(KEYS, { claude: rescued });
+    await events(await jarvis.handle(ask([opening]), LOCAL));
+    // (1000 x $8 + 50 x $40) + 1.25 x (1000 x $8 + 100 x $40) per MTok
+    expect(jarvis.guards.spent()).toBeCloseTo(0.01 + 1.25 * 0.012, 6);
+  });
+
+  it('a fallback block in the conversation turns fallbacks off for that request only', async () => {
+    let n = 0;
+    const { jarvis, calls } = setup(KEYS, {
+      claude: () => (n++ === 0 ? Response.json({ type: 'error', error: { type: 'invalid_request_error', message: 'bad fallback block' } }, { status: 400 }) : goodTurn()),
+    });
+    const fell = { role: 'assistant', content: [{ type: 'fallback', from: { model: 'claude-opus-5-5' }, to: { model: 'x' } }, { type: 'text', text: 'Done.' }] };
+    await events(await jarvis.handle(ask([opening, fell, asked('Request: next')]), LOCAL));
+    expect(calls[1].body?.fallbacks).toBeUndefined();
+    expect(fallbacksEnabled()).toBe(true);
+  });
+
+  it('keeps cost and model id out of the browser unless asked for', async () => {
+    const plain = setup(KEYS, { claude: goodTurn }, { exposeCost: false });
+    const ev = await events(await plain.jarvis.handle(ask([opening]), LOCAL));
+    expect(ev.at(-1)).toEqual({ type: 'done', ms: expect.any(Number) });
+    const debug = setup({ ...KEYS, JARVIS_DEBUG_COST: '1' }, { claude: goodTurn }, { exposeCost: false });
+    expect((await events(await debug.jarvis.handle(ask([opening]), LOCAL))).at(-1)).toMatchObject({ model: 'claude-opus-5-5', costUsd: 0.012 });
+  });
+
+  it('checks the kill switch and access code before reading the body, and limits wrong codes', async () => {
+    const off = setup({ ...KEYS, JARVIS_OFF: '1' }, {});
+    expect((await off.jarvis.handle(new Request('http://localhost/api/jarvis/brain', { method: 'POST', body: 'not json' }), LOCAL)).status).toBe(503);
+    const { jarvis } = setup({ ...KEYS, JARVIS_UNLOCK: 'long-secret-code' }, { claude: goodTurn });
+    const remote = { ip: '203.0.113.50', local: false };
+    expect((await jarvis.handle(new Request('http://localhost/api/jarvis/brain', { method: 'POST', headers: { 'x-jarvis-unlock': 'nope' }, body: 'not json' }), remote)).status).toBe(401);
+    for (let i = 0; i < 4; i++) await jarvis.handle(post('brain', { text: 'x' }, { 'x-jarvis-unlock': `guess${i}` }), remote);
+    expect((await jarvis.handle(post('brain', { text: 'x' }, { 'x-jarvis-unlock': 'long-secret-code' }), remote)).status).toBe(429);
+    expect((await jarvis.handle(post('brain', { text: 'x' }, { 'x-jarvis-unlock': 'long-secret-code' }), { ip: '203.0.113.51', local: false })).status).toBe(200);
+  });
+
+  it('keeps per-caller speech budgets and tighter speech-to-text limits', () => {
+    const g = new Guards(() => Date.UTC(2026, 10, 28, 12));
+    expect(g.takeChars(2900, 20_000, 'a')).toBe(true);
+    expect(g.takeChars(200, 20_000, 'a')).toBe(false);
+    expect(g.takeChars(200, 20_000, 'b')).toBe(true);
+    for (let i = 0; i < 6; i++) expect(g.take('stt', 'c')).toBe(true);
+    expect(g.take('stt', 'c')).toBe(false);
+  });
+
+  it('makes room for new callers by dropping the oldest, never wiping everyone', () => {
+    const g = new Guards(() => Date.UTC(2026, 10, 28, 12));
+    for (let i = 0; i < 4990; i++) g.take('tts', `rot-${i}`);
+    for (let i = 0; i < 20; i++) g.take('brain', 'mine');
+    expect(g.take('brain', 'mine')).toBe(false);
+    for (let i = 4990; i < 5100; i++) g.take('tts', `rot-${i}`);
+    expect(g.take('brain', 'mine')).toBe(false); // the oldest callers made room, not this one
   });
 });

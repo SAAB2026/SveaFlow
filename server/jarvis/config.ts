@@ -10,12 +10,13 @@ export const CLAUDE_MODEL = 'claude-opus-5-5';
  * Opus 5.5 fast at low effort 1.4 s / 1.5 s, Sonnet 5.5 1.4 s / 1.9 s, Haiku 5.5 1.6 s / 2.1 s, with Opus the
  * only one that kept replies terse and tool use exact. On planning and analysis prompts medium effort was no
  * better (twice it pointed instead of answering) and slower at p90 (4.2 s against 2.7 s), so both tiers run
- * Opus fast at low effort; the deep tier gets room for long multi-tool plans.
+ * Opus fast at low effort. Live turns at low effort wrote at most ~740 output tokens; the deep tier keeps room for
+ * long multi-tool plans and planning scripts, and the caps bound each call's worst-case cost.
  */
 export type Tier = 'quick' | 'deep';
 export const TIERS: Record<Tier, { model: string; effort: 'low' | 'medium' | 'high'; maxTokens: number }> = {
   quick: { model: CLAUDE_MODEL, effort: 'low', maxTokens: 1500 },
-  deep: { model: CLAUDE_MODEL, effort: 'low', maxTokens: 4000 },
+  deep: { model: CLAUDE_MODEL, effort: 'low', maxTokens: 3000 },
 };
 
 const DEEP = /\b(lay ?out|design|plan (a|the|an|my|out)|set up (a|an|the)|build (a|an|the) (full|whole|complete|new)|full|whole|complete|entire|from scratch|re-?arrange|re-?organi[sz]e|re-?design|optimi[sz]e|improve|better|best|recommend|suggest|advice|analy[sz]e|compare|explain|why|what should|how (can|could|should|do) (i|we)|what if|trade-?off)\b/i;
@@ -47,6 +48,8 @@ export interface JarvisConfig {
   unlock: string | null;
   nebiusBase: string;
   nebiusModel: string;
+  /** JARVIS_DEBUG_COST=1: brain events carry the model id and the cost of each call. */
+  debugCost: boolean;
 }
 
 const str = (v: string | undefined) => (v && v.trim() ? v.trim() : null);
@@ -71,5 +74,6 @@ export function readConfig(env: Env): JarvisConfig {
     unlock: str(env.JARVIS_UNLOCK),
     nebiusBase: (str(env.NEBIUS_BASE_URL) ?? NEBIUS_BASE_URL).replace(/\/+$/, ''),
     nebiusModel: str(env.NEBIUS_MODEL) ?? NEBIUS_MODEL,
+    debugCost: env.JARVIS_DEBUG_COST?.trim() === '1',
   };
 }

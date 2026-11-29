@@ -13,6 +13,7 @@
   font: 600 10px Inter, system-ui, sans-serif; padding: 1px 5px; border-radius: 5px;
   border: 1px solid rgba(15, 23, 42, 0.2); border-bottom-width: 2px; color: inherit;
 }
+:global([data-theme='dark']) .pill kbd { border-color: rgba(255, 255, 255, 0.28); }
 @keyframes in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .pill { animation: none; } }
 :global(body[data-presenting='1']) .pill { display: none; }

@@ -163,3 +163,26 @@ describe('store: fetched facts', () => {
     expect(st().project.name).toBe('Fetched');
   });
 });
+
+describe('store: replacing work brought back from an earlier visit', () => {
+  it('keep makes the replace one undo step even with no history', () => {
+    const restored = st().project;
+    st().replace(sampleSite(), 'Opened Aerostructures plant', true);
+    expect(st().past).toHaveLength(1);
+    st().undo();
+    expect(st().project).toBe(restored);
+  });
+});
+
+describe('store: undoing a new building from inside it', () => {
+  it('lands on the site instead of in another building', async () => {
+    st().load(sampleSite());
+    const { buildingFromTemplate } = await import('../data/templates');
+    const b = { ...buildingFromTemplate('blank', { x: 170, y: 20 }), id: 'b_new' };
+    st().apply([{ t: 'addBuilding', building: b }, { t: 'enterBuilding', id: 'b_new' }], 'Add building');
+    st().set({ view: 'orbit' });
+    st().undo();
+    expect(st().project.buildings.some(x => x.id === 'b_new')).toBe(false);
+    expect(st().view).toBe('site');
+  });
+});

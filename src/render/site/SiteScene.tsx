@@ -8,6 +8,7 @@ import Props from './Props';
 import Buildings from './Buildings';
 import SiteFlows from './SiteFlows';
 import { siteLayout } from './util';
+import OutdoorLayer from './outdoor/OutdoorLayer';
 
 // The compound: ground surfaces, landscaping and props, building shells, and site flows.
 // Lights, background, haze and camera belong to the scene; this only adds geometry (in site coordinates).
@@ -48,6 +49,7 @@ export default function SiteScene() {
       <Props layout={layout} dark={dark} />
       <Buildings buildings={buildings} activeId={activeBuildingId} dark={dark} />
       <SiteFlows routes={routes} />
+      <OutdoorLayer />
     </group>
   );
 }

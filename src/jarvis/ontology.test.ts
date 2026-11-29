@@ -74,6 +74,11 @@ group('findAsset', () => {
     expect(findAsset('racks')?.category).toBe('storage');
     expect(findAsset('zzz')).toBeUndefined();
   });
+
+  it('puts a whole word of the name before a name that only contains it', () => {
+    expect(findAsset('cars')?.id).toBe('car');
+    expect(findAsset('vans')?.id).toBe('van');
+  });
 });
 
 group('rules', () => {

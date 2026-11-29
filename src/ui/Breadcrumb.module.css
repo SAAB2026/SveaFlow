@@ -7,10 +7,13 @@
 }
 .pill { height: var(--h-control, 36px); margin: 0; padding: 0 3px; list-style: none; gap: 0; min-width: 0; pointer-events: auto; }
 .li { position: relative; display: flex; align-items: center; min-width: 0; }
-.li:first-child { flex: none; }
 /* Narrow screens: "Site" never shortens; the room name gives way first, then the building name. */
-.li:nth-child(2) { flex: none; }
-.li:nth-child(4) { flex-shrink: 100; }
+.fixed { flex: none; }
+.room { flex-shrink: 100; }
+/* The project menu joins the pill only while the library, its usual home, is hidden. */
+.project { display: none; padding-left: 2px; }
+:global(.app[data-rail='closed']) .project { display: flex; }
+.bar { width: 1px; height: 18px; margin: 0 4px 0 5px; background: var(--line); }
 .enter { animation: crumbIn var(--med, 220ms) var(--ease, ease-out); }
 .sep { flex: none; color: var(--muted); opacity: .55; margin: 0 -1px; }
 
@@ -51,6 +54,7 @@
 @keyframes labelIn { from { opacity: 0; transform: translateY(4px); } }
 
 @media (max-width: 760px) {
+  :global(.app[data-rail='closed']) .project { display: none; }
   .root { top: 108px; left: 10px; max-width: calc(100vw - 20px); }
   .hint { display: none; }
   .label { max-width: 110px; }

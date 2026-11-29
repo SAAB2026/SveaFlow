@@ -187,11 +187,18 @@ export const HOW_MANY = 'How many?';
 let limitOn: string | null = null;
 const utcDay = () => new Date().toISOString().slice(0, 10);
 
+/** Suggestions that would replace the whole project ("Load Airfield"): never offered as a one-click way out. */
+const REPLACES = /^(load|open presets?|new project|import)\b/i;
+
+/** The suggestions safe to offer after a miss: nothing that replaces the project. */
+export const offers = (suggestions: string[]) => suggestions.filter(x => !REPLACES.test(x.trim()));
+
 async function none(id: number, suggestions: string[], t0: number, line = quiet ? 'Try again.' : 'Say again.') {
   if (id !== seq) return;
   J().set({ route: 'none', gesture: 'shake' });
   lat({ total: now() - t0 });
-  await finish(id, line, suggestions.length ? `${line} Try: ${suggestions.join(' · ')}` : undefined);
+  const offer = offers(suggestions);
+  await finish(id, line, offer.length ? `${line} Try: ${offer.join(' · ')}` : undefined);
 }
 
 function suggestionsFor(text: string): string[] {
@@ -283,6 +290,10 @@ const LOOKS = new Set(['inspect', 'script', 'building', 'zone', 'hall', 'flow'])
 const builds = (name: string, input: Record<string, unknown>) => LOOKS.has(name) || (name === 'app' && input.action === 'new_building');
 /** The request asks something ("... and tell me which roof is best"): it wants words, not only actions. */
 const ASKS = /\?|\b(tell me|explain|what|which|why|how|who|when|is there|are there|is it|are they)\b/i;
+/** The request wants many of something ("fill the warehouse with racks", "a thousand pallets"). */
+const MANY = /\b(fill|full|all|every|many|lots|dozens?|hundreds?|thousands?|millions?|billions?|max(imum)?|pack)\b/i;
+/** The request asks to fix or improve: after acting, the model checks that it worked. */
+const FIXES = /\b(fix|improve|better|optimi[sz]e|sort out|solve|resolve)\b/i;
 /** What a tool did, for the model. */
 const resultText = (r: ExecResult) => r.result?.trim() || r.text || r.line;
 
@@ -322,19 +333,11 @@ async function brain(id: number, text: string, t0: number, from = useStore.getSt
   let first = false, n = 0, tools = 0, actMs = 0, removals = 0, history = false;
   let error: string | null = null;
   let unreachable = false;
+  /** The model's spoken answer: only words from a round without tool calls (words beside calls are its notes). */
   const spoken: string[] = [];
-  /** Every line said in this request, the model's and the confirmations, in order: the reply on screen. */
-  const said: string[] = [];
   const speech: Promise<void>[] = [];
-  const sayLine = (line: string, extra = '') => {
-    said.push(line);
-    speech.push(say(line).catch(() => {}));
-    J().set({ reply: [...said, extra].filter(Boolean).join(' ') });
-  };
   const results: ExecResult[] = [];
   let lastRound: ExecResult[] = [];
-  /** How many results the user has already heard about, from the model's words or a confirmation. */
-  let heard = 0;
   let open: string | null = null;
   const hasCorridor = () => useStore.getState().project.zones.some(z => z.kind === 'corridor');
 
@@ -355,7 +358,9 @@ async function brain(id: number, text: string, t0: number, from = useStore.getSt
     let queue: Promise<void> = Promise.resolve();
     const ran = new Map<string, ExecResult>();
     let answer: { content: AssistantBlock[]; stop: string | null } | null = null;
-    let talked = false;
+    /** This round's words, held until the round shows whether they answer or only accompany calls. */
+    let words: string[] = [];
+    let acted = false;
 
     const onEvent = (ev: BrainEvent) => {
       if (id !== seq) return;
@@ -372,6 +377,8 @@ async function brain(id: number, text: string, t0: number, from = useStore.getSt
           const prev = open ? J().steps.find(x => x.id === open) : undefined;
           const sid = prev && prev.text === why ? prev.id : `t${id}-${ev.id}`;
           if (sid === open) open = null; else { close(); J().step({ id: sid, text: why, status: 'doing' }); }
+          acted = true;
+          words = [];
           queue = queue.then(async () => {
             if (id !== seq) return;
             J().set({ phase: 'acting' });
@@ -390,13 +397,8 @@ async function brain(id: number, text: string, t0: number, from = useStore.getSt
           queue = queue.then(() => {
             // Plain words only: no markdown emphasis or code marks in speech or captions.
             const line = ev.text.replace(/\*\*|__|`/g, '').replace(/^\s*[-*]\s+/, '').trim();
-            if (id !== seq || !line) return;
-            close();
-            spoken.push(line);
-            talked = true;
-            heard = results.length + ran.size;
-            J().set({ phase: 'speaking' });
-            sayLine(line);
+            if (id !== seq || !line || acted) return;
+            words.push(line);
           });
           break;
         case 'turn':
@@ -420,7 +422,8 @@ async function brain(id: number, text: string, t0: number, from = useStore.getSt
         else {
           error = e instanceof Error ? e.message : String(e);
           if (e instanceof BrainHttpError) {
-            if ([402, 403, 429, 503].includes(e.status)) J().set({ smart: false });
+            // A busy server is a moment, not an outage: the brain stays on.
+            if ([402, 403, 429, 503].includes(e.status) && e.message !== 'Busy.') J().set({ smart: false });
             if (e.status === 429 && /budget/i.test(e.message)) { limitOn = utcDay(); J().set({ limit: true }); }
           } else unreachable = !first; // the request never reached the server: no network
         }
@@ -442,6 +445,14 @@ async function brain(id: number, text: string, t0: number, from = useStore.getSt
       continue;
     }
     const got = answer as { content: AssistantBlock[]; stop: string | null } | null;
+    if (words.length && (got ? !toolCalls(got.content).length : !acted)) {
+      // A round of words alone is the answer: say it.
+      close();
+      spoken.push(...words);
+      J().set({ phase: 'speaking' });
+      for (const w of words) speech.push(say(w).catch(() => {}));
+      J().set({ reply: spoken.join(' ') });
+    }
     if (!got || !conv.commit(message, got.content)) {
       conv.drop(message);
       // What ran in a round the model never finished goes into the next request as something the app did.
@@ -456,21 +467,21 @@ async function brain(id: number, text: string, t0: number, from = useStore.getSt
       const r = ran.get(call.id);
       return r ? toolResult(call.id, r.ok, resultText(r)) : toolResult(call.id, false, 'Not run: the input did not match the tool.');
     });
-    // The model looks at the results now when something failed or only partly worked, when it read or built
-    // something it works on next, when it talked alongside its calls (it is mid-plan), or when the request also
-    // asked something it has not answered yet. Otherwise everything asked is done, and the results wait for the
-    // next request instead of costing a round now.
-    const failed = calls.some(call => { const r = ran.get(call.id); return !r || !r.ok || r.partial; });
+    // The model looks at the results now when something failed or fell short (also a single placement for a
+    // request to fill or place many), when it read or built something it works on next, when it wrote notes beside
+    // its calls (it is mid-plan), when the request asked something not yet answered, or after the first round of a
+    // request to fix or improve. Otherwise everything asked is done, and the results wait for the next request
+    // instead of costing a round now.
+    const failed = calls.some(call => {
+      const r = ran.get(call.id);
+      return !r || !r.ok || r.partial || (call.name === 'place' && MANY.test(text) && !(Number(call.input.count) > 1) && call.input.arrange !== 'fill');
+    });
     const unanswered = ASKS.test(text) && !spoken.length;
-    const look = failed || unanswered || got.stop === 'max_tokens' || got.content.some(b => b.type === 'text') || calls.some(call => builds(call.name, call.input));
+    const check = round === 1 && FIXES.test(text);
+    const look = failed || unanswered || check || got.stop === 'max_tokens' || got.content.some(b => b.type === 'text') || calls.some(call => builds(call.name, call.input));
     if (!look || round === MAX_ROUNDS) {
       conv.pending = answers;
       break;
-    }
-    if (!failed && !talked && results.length > heard) {
-      // All went well: say so now rather than after the next round.
-      sayLine(confirmTools(results.slice(heard), hasCorridor()));
-      heard = results.length;
     }
     J().set({ phase: 'thinking', gesture: 'think' });
     state = snapshot();
@@ -503,17 +514,17 @@ async function brain(id: number, text: string, t0: number, from = useStore.getSt
   }
 
   const t = now();
-  // Tool turns usually end without words from the model: confirm what the user has not heard about yet,
-  // keeping only the failures the last round left standing.
-  const fresh = results.slice(heard);
-  const outcome = [...fresh.filter(r => r.ok), ...lastRound.filter(r => !r.ok && fresh.includes(r))];
-  if (outcome.length) {
+  if (!spoken.length) {
+    // Tool turns usually end without words from the model: one confirmation for the whole request, from what
+    // the tools did, keeping only the failures the last round left standing.
+    const outcome = [...results.filter(r => r.ok), ...lastRound.filter(r => !r.ok)];
     const line = confirmTools(outcome, hasCorridor());
     const why = outcome.find(r => !r.ok)?.text;
     J().set({ phase: 'speaking' });
-    sayLine(line, why && why !== line ? why : '');
+    speech.push(say(line).catch(() => {}));
+    J().set({ reply: why && why !== line ? `${line} ${why}` : line });
+    if (!outcome.some(r => !r.ok)) J().set({ gesture: 'nod' });
   }
-  if (tools && !outcome.some(r => !r.ok) && !spoken.length) J().set({ gesture: 'nod' });
   await Promise.all(speech);
   const left = HOLD_MS - (now() - t);
   if (left > 0) await wait(left);

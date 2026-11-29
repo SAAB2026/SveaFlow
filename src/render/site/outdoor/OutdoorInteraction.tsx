@@ -8,10 +8,10 @@ import { bounds, footprint } from '../../../core/geometry';
 import { isSiteAsset } from '../../../catalog/siteCatalog';
 import { kindOf, outdoorAsset, spacingOf } from '../../../outdoor/assets';
 import { BLOCKER_TEXT, checker } from '../../../outdoor/checks';
-import { makeObject, nextTags, objectsOf, prefixFor } from '../../../outdoor/objects';
+import { makeBatch, makeObject, objectsOf } from '../../../outdoor/objects';
 import { baySlots, standSlots, type Slot } from '../../../outdoor/layout';
 import { ACCENT, CarryShadow, FootPlate, RotateHint, WARN, tag, type Plate } from '../../fx/Hints';
-import { clearHand, fx, hand, reducedMotion, ringFx, shakeFx, toast, usePlaceFx } from '../../fx/state';
+import { clearHand, fx, hand, reducedMotion, ringFx, shakeFx, usePlaceFx } from '../../fx/state';
 import * as sfx from '../../../ui/sfx';
 import { ObjectSet } from './OutdoorObjects';
 import { rayHit } from './models';
@@ -60,7 +60,7 @@ function buildingRoots(scene: THREE.Object3D): THREE.Object3D[] {
   return out;
 }
 
-interface Ghost { slots: Slot[]; bad: boolean[]; issue: string | null; tip: Vec2 }
+interface Ghost { slots: Slot[]; bad: boolean[]; issue: string | null }
 interface Carry { ids: Id[]; base: SiteObject[]; start: Vec2; centre: Vec2; delta: Vec2; turn: number; issue: string | null }
 type Drag = { cx: number; cy: number; active: boolean; pointerId: number; alt: boolean } & (
   | { kind: 'object'; id: Id; shift: boolean }
@@ -175,7 +175,7 @@ export default function OutdoorInteraction({ onCarry }: { onCarry: (ids: Readonl
     const s = snap(p, alt);
     const b = checkFor(useStore.getState().project, a).issue(footprint({ ...s, size: a.size }));
     cursor(b ? 'not-allowed' : 'copy');
-    setGhost({ slots: [s], bad: [!!b], issue: b ? BLOCKER_TEXT[b] : null, tip: s.position });
+    setGhost({ slots: [s], bad: [!!b], issue: b ? BLOCKER_TEXT[b] : null });
   };
 
   /** A row from the press point along the drag's main axis, spaced like the planner spaces them. */
@@ -205,7 +205,7 @@ export default function OutdoorInteraction({ onCarry }: { onCarry: (ids: Readonl
     if (ghostRef.current && ghostRef.current.slots.length !== n) sfx.snap();
     const ok = bad.filter(x => !x).length;
     cursor(ok ? 'copy' : 'not-allowed');
-    setGhost({ slots, bad, issue: ok ? null : 'Nothing fits', tip: p });
+    setGhost({ slots, bad, issue: null });
   };
 
   /** Drop the free spots of the ghost as one undo step. */
@@ -216,13 +216,11 @@ export default function OutdoorInteraction({ onCarry }: { onCarry: (ids: Readonl
     if (!good.length) {
       sfx.invalid();
       shakeFx();
-      if (g.slots.length > 1) toast('Nothing fits along that row');
       if (lastPt.current) updateGhost(lastPt.current.p, lastPt.current.alt);
       return;
     }
     const s = useStore.getState(), objs = objectsOf(s.project.site);
-    const tags = nextTags(objs, prefixFor(a), good.length);
-    const made = good.map((x, i) => makeObject(a, x.position, x.rotation, tags[i]));
+    const made = makeBatch(a, good, objs);
     s.apply({ t: 'setSite', site: { ...s.project.site, objects: [...objs, ...made] } }, made.length > 1 ? `Place ${made.length} × ${a.name}` : `Place ${a.name}`);
     s.select(made.map(o => keyOf(o.id)));
     const b = bounds(made.flatMap(o => footprint(o)));
@@ -511,7 +509,7 @@ export default function OutdoorInteraction({ onCarry }: { onCarry: (ids: Readonl
   return (
     <>
       {asset && ghost && ghostObjs.length > 0 && (() => {
-        const rg = ring(ghostObjs), ok = ghost.bad.filter(b => !b).length;
+        const rg = ring(ghostObjs);
         return (
           <>
             <group ref={shakeRef}>
@@ -522,11 +520,6 @@ export default function OutdoorInteraction({ onCarry }: { onCarry: (ids: Readonl
             {ghost.issue && ghostObjs.length === 1 && (
               <Html position={[rg.x, asset.size.h + 1, rg.y]} center style={{ pointerEvents: 'none' }} zIndexRange={[20, 0]}>
                 <div style={tag(WARN)}>{ghost.issue}</div>
-              </Html>
-            )}
-            {ghostObjs.length > 1 && (
-              <Html position={[ghost.tip.x, 0.1, ghost.tip.y]} style={{ pointerEvents: 'none' }} zIndexRange={[20, 0]}>
-                <div style={{ ...tag(ok ? ACCENT : WARN), transform: 'translate(14px, -30px)' }}>{ok ? `×${ok}` : "Won't fit"}</div>
               </Html>
             )}
           </>

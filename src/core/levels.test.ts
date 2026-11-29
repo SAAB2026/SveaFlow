@@ -60,6 +60,16 @@ describe('deck counts and heights', () => {
     expect(at(-1)).toBe(0);
     expect(at(null, hall())).toBe(0);
   });
+
+  it('opens on the highest deck that holds anything', () => {
+    const at = (items: { elevation: number }[], activeLevel: number | null = null) => activeDeck({ activeLevel, project: { hall: garage, items } });
+    expect(at([{ elevation: 0 }])).toBe(0);
+    expect(at([{ elevation: 0 }, { elevation: elevationFor(2, garage) }])).toBe(2);
+    expect(at([])).toBe(4);
+    expect(at([{ elevation: 0 }], 3)).toBe(3);
+    const t = templateDoc('parking');
+    expect(activeDeck({ activeLevel: null, project: { hall: t.hall, items: t.items } })).toBe(0);
+  });
 });
 
 describe('deck frame', () => {

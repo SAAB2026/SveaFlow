@@ -54,10 +54,14 @@ export default function ScoreBadge() {
   // Count the number towards the new score.
   const [shown, setShown] = useState(score.score);
   const shownRef = useRef(score.score);
+  const wasEmpty = useRef(score.empty);
   useEffect(() => {
     const from = shownRef.current, to = score.score;
+    // The first item placed shows its score at once rather than counting from the empty hall's.
+    const fresh = wasEmpty.current;
+    wasEmpty.current = score.empty;
     if (from === to) return;
-    if (reduced()) { shownRef.current = to; setShown(to); return; }
+    if (reduced() || fresh || score.empty) { shownRef.current = to; setShown(to); return; }
     const t0 = performance.now();
     let raf = 0;
     const step = (now: number) => {
@@ -69,7 +73,7 @@ export default function ScoreBadge() {
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [score.score]);
+  }, [score.score, score.empty]);
 
   // Float a delta with the reason when the score moves within the same project.
   const [pop, setPop] = useState<Pop | null>(null);
@@ -79,7 +83,7 @@ export default function ScoreBadge() {
   useEffect(() => {
     const last = prev.current;
     prev.current = { id: committed.id, score };
-    if (!last || last.id !== committed.id || last.score.score === score.score) return;
+    if (!last || last.id !== committed.id || last.score.score === score.score || last.score.empty || score.empty) return;
     const delta = score.score - last.score.score;
     const reason = scoreReason(last.score, score);
     setPop({ id: performance.now(), delta });
@@ -107,6 +111,8 @@ export default function ScoreBadge() {
   }, [open]);
 
   const colour = tone(score.score);
+  // Nothing placed yet: a neutral ring, no number, no marks to read as a verdict.
+  const empty = score.empty;
 
   return (
     <div ref={root} className={`${s.root} ${open ? s.open : ''}`}>
@@ -115,18 +121,20 @@ export default function ScoreBadge() {
         className={s.pill}
         aria-expanded={open}
         aria-haspopup="dialog"
-        aria-label={`Layout score ${score.score} of 100`}
+        aria-label={empty ? 'Layout score, nothing placed yet' : `Layout score ${score.score} of 100`}
         onClick={() => setOpen(o => !o)}
       >
         <span className={s.ring} aria-hidden>
           <svg viewBox="0 0 32 32" width="32" height="32">
             <circle className={s.track} cx="16" cy="16" r={R} fill="none" strokeWidth="3" />
-            <circle
-              className={s.arc} cx="16" cy="16" r={R} fill="none" strokeWidth="3"
-              stroke={colour} strokeDasharray={CIRC} strokeDashoffset={CIRC * (1 - score.score / 100)}
-            />
+            {!empty && (
+              <circle
+                className={s.arc} cx="16" cy="16" r={R} fill="none" strokeWidth="3"
+                stroke={colour} strokeDasharray={CIRC} strokeDashoffset={CIRC * (1 - score.score / 100)}
+              />
+            )}
           </svg>
-          <span className={s.num}>{shown}</span>
+          <span className={`${s.num} ${empty ? s.none : ''}`}>{empty ? '–' : shown}</span>
         </span>
         <span className={s.label}>Score</span>
         <ChevronDown className={s.chev} size={14} strokeWidth={2} aria-hidden />
@@ -146,7 +154,7 @@ export default function ScoreBadge() {
             <b>Layout score</b>
             <CloseButton onClick={() => { setOpen(false); button.current?.focus(); }} />
           </div>
-          <ul className={s.parts}>
+          {empty ? <p className={s.empty}>Place equipment to score the layout</p> : <ul className={s.parts}>
             {score.parts.map(p => {
               const row = ROW[p.key];
               if (!row) return null;
@@ -163,7 +171,7 @@ export default function ScoreBadge() {
                 </li>
               );
             })}
-          </ul>
+          </ul>}
           {bn && (
             <button className={s.bn} onClick={() => { select([bn.item.id]); setOpen(false); }}>
               <span className={s.bnKey}>Busiest</span>

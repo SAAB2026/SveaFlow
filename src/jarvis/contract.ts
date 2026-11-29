@@ -172,7 +172,8 @@ export type BrainEvent =
   | { type: 'say'; text: string }
   /** The model's whole answer for this round, sent once it is complete; the browser appends it to the conversation. */
   | { type: 'turn'; content: AssistantBlock[]; stop: string | null }
-  | { type: 'done'; ms: number; model: string; costUsd?: number }
+  /** `model` and `costUsd` (this call's cost) only from a development or cost-debug server. */
+  | { type: 'done'; ms: number; model?: string; costUsd?: number }
   | { type: 'error'; message: string };
 
 export const JARVIS_UNLOCK_KEY = 'sveaflow.jarvis.unlock';

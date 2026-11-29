@@ -38,6 +38,8 @@ export interface Plan {
   gone: Id[];
   /** Middle of the changes in the open building, for the pilot's hand. */
   focus: Vec2 | null;
+  /** The building to show on the site afterwards: the last one built, else another building that changed. */
+  show: Id | null;
 }
 
 const EPS = 1e-6;
@@ -387,5 +389,6 @@ export function plan(p: Project, input: Intents): Plan {
     ? { x: spots.reduce((s, v) => s + v.x, 0) / spots.length, y: spots.reduce((s, v) => s + v.y, 0) / spots.length }
     : null;
   const gone = [...docs.values()].flatMap(d => [...d.removes]);
-  return { ops, built, refused, placed, moved, removed, zones, rejected: [...rejected.values()], grown, gone, focus };
+  const show = built.at(-1)?.id ?? edited.find(d => d.id !== p.activeBuildingId)?.id ?? null;
+  return { ops, built, refused, placed, moved, removed, zones, rejected: [...rejected.values()], grown, gone, focus, show };
 }

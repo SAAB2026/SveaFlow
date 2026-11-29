@@ -13,8 +13,8 @@ import { noRaycast, useMapState } from './frame';
 
 const MAX_TILES = 9;
 const PALETTE = {
-  light: { land: '#ebebe8', green: '#dde6d3', water: '#c6d3df', paved: '#dcdcd8', building: '#d6d6d2', rail: '#c2c2be', road: '#ffffff' },
-  dark: { land: '#2a2e35', green: '#2c3830', water: '#1d2633', paved: '#353a41', building: '#383c44', rail: '#4a4f57', road: '#4d535d' },
+  light: { land: '#e0e0da', green: '#cddbc0', water: '#9fbedb', paved: '#cfcfc9', building: '#bdbdb6', rail: '#a8a8a2', road: '#ffffff' },
+  dark: { land: '#262a31', green: '#29392e', water: '#1a2c45', paved: '#373c44', building: '#40454e', rail: '#575d66', road: '#5b626d' },
 };
 type Palette = typeof PALETTE.light;
 const GREEN = new Set(['grass', 'wood', 'wetland']);
@@ -156,7 +156,7 @@ export default function MapGround({ loc, W, D, day = 1 }: { loc: SiteLocation; W
   const geo = useMemo(() => new THREE.PlaneGeometry(area.size, area.size).rotateX(-Math.PI / 2), [area]);
   useEffect(() => () => geo.dispose(), [geo]);
   const mat = useMemo(() => new THREE.MeshBasicMaterial({
-    transparent: true, opacity: 0.32, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+    transparent: true, opacity: 0.6, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
   }), []);
   useEffect(() => () => mat.dispose(), [mat]);
 

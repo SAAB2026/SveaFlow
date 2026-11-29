@@ -103,7 +103,7 @@ describe('autosave', () => {
     st().load(sampleSite());
     await settle();
     expect(st().project).not.toBe(boot);
-    expect(st().project.id).toBe(sampleSite().id);
+    expect(st().project.name).toBe('Aerostructures plant');
     expect(st().started).toBe(false);
   });
 
@@ -129,5 +129,28 @@ describe('autosave', () => {
     st().apply({ t: 'addItems', items: [mk('x2')] });
     await flushSave();
     expect(unsavedWork()).toBe(false);
+  });
+});
+
+describe('autosave: starting fresh never overwrites saved work', () => {
+  it('keeps the continued project when a new copy of the same sample is started and edited', async () => {
+    const m = memory();
+    const mine = sampleSite();
+    mine.items = mine.items.filter(i => i.id !== 'it_m1');
+    await m.storage.repo.save(mine);
+    await m.storage.writeSession({ id: mine.id, view: 'site' });
+    stop = startAutosave({ storage: m.storage, reload: false, boot: st().project });
+    await settle();
+    expect(st().project.id).toBe(mine.id);
+    // "Start building" on the start screen: a fresh sample, then an edit in it.
+    st().replace(sampleSite(), 'Opened Aerostructures plant', true);
+    st().apply({ t: 'addItems', items: [mk('x1')] });
+    await flushSave();
+    expect(st().project.id).not.toBe(mine.id);
+    expect(m.projects.get(mine.id)!.items.some(i => i.id === 'it_m1')).toBe(false);
+    expect(m.projects.get(st().project.id)!.items.some(i => i.id === 'x1')).toBe(true);
+    // The work brought back is one undo away.
+    st().undo(); st().undo();
+    expect(st().project.id).toBe(mine.id);
   });
 });

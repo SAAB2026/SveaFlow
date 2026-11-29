@@ -105,7 +105,7 @@ interface State {
   sidebarTab: 'library' | 'hall';
   focus: { kind: 'zone' | 'item' | 'building' | 'hall' | 'pose'; id?: string; t: number; pose?: { position: [number, number, number]; target: [number, number, number] } } | null; // camera target request
   muted: boolean;
-  /** Deck shown and edited in a multi-deck building (null: the top deck). A view setting, outside history and files. */
+  /** Deck shown and edited in a multi-deck building (null: the highest deck with contents). A view setting, outside history and files. */
   activeLevel: number | null;
 
   /**
@@ -123,8 +123,11 @@ interface State {
   undo: () => void;
   redo: () => void;
   load: (p: Project) => void;
-  /** Open another project. When the current one has history, one undo step brings it back (with its own history). */
-  replace: (p: Project, label: string) => void;
+  /**
+   * Open another project. When the current one has history (or `keep`: work brought back from an earlier visit), one undo
+   * step brings it back with its own history.
+   */
+  replace: (p: Project, label: string, keep?: boolean) => void;
   /**
    * Add facts fetched from outside (a site's climate) to the project and to every history step, without an undo step,
    * so undo and redo neither remove nor repeat them. `fn` returns its argument unchanged where it does not apply.
@@ -136,9 +139,14 @@ interface State {
 
 const run = (p: Project, ops: Op | Op[]) => (Array.isArray(ops) ? ops : [ops]).reduce(applyOp, p);
 
-/** A history step taken in another building: drop what was picked there and frame the building it lands in. */
+/**
+ * A history step taken in another building: drop what was picked there and frame the building it lands in. When the step
+ * takes away the building you are standing in (undoing a new building), land on the site instead.
+ */
 function landing(s: State, to: Project): Partial<State> {
   if (to.activeBuildingId === s.project.activeBuildingId) return {};
+  const inside = s.view === 'plan' || s.view === 'orbit' || s.view === 'walk';
+  if (inside && !to.buildings.some(b => b.id === s.project.activeBuildingId)) return { selection: [], hover: null, placing: null, view: 'site', focus: null };
   return { selection: [], hover: null, ...(s.view === 'plan' || s.view === 'orbit' ? { focus: { kind: 'hall', t: Date.now() } } : {}) };
 }
 
@@ -201,9 +209,9 @@ export const useStore = create<State>((set, get) => ({
     for (let i = 0; i < Math.abs(n); i++) (n < 0 ? st.undo : st.redo)();
   },
   load: (p) => set({ project: p, past: [], future: [], pastLabels: [], futureLabels: [], selection: [], ghost: null }),
-  replace: (p, label) => {
+  replace: (p, label, keep = false) => {
     const s = get();
-    if (!s.past.length) return s.load(p);
+    if (!s.past.length && !keep) return s.load(p);
     set({
       project: p, past: [...s.past, s.project].slice(-200), pastLabels: [...s.pastLabels, label].slice(-200),
       future: [], futureLabels: [], gestureBase: null, selection: [], ghost: null,

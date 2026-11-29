@@ -27,6 +27,24 @@ export interface ClaudeResult { model: string; stopReason: string | null; conten
 type Speed = 'fast' | 'standard';
 type StreamEvent = Anthropic.MessageStreamEvent | Anthropic.Beta.BetaRawMessageStreamEvent;
 interface Usage { input: number; write5m: number; write1h: number; cacheRead: number; output: number }
+interface RawCounts {
+  input_tokens?: number | null; cache_creation_input_tokens?: number | null; cache_read_input_tokens?: number | null; output_tokens?: number | null;
+  cache_creation?: { ephemeral_5m_input_tokens?: number; ephemeral_1h_input_tokens?: number } | null;
+}
+/** Usage as the API reports it; `iterations` lists every attempt when a refusal fallback ran. */
+interface RawUsage extends RawCounts { iterations?: (RawCounts & { model?: string | null })[] | null }
+
+/** Copies the counts the API sent; without the split by lifetime every write is counted at the dearer one-hour rate. */
+function fill(usage: Usage, u: RawCounts) {
+  if (typeof u.input_tokens === 'number') usage.input = u.input_tokens;
+  if (typeof u.cache_creation_input_tokens === 'number') {
+    const short = u.cache_creation?.ephemeral_5m_input_tokens ?? 0;
+    usage.write5m = Math.min(short, u.cache_creation_input_tokens);
+    usage.write1h = u.cache_creation_input_tokens - usage.write5m;
+  }
+  if (typeof u.cache_read_input_tokens === 'number') usage.cacheRead = u.cache_read_input_tokens;
+  if (typeof u.output_tokens === 'number') usage.output = u.output_tokens;
+}
 
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
 /** Server-side refusal fallback is tried first; a 400 for this request shape turns it off for the process. */
@@ -119,14 +137,23 @@ export function claudeCost(u: Usage, speed: Speed): number {
   return (u.input * inRate + u.write5m * inRate * 1.25 + u.write1h * inRate * 2 + u.cacheRead * inRate * 0.05 + u.output * inRate * 5) / 1e6;
 }
 
-/** Rough characters per token, on the low side so estimates err high. */
+/** Rough characters per token for the app's own text, on the low side so estimates err high. */
 const CHARS_PER_TOKEN = 3;
 const FIXED_CHARS = JARVIS_SYSTEM.length + SESSION_RULES.length + JSON.stringify(TOOLS).length;
+/** A refusal fallback bills the declined attempt and the rescue, which may run at up to 1.25x these rates. */
+export const FALLBACK_FACTOR = 2.25;
+/** A fallback model's attempt is priced this much higher than the requested model, to err high. */
+const OTHER_MODEL = 1.25;
 
-/** Most one request can cost: all input written to the one-hour cache and the tier's full output, at fast-mode rates. */
-export function claudeWorstCaseUsd(inputChars: number, tier: Tier): number {
-  const input = Math.ceil((FIXED_CHARS + inputChars) / CHARS_PER_TOKEN);
-  return claudeCost({ input: 0, write5m: 0, write1h: input, cacheRead: 0, output: TIERS[tier].maxTokens }, 'fast');
+/**
+ * Most one request can cost: the app's own prompt and one token per UTF-8 byte the browser sent (the most a
+ * tokenizer can produce), all written to the one-hour cache, plus the tier's full output, at fast-mode rates;
+ * with refusal fallbacks on, also the rescue attempt.
+ */
+export function claudeWorstCaseUsd(clientBytes: number, tier: Tier, withFallbacks = fallbacksOn): number {
+  const input = Math.ceil(FIXED_CHARS / CHARS_PER_TOKEN) + clientBytes;
+  const one = claudeCost({ input: 0, write5m: 0, write1h: input, cacheRead: 0, output: TIERS[tier].maxTokens }, 'fast');
+  return withFallbacks ? one * FALLBACK_FACTOR : one;
 }
 
 /**
@@ -137,8 +164,12 @@ export function claudeWorstCaseUsd(inputChars: number, tier: Tier): number {
 export async function streamClaude(run: ClaudeRun): Promise<ClaudeResult> {
   const client = clientFor(run.apiKey, run.fetch);
   let speed: Speed = 'fast';
+  // A conversation carrying fallback blocks of its own can be refused for them: that turns fallbacks off for
+  // this request only, never for everyone.
+  const carries = run.messages.some(m => m.content.some(b => b.type === 'fallback'));
+  let mine = true;
   for (let attempt = 0; attempt < 3; attempt++) {
-    const withFallbacks = fallbacksOn;
+    const withFallbacks = fallbacksOn && mine;
     const params = request(run, speed, withFallbacks);
     const events: AsyncIterable<StreamEvent> = withFallbacks
       ? client.beta.messages.stream({ ...params, betas: [FALLBACK_BETA], fallbacks: 'default' }, { signal: run.signal })
@@ -149,8 +180,9 @@ export async function streamClaude(run: ClaudeRun): Promise<ClaudeResult> {
     } catch (err) {
       if (progress.started || run.signal.aborted) throw err;
       if (withFallbacks && err instanceof Anthropic.BadRequestError && /fallback/i.test(err.message)) {
-        fallbacksOn = false;
-        run.log('claude fallbacks rejected (400), continuing without');
+        if (carries) mine = false;
+        else fallbacksOn = false;
+        run.log(`claude fallbacks rejected (400), continuing without${carries ? ' for this request' : ''}`);
         continue;
       }
       if (speed === 'fast' && err instanceof Anthropic.RateLimitError) {
@@ -180,20 +212,18 @@ async function consume(events: AsyncIterable<StreamEvent>, run: ClaudeRun, reque
   let first = false;
 
   const say = (text: string) => run.emit({ type: 'say', text });
-  const takeUsage = (u: {
-    input_tokens?: number | null; cache_creation_input_tokens?: number | null; cache_read_input_tokens?: number | null; output_tokens?: number | null;
-    cache_creation?: { ephemeral_5m_input_tokens?: number; ephemeral_1h_input_tokens?: number } | null;
-  }) => {
-    if (typeof u.input_tokens === 'number') usage.input = u.input_tokens;
-    if (typeof u.cache_creation_input_tokens === 'number') {
-      // Without the split by lifetime every write is counted at the dearer one-hour rate.
-      const short = u.cache_creation?.ephemeral_5m_input_tokens ?? 0;
-      usage.write5m = Math.min(short, u.cache_creation_input_tokens);
-      usage.write1h = u.cache_creation_input_tokens - usage.write5m;
+  /** Cost of every attempt behind this answer (a refusal fallback bills the declined one too). */
+  let attemptsUsd = 0;
+  const takeUsage = (u: RawUsage) => {
+    fill(usage, u);
+    if (Array.isArray(u.iterations) && u.iterations.length) {
+      attemptsUsd = u.iterations.reduce((sum, it) => {
+        const one: Usage = { input: 0, write5m: 0, write1h: 0, cacheRead: 0, output: 0 };
+        fill(one, it);
+        return sum + claudeCost(one, speed) * (it.model && it.model !== CLAUDE_MODEL ? OTHER_MODEL : 1);
+      }, 0);
     }
-    if (typeof u.cache_read_input_tokens === 'number') usage.cacheRead = u.cache_read_input_tokens;
-    if (typeof u.output_tokens === 'number') usage.output = u.output_tokens;
-    run.meter.usd = claudeCost(usage, speed);
+    run.meter.usd = Math.max(claudeCost(usage, speed), attemptsUsd);
   };
   // The exact output count only arrives with message_delta at the end. Until then, output is estimated from
   // what has streamed, so a stream that is cut short or cancelled is still charged against the budget.
@@ -203,7 +233,7 @@ async function consume(events: AsyncIterable<StreamEvent>, run: ClaudeRun, reque
     const estimate = Math.ceil(streamedChars / CHARS_PER_TOKEN);
     if (estimate > usage.output) {
       usage.output = estimate;
-      run.meter.usd = claudeCost(usage, speed);
+      run.meter.usd = Math.max(claudeCost(usage, speed), attemptsUsd);
     }
   };
   /** Parses a finished tool block; emits it for the browser to run when its input is valid. */

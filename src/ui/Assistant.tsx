@@ -157,7 +157,10 @@ function Conversation() {
     if (t) clearHandoff('assistantText');
     return t;
   });
+  // The suggestion chosen with the arrow keys; Enter sends it. The pointer only highlights (a click picks), so
+  // Enter always sends what was typed unless the user moved the selection on purpose.
   const [sel, setSel] = useState(-1);
+  const [hover, setHover] = useState(-1);
   const root = useRef<HTMLElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const log = useRef<HTMLOListElement>(null);
@@ -171,7 +174,7 @@ function Conversation() {
     () => (text.trim() ? suggest(text, project, { view, theme }) : []),
     [text, project, view, theme],
   );
-  useEffect(() => { setSel(-1); }, [text]);
+  useEffect(() => { setSel(-1); setHover(-1); }, [text]);
   const empty = !turns.length && !busy && !partial;
   const tries = useMemo(() => (empty ? examples(project, view, smart) : []), [empty, project, view, smart]);
 
@@ -297,8 +300,8 @@ function Conversation() {
               const Icon = ICONS[sg.icon] ?? Sparkles;
               return (
                 <li key={sg.key} id={`${listId}-${k}`} role="option" aria-selected={k === sel}
-                  className={`${s.row} ${k === sel ? s.rowOn : ''}`}
-                  onMouseEnter={() => setSel(k)} onMouseDown={e => e.preventDefault()} onClick={() => pick(sg)}>
+                  className={`${s.row} ${k === sel || k === hover ? s.rowOn : ''}`}
+                  onMouseEnter={() => setHover(k)} onMouseLeave={() => setHover(-1)} onMouseDown={e => e.preventDefault()} onClick={() => pick(sg)}>
                   <span className={s.rowIcon}><Icon size={14} aria-hidden /></span>
                   <span className={s.rowLabel}>{sg.label}</span>
                   {sg.hint && <span className={s.rowHint}>{sg.hint}</span>}

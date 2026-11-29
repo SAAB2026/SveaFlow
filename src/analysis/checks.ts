@@ -46,7 +46,20 @@ const RULES: [RegExp, Clearance][] = [
 const FALLBACK = C(0.5);
 
 /** Access zone per side in metres. Front is local +y, left is local -x. A library asset's clearance wins. */
-export function defaultClearance(item: Item, library: AssetDef[] = []): Clearance {
+export function defaultClearance(item: Item, library: AssetDef[] = NO_LIBRARY): Clearance {
+  // Looked up once per asset and name for each library (libraries are replaced, never edited in place).
+  let byKey = clearances.get(library);
+  if (!byKey) clearances.set(library, (byKey = new Map()));
+  const key = `${item.assetId}\u0000${item.name}`;
+  let c = byKey.get(key);
+  if (!c) byKey.set(key, (c = lookupClearance(item, library)));
+  return c;
+}
+
+const NO_LIBRARY: AssetDef[] = [];
+const clearances = new WeakMap<AssetDef[], Map<string, Clearance>>();
+
+function lookupClearance(item: Item, library: AssetDef[]): Clearance {
   const lib = library.find(a => a.id === item.assetId);
   if (lib?.clearance) return lib.clearance;
   for (const key of [item.assetId.toLowerCase(), item.name.toLowerCase()]) {

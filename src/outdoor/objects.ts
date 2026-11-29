@@ -19,17 +19,33 @@ export function nextTags(objects: Pick<SiteObject, 'label'>[], prefix: string, n
   return Array.from({ length: n }, (_, i) => `${prefix}${top + i + 1}`);
 }
 
+// Everyday paint for fleets placed in bulk, so a full lot or yard reads like the real thing.
+const CAR = ['#e7e9ec', '#a3a9b1', '#3d434b', '#22262c', '#7a2630', '#24406b', '#5b6470', '#3f6db3', '#d9d4c7', '#4d5f3a'];
+const CONTAINER = ['#b4472f', '#2f5f8a', '#3d7a4f', '#c48a2c', '#6b7280', '#8a2f4a', '#2d6f73'];
+
+/** Colour of the n-th of a batch: cars and containers vary, everything else keeps its catalogue colour. */
+export function fleetColor(a: Pick<AssetDef, 'id' | 'color'>, n: number): string {
+  const h = Math.imul(n + 1, 2654435761) >>> 0;
+  return a.id === 'car' ? CAR[h % CAR.length] : a.id.startsWith('container') ? CONTAINER[h % CONTAINER.length] : a.color;
+}
+
 const r4 = (v: number) => +v.toFixed(4);
 const norm = (deg: number) => r4(((deg % 360) + 360) % 360);
 let seq = 0;
 const newId = () => `so_${Date.now().toString(36)}${(seq++).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
-/** A new object showing `a` at `position`, turned `rotation` degrees. */
-export function makeObject(a: AssetDef, position: Vec2, rotation: number, label?: string): SiteObject {
+/** A new object showing `a` at `position`, turned `rotation` degrees (in `color`, else the catalogue colour). */
+export function makeObject(a: AssetDef, position: Vec2, rotation: number, label?: string, color = a.color): SiteObject {
   return {
     id: newId(), assetId: a.id, position: { x: r4(position.x), y: r4(position.y) }, rotation: norm(rotation),
-    size: { ...a.size }, color: a.color, ...(label ? { label } : {}),
+    size: { ...a.size }, color, ...(label ? { label } : {}),
   };
+}
+
+/** Numbered objects for a batch of spots, each with its tag and fleet colour. */
+export function makeBatch(a: AssetDef, spots: { position: Vec2; rotation: number }[], existing: Pick<SiteObject, 'label'>[]): SiteObject[] {
+  const tags = nextTags(existing, prefixFor(a), spots.length);
+  return spots.map((s, i) => makeObject(a, s.position, s.rotation, tags[i], fleetColor(a, +tags[i].replace(/\D/g, ''))));
 }
 
 export const objectFootprint = (o: Pick<SiteObject, 'position' | 'rotation' | 'size'>, pad = 0) => footprint(o, pad);

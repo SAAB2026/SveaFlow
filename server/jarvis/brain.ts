@@ -26,6 +26,10 @@ export interface BrainDeps {
   health: { claudeDownUntil: number };
   firstTokenMs?: number;
   deadlineMs?: number;
+  /** The caller, whose spend counts against its share of the day's budget. */
+  ip?: string;
+  /** Send the model id and the cost of each call to the browser (development and the eval bench only). */
+  exposeCost?: boolean;
 }
 
 export function brainProvider(cfg: JarvisConfig, health: BrainDeps['health'], now: number): 'claude' | 'nebius' | null {
@@ -64,6 +68,8 @@ async function brainTurn(input: BrainInput, emit: Emit, signal: AbortSignal, wor
     emit(e);
   };
   const firstTokenMs = deps.firstTokenMs ?? FIRST_TOKEN_MS;
+  const done = (model: string, spent: number) =>
+    ({ type: 'done' as const, ms: now() - t0, ...(deps.exposeCost ? { model, costUsd: usd(spent) } : {}) });
   const tryClaude = !!cfg.anthropicKey && (deps.health.claudeDownUntil <= now() || !backup);
 
   if (tryClaude && cfg.anthropicKey) {
@@ -94,7 +100,7 @@ async function brainTurn(input: BrainInput, emit: Emit, signal: AbortSignal, wor
           if (timer) clearTimeout(timer);
         },
       });
-      guards.addSpend(meter.usd);
+      guards.addSpend(meter.usd, deps.ip);
       if (r.stopReason === 'refusal') {
         log(`brain claude refusal round=${round} first=${firstAt ? firstAt - t0 : -1}ms total=${now() - t0}ms`);
         if (emitted > 0 || !backup) {
@@ -104,11 +110,11 @@ async function brainTurn(input: BrainInput, emit: Emit, signal: AbortSignal, wor
       } else {
         log(`brain claude ok tier=${tier} effort=${TIERS[tier].effort} round=${round} messages=${messages.length} first=${firstAt - t0}ms total=${now() - t0}ms stop=${r.stopReason} usd=${meter.usd.toFixed(4)}`);
         out({ type: 'turn', content: r.content, stop: r.stopReason });
-        out({ type: 'done', ms: now() - t0, model: r.model, costUsd: usd(meter.usd) });
+        out(done(r.model, meter.usd));
         return;
       }
     } catch (err) {
-      guards.addSpend(meter.usd);
+      guards.addSpend(meter.usd, deps.ip);
       if (signal.aborted) return;
       if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) {
         deps.health.claudeDownUntil = now() + CLAUDE_AUTH_BACKOFF_MS;
@@ -140,11 +146,11 @@ async function brainTurn(input: BrainInput, emit: Emit, signal: AbortSignal, wor
       meter,
       log,
     });
-    guards.addSpend(meter.usd);
+    guards.addSpend(meter.usd, deps.ip);
     log(`brain nebius ok total=${now() - t0}ms`);
-    out({ type: 'done', ms: now() - t0, model: r.model, costUsd: usd(meter.usd) });
+    out(done(r.model, meter.usd));
   } catch (err) {
-    guards.addSpend(meter.usd);
+    guards.addSpend(meter.usd, deps.ip);
     if (signal.aborted) return;
     log(`brain nebius failed ${statusOf(err)} after ${now() - t0}ms`);
     out({ type: 'error', message: 'Brain unavailable.' });

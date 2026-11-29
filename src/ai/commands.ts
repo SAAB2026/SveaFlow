@@ -374,15 +374,27 @@ export function suggest(text: string, p: Project, ctx: CommandContext = {}, n = 
 
 const VAGUE = new Set(['are', 'is', 'was', 'where', 'there', 'make', 'want', 'can', 'you', 'how', 'what', 'with', 'and', 'get', 'put', 'see', 'show', 'more', 'some', 'nicer', 'better', 'please', 'all']);
 
-/** The nearest commands and places for text nothing understood: any word may match. */
+/** A word scoring this much starts a word of a place's name or tag; less is a path or letters inside a word. */
+const WORD_START = 560;
+/** Words that ask for a preset: only then may a suggestion replace the project. */
+const ASKS_PRESET = /\b(preset|presets|example|examples|template|templates|sample|gallery|load)\b/;
+
+/**
+ * The nearest commands and places for text nothing understood. A place counts only when a word starts a word of its
+ * name ("hall" finds "Assembly hall", not "Kit marshalling"); presets, which replace the project, only when asked for.
+ */
 export function closest(text: string, p: Project, ctx: CommandContext = {}, n = 3): Suggestion[] {
-  const words = strip(clean(norm(text))).split(' ').filter(w => w.length > 2 && !VAGUE.has(w));
+  const t = strip(clean(norm(text)));
+  const words = t.split(' ').filter(w => w.length > 2 && !VAGUE.has(w));
   if (!words.length) return [];
+  // Commands carry chosen synonyms, so a keyword hit counts for them; a place must match by the start of a word.
   const wordScore = (w: string, pl: Place) => {
     const v = Math.max(score(w, pl), w.length > 4 && w.endsWith('s') ? score(w.slice(0, -1), pl) : 0);
-    return v >= 240 ? v : 0;
+    return v >= (pl.kind === 'command' ? 240 : WORD_START) ? v : 0;
   };
-  const scored = candidates(p, ctx).map(c => ({ c, s: words.reduce((sum, w) => sum + wordScore(w, c.place), 0) })).filter(x => x.s > 0);
+  const presets = ASKS_PRESET.test(t);
+  const scored = candidates(p, ctx).filter(c => presets || c.s?.icon !== 'presets')
+    .map(c => ({ c, s: words.reduce((sum, w) => sum + wordScore(w, c.place), 0) })).filter(x => x.s > 0);
   scored.sort((a, b) => b.s - a.s);
   return scored.slice(0, n).map(x => toSuggestion(x.c));
 }

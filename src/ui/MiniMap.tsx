@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactElement } from 'react';
 import { ArrowUpLeft, Map as MapIcon, Minus } from 'lucide-react';
 import { useStore } from '../core/store';
-import type { Project, Vec2 } from '../core/types';
+import type { Item, Project, Vec2 } from '../core/types';
 import { footprint } from '../core/geometry';
 import { buildingFootprint, resolvedBuildings } from '../core/site';
 import { getCameraPose, type CameraPose } from '../render/scene/pose';
@@ -27,6 +27,21 @@ function writePref(open: boolean) {
   try { localStorage.setItem(PREF, open ? 'open' : 'closed'); } catch { /* storage unavailable */ }
 }
 
+// Items keep their shape and element while unchanged, so an edit or drag among thousands redraws only what moved.
+type ItemShape = { id: string; color: string; p: string };
+const shapeOf = new WeakMap<Item, ItemShape>();
+const itemShape = (i: Item): ItemShape => {
+  let sh = shapeOf.get(i);
+  if (!sh) shapeOf.set(i, (sh = { id: i.id, color: i.color ?? '#94a3b8', p: pts(footprint(i)) }));
+  return sh;
+};
+const polygonOf = new WeakMap<ItemShape, ReactElement>();
+const itemPolygon = (i: ItemShape): ReactElement => {
+  let el = polygonOf.get(i);
+  if (!el) polygonOf.set(i, (el = <polygon key={i.id} className={s.item} points={i.p} fill={i.color} />));
+  return el;
+};
+
 function grow(b: Box, vs: Vec2[]) {
   for (const v of vs) { b[0] = Math.min(b[0], v.x); b[1] = Math.min(b[1], v.y); b[2] = Math.max(b[2], v.x); b[3] = Math.max(b[3], v.y); }
 }
@@ -50,7 +65,7 @@ function useShapes(p: Project, site: boolean) {
       }
       return { kind: 'site' as const, box, areas, lines, blds: blds.map(b => ({ ...b, p: pts(b.poly) })), ground: [0, 0, S.width, S.depth] as Box };
     }
-    const items = p.items.map(i => ({ id: i.id, color: i.color ?? '#94a3b8', p: pts(footprint(i)) }));
+    const items = p.items.map(itemShape);
     const zones = p.zones.filter(z => z.polygon.length > 2).map(z => ({ id: z.id, p: pts(z.polygon) }));
     const walls = p.hall.walls.map(w => ({ id: w.id, w: Math.max(0.15, w.thickness), a: w.a, b: w.b }));
     return { kind: 'hall' as const, box: [0, 0, p.hall.width, p.hall.depth] as Box, items, zones, walls };
@@ -182,7 +197,7 @@ function Card({ site, raised, onCollapse }: { site: boolean; raised: boolean; on
             <rect className={s.floor} x={0} y={0} width={shapes.box[2]} height={shapes.box[3]} />
             {shapes.zones.map(z => <polygon key={z.id} className={s.zone} points={z.p} />)}
             {shapes.walls.map(w => <line key={w.id} className={s.wall} x1={w.a.x} y1={w.a.y} x2={w.b.x} y2={w.b.y} strokeWidth={Math.max(w.w, upx * 1.4)} />)}
-            {shapes.items.map(i => <polygon key={i.id} className={s.item} points={i.p} fill={i.color} />)}
+            {shapes.items.map(itemPolygon)}
           </>
         )}
         <polygon ref={patch} className={s.patch} points="" />

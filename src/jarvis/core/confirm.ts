@@ -35,7 +35,7 @@ export function confirmTools(results: ToolOutcome[], hasCorridor = false): strin
     const verbs = new Map<string, number>();
     for (const l of lines.filter(x => !SHORT.test(x))) {
       const plain = l.replace(/[.!]+$/, '').toLowerCase();
-      const v = /\b(\w+ed|built|undid|redid|kept|set)\b/.exec(plain)?.[1] ?? plain.split(/\s+/).pop()!;
+      const v = /\b(\w+ed|built|undid|redid|kept|set)\b/.exec(plain)?.[1] ?? plain.split(/\s+/).pop()!.replace(/[^a-z-]/g, '');
       verbs.set(v, (verbs.get(v) ?? 0) + countOf(l));
     }
     const short = lines.find(x => SHORT.test(x));

@@ -46,7 +46,9 @@ export const isOutdoorOnly = (a: Pick<AssetDef, 'id'>) => OUTDOOR_ASSETS.some(x 
 
 /** The site library's group of things to park and stage. */
 export const parkedGroup = () => ({
-  id: 'parked' as const, name: 'Parked', items: PARKED_IDS.map(id => outdoorAsset(id)).filter((x): x is AssetDef => !!x),
+  id: 'parked' as const, name: 'Parked',
+  // Outdoors only whole aircraft are parked, so the row needs no stage in its name.
+  items: PARKED_IDS.map(id => outdoorAsset(id)).filter((x): x is AssetDef => !!x).map(x => (x.category === 'product' ? { ...x, name: 'Aircraft' } : x)),
 });
 
 export const outdoorKeywords = (a: Pick<AssetDef, 'id'>) => OUTDOOR_KEYWORDS[a.id] ?? SEARCH_KEYWORDS[a.id] ?? '';
@@ -65,7 +67,8 @@ const WORDS: [RegExp, string][] = [
   [/\b(forklifts?|gaffeltruck(ar)?)\b/, 'forklift'],
 ];
 
-const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
+/** Lowercase without accents, so "fräs" and "fras" match. */
+export const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
 
 /** The asset for a name, id or everyday word ("jets", "40 ft containers", "lastbilar"), or undefined. */
 export function findOutdoorAsset(query: string, library: AssetDef[] = []): AssetDef | undefined {

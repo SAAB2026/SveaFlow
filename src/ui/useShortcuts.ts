@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useStore } from '../core/store';
 import type { Id, ViewMode } from '../core/types';
 import * as A from '../core/actions';
+import { activeDeck, levelCount, levelOf } from '../core/levels';
 import { buildingKey, enterBuildingView, finishSpringBack, hand, turnHeld } from '../render/fx/state';
 import { isSiteAsset } from '../catalog/siteCatalog';
 import { holdRecent } from './Hotbar';
@@ -70,7 +71,13 @@ export function useShortcuts() {
         if (hand.cancel && (key === 'z' || key === 'y')) { handled(); hand.cancel(); return; }
         if (key === 'z' && !e.shiftKey) { handled(); if (s.past.length) { s.undo(); sfx.undo(); } }
         else if ((key === 'z' && e.shiftKey) || key === 'y') { handled(); if (s.future.length) { s.redo(); sfx.redo(); } }
-        else if (key === 'a' && inside) { handled(); s.select(s.project.items.map(i => i.id)); }
+        else if (key === 'a' && inside) {
+          handled();
+          // In a multi-deck building only the deck in view: the others are cut away, so nothing unseen gets selected.
+          const hall = s.project.hall, deck = activeDeck(s);
+          const all = levelCount(hall) > 1 ? s.project.items.filter(i => levelOf(i, hall) === deck) : s.project.items;
+          s.select(all.map(i => i.id));
+        }
         else if (key === 'd') {
           if (inside) { handled(); A.duplicate(ids); }
           else if (s.view === 'site') { handled(); const bid = selectedBuilding(); if (bid) A.duplicateBuilding(bid); }

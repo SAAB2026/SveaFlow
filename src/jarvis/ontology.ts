@@ -140,9 +140,13 @@ export function findAsset(query: string, library: AssetDef[] = []): AssetDef | u
     const hay = `${a.id} ${a.name} ${SEARCH_KEYWORDS[a.id] ?? ''}`.toLowerCase();
     return words.every(w => hay.includes(w));
   });
-  // Prefer a name match over a synonym match, then the smallest footprint (the everyday variant).
-  return hits.sort((a, b) => Number(!a.name.toLowerCase().includes(words[0])) - Number(!b.name.toLowerCase().includes(words[0]))
-    || a.size.w * a.size.d - b.size.w * b.size.d)[0];
+  // A whole word of the name first ("car" is Car, not Tool cart), then a name containing it, then a synonym; among
+  // equals the smallest footprint (the everyday variant).
+  const rank = (a: AssetDef) => {
+    const name = a.name.toLowerCase();
+    return name.split(/[^a-z0-9åäö]+/).includes(words[0]) ? 0 : name.includes(words[0]) ? 1 : 2;
+  };
+  return hits.sort((a, b) => rank(a) - rank(b) || a.size.w * a.size.d - b.size.w * b.size.d)[0];
 }
 
 /** Every catalogue entry the app offers: equipment, CAD and site library. */

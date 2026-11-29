@@ -7,6 +7,7 @@ import styles from './UndoToast.module.css';
 import CloseButton from './CloseButton';
 import { hasEdits, useLeaveGuard } from './useLeaveGuard';
 import { useToastLife } from './useToastLife';
+import { useSaved } from '../services/autosave';
 
 const SHOW_MS = 5000;
 const BIG = /^(delete|remove building|move building|versions|site|add|paste)$|version|restore|morph|paint|apply/i;
@@ -19,13 +20,14 @@ interface Restore { view: ViewMode }
 let offer: ((label: string, restore: Restore) => void) | null = null;
 
 /**
- * Opens another project. If the current one has edits, one undo step (Ctrl+Z, or the pill's Undo) brings it back
- * with its own history.
+ * Opens another project. If the current one has edits, or is work brought back from an earlier visit, one undo step
+ * (Ctrl+Z, or the pill's Undo) brings it back with its own history.
  */
 export function replaceProject(next: Project, patch: StorePatch) {
   const st = useStore.getState();
-  const restore = hasEdits() ? { view: st.view } : null;
-  st.replace(next, `Opened ${next.name}`);
+  const keep = hasEdits() || useSaved.getState().restored?.id === st.project.id;
+  const restore = keep ? { view: st.view } : null;
+  st.replace(next, `Opened ${next.name}`, keep);
   st.set(patch);
   if (restore) offer?.(`Opened ${next.name}`, restore);
 }

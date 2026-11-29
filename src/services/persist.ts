@@ -1,5 +1,6 @@
 import { asSiteProject } from '../core/site';
 import { cleanLevels } from '../core/levels';
+import { cleanObjects } from '../outdoor/objects';
 import { compressToEncodedURIComponent, decompressFromEncodedURIComponent } from 'lz-string';
 import type { Project } from '../core/types';
 
@@ -74,6 +75,7 @@ export function parseProject(text: string): Project {
       doc: { ...b.doc, zones: arr(b.doc.zones), items: arr(b.doc.items), flows: arr(b.doc.flows), hall: cleanLevels({ ...b.doc.hall, walls: arr(b.doc.hall.walls), openings: arr(b.doc.hall.openings) }) },
     }));
     p.site = { ...(p.site as object), elements: arr(site.elements), flows: arr(site.flows) } as Project['site'];
+    if ('objects' in site) p.site.objects = cleanObjects(site.objects);
   }
   return asSiteProject(p);
 }

@@ -40,10 +40,12 @@ export default function WalkHud() {
 
   // pose is the dependency that refreshes these: they read the live walker.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const targets = useMemo(() => walkTargets(project, pose.site ? 4 : 6), [project, pose]);
+  // Worked out only while walking: elsewhere every edit would measure the walker against all items for nothing.
+  const walking = view === 'walk';
+  const targets = useMemo(() => (walking ? walkTargets(project, pose.site ? 4 : 6) : []), [walking, project, pose]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const place = useMemo(() => walkPlace(project), [project, pose]);
-  if (view !== 'walk') return null;
+  const place = useMemo(() => (walking ? walkPlace(project) : null), [walking, project, pose]);
+  if (!walking || !place) return null;
 
   const north = project.site?.location?.northDeg ?? 0;
   const bearing = siteBearing({ x: Math.cos(pose.heading), y: Math.sin(pose.heading) }, north);
