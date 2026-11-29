@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { AlertTriangle, GripVertical, Keyboard, MousePointer2, MousePointerClick, RotateCw, ZoomIn } from 'lucide-react';
+import { AlertTriangle, GripVertical, Keyboard, MousePointer2, RotateCw, ZoomIn } from 'lucide-react';
 import { useStore } from '../core/store';
 import { buildingKey } from '../render/fx/state';
 import { useAnalysis } from '../analysis/useAnalysis';
@@ -18,7 +18,6 @@ interface Hint { id: string; anchor: Anchor; icon: ReactNode; text: ReactNode; k
 
 const ic = { size: 14, 'aria-hidden': true } as const;
 const HINTS: Record<string, Hint> = {
-  site: { id: 'site', anchor: 'cursor', icon: <MousePointerClick {...ic} />, text: 'Double-click a building to enter' },
   library: { id: 'library', anchor: 'sidebar', icon: <GripVertical {...ic} />, text: 'Drag equipment from the library' },
   held: { id: 'held', anchor: 'cursor', icon: <RotateCw {...ic} />, text: <>Wheel to rotate · right-click to cancel</> },
   select: { id: 'select', anchor: 'cursor', icon: <MousePointer2 {...ic} />, text: 'Right-click for actions' },
@@ -132,8 +131,6 @@ export default function Coach() {
       const want = (id: string) => !seen(id) && show(id);
       if (v === 'site') {
         if (useNav.getState().pressure > 0 && useNav.getState().dir === 'in' && want('dive')) return;
-        const entered = (() => { try { return localStorage.getItem('sveaflow:entered') === '1'; } catch { return true; } })();
-        if (entered && buildingKey(st.hover) && want('site')) return;
         if (pilotIdle && !st.placing && now - startedAt.current > ASK_AFTER_MS && want('ask')) return;
       } else if (inBuilding(v)) {
         if ((st.placing || st.gestureBase) && want('held')) return;

@@ -80,9 +80,11 @@ export default function PresetHint() {
   return (
     <div className={s.hint} data-leaving={phase === 'leaving' || undefined} style={{ left: spot.left, top: spot.top }}>
       <div className={s.nudge}>
-        <svg className={s.arrow} width={spot.w} height={spot.h + 4} viewBox={`0 0 ${spot.w} ${spot.h + 4}`} fill="none" aria-hidden>
-          <path d={`M${spot.w - 4} ${spot.h}C${Math.round(spot.w * 0.45)} ${spot.h} 12 ${Math.round(spot.h * 0.87)} 5 5`} />
-          <path d="M1 11L5 4L11 9" />
+        <svg className={s.arrow} width={spot.w} height={spot.h + 4} viewBox={`0 0 ${spot.w} ${spot.h + 4}`} fill="none"
+          strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          {/* The curve arrives straight up at the tip, so the symmetric head sits on it. */}
+          <path d={`M${spot.w - 4} ${spot.h}C${Math.round(spot.w * 0.45)} ${spot.h} 6 ${Math.round(spot.h * 0.8)} 6 4`} />
+          <path d="M1.5 8.5L6 4L10.5 8.5" />
         </svg>
         <div className={s.pill} role="status" style={{ left: spot.w, top: spot.h - 15 }}>
           <span>Change preset</span>
