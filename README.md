@@ -22,10 +22,10 @@ A pilot you can talk or type to does the heavy lifting, from nudging one machine
 | ![A five-deck parking garage cut at deck 3, with cars parked in its bays](docs/garage.png) | ![The top deck of an eight-deck garage holding 500 complete aircraft](docs/aircraft.png) |
 | **Conversation with the pilot** | **Status lens** |
 | ![The pilot building a garage for 500 jets, with his finished steps listed in the conversation panel](docs/assistant.png) | ![The machining workshop under the Status lens, with Ready, Tight and Blocked colours](docs/status.png) |
-| **Day reel and sunlight** | **Routes and crossings** |
-| ![The compound at noon in the day reel, with sunlight and building shadows following the clock](docs/daylight.png) | ![Truck and forklift routes on the site, with a ring where two routes cross](docs/crossings.png) |
-| **Alternatives to compare** | **Walk mode** |
-| ![Three placement alternatives for a workbench, each with its status, ready to apply](docs/alternatives.png) | ![Walking through the machining workshop at eye level](docs/walk.png) |
+| **Day reel and sunlight** | **Routes across the site** |
+| ![The compound at noon in the day reel, with sunlight and building shadows following the clock](docs/daylight.png) | ![Truck, forklift and people routes drawn across the whole compound](docs/routes.png) |
+| **Alternatives to compare** | **CAD to web model** |
+| ![Three placement alternatives for a workbench, each with its status, ready to apply](docs/alternatives.png) | ![The supplied welding work bench STEP file, 21.9 MB, placed as a 2.3 MB web model](docs/cad.png) |
 
 ## Features
 
