@@ -17,7 +17,7 @@
 
 /* Brand */
 .brand { display: flex; align-items: center; gap: 10px; height: 72px; }
-.logo { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; color: var(--accent-ink); background: var(--accent); }
+.logo { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; color: var(--accent-ink); background: transparent; }
 .word { font-size: 15px; font-weight: 700; letter-spacing: -0.01em; }
 
 /* Hero */

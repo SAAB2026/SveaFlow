@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import logoUrl from '../assets/logo.png';
 
 const shapes: Record<string, ReactNode> = {
   'cnc-mill': <><rect x="4" y="8" width="28" height="22" rx="2" /><rect x="9" y="13" width="12" height="12" /><path d="M26 13v12M26 19h2" /></>,
@@ -39,13 +40,8 @@ export function CatalogIcon({ shape, size = 36, stroke = 1.5 }: { shape: string;
   );
 }
 
-/** SveaFlow mark: two stations joined by a flow line. */
+/** SveaFlow mark. */
 export function LogoGlyph({ size = 18 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <rect x="3" y="14" width="5" height="5" rx="1.5" />
-      <rect x="16" y="5" width="5" height="5" rx="1.5" />
-      <path d="M8 16.5h2.5c2.5 0 3-9 5.5-9" />
-    </svg>
-  );
+  const px = Math.round(size * 1.45);
+  return <img src={logoUrl} width={px} height={px} alt="" aria-hidden="true" draggable={false} style={{ display: 'block' }} />;
 }
