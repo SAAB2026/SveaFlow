@@ -47,7 +47,7 @@ export const JARVIS_TOOLS: ToolDef[] = [
       'The result says how many fit and why the rest did not.',
     input_schema: obj(['asset'], {
       asset: str('Catalogue name, e.g. "Workbench", "Aircraft, complete", "Car".'),
-      count: int('Default 1.'),
+      count: int('Default 1. "Fill", "all", "as many as fit" or an absurd number: omit count and set arrange fill.'),
       arrange: { type: 'string', enum: ['auto', 'row', 'column', 'grid', 'wall', 'around', 'fill'] },
       near: str(),
       side: { type: 'string', enum: SIDE },
@@ -134,10 +134,10 @@ export const JARVIS_TOOLS: ToolDef[] = [
   {
     name: 'flow',
     strict: false,
-    description: 'Process flows. create: `steps` = item tags in order, `batches` per day. remove: `name`. optimise: shorten travel of flow `name` (or all) by moving stations.',
+    description: 'Process flows. create: `steps` = item tags in order in `building` (default the open one), `batches` per day. remove: `name`. optimise: shorten travel of flow `name` (or all) by moving stations; the layout score never drops.',
     input_schema: obj(['action'], {
       action: { type: 'string', enum: ['create', 'remove', 'optimise'] },
-      name: str(), steps: names('Item tags in process order.'), batches: int(),
+      name: str(), steps: names('Item tags in process order.'), batches: int(), building: str('Building name.'),
     }),
   },
   {

@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { ClimateSummary, SiteLocation } from '../core/types';
+import type { ClimateSummary, Project, SiteLocation } from '../core/types';
 import { useStore } from '../core/store';
 import { fetchClimate } from './climate';
 import { solarNoon } from './sun';
@@ -51,19 +51,14 @@ const sameSpot = (a: Pick<SiteLocation, 'lat' | 'lon'> | undefined, b: Pick<Site
 
 /** Write the summary into the project's site location, after any drag in progress has finished. */
 function persistClimate(location: SiteLocation, climate: ClimateSummary, meta?: { timeZone?: string; elevationM?: number }) {
-  const write = () => {
-    const s = useStore.getState();
-    const cur = s.project.site.location;
-    if (!sameSpot(cur, location) || !cur) return;   // the site moved while loading: do not attach stale data
-    if (cur.climate === climate) return;
-    const next: SiteLocation = {
-      ...cur,
-      climate,
-      timeZone: cur.timeZone ?? meta?.timeZone,
-      elevationM: cur.elevationM ?? meta?.elevationM,
-    };
-    s.apply({ t: 'setSite', site: { ...s.project.site, location: next } }, 'Site climate');
+  // Fetched data, not an edit: it joins every history step at this spot and never becomes an undo step of its own.
+  const attach = (p: Project): Project => {
+    const cur = p.site.location;
+    if (!cur || !sameSpot(cur, location) || cur.climate === climate) return p;   // elsewhere (the site moved): no stale data
+    const next: SiteLocation = { ...cur, climate, timeZone: cur.timeZone ?? meta?.timeZone, elevationM: cur.elevationM ?? meta?.elevationM };
+    return { ...p, site: { ...p.site, location: next } };
   };
+  const write = () => useStore.getState().amend(attach);
   if (!useStore.getState().gestureBase) return write();
   const unsub = useStore.subscribe(st => {
     if (st.gestureBase) return;

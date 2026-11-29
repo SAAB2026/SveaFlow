@@ -125,6 +125,11 @@ interface State {
   load: (p: Project) => void;
   /** Open another project. When the current one has history, one undo step brings it back (with its own history). */
   replace: (p: Project, label: string) => void;
+  /**
+   * Add facts fetched from outside (a site's climate) to the project and to every history step, without an undo step,
+   * so undo and redo neither remove nor repeat them. `fn` returns its argument unchanged where it does not apply.
+   */
+  amend: (fn: (p: Project) => Project) => void;
   select: (ids: Id[], additive?: boolean) => void;
   set: (patch: Partial<Pick<State, 'hover' | 'view' | 'tool' | 'xray' | 'showFlow' | 'animateFlow' | 'snap' | 'theme' | 'ghost' | 'started' | 'toast' | 'placing' | 'panel' | 'modal' | 'intro' | 'sidebarTab' | 'muted' | 'focus' | 'activeLevel'>>) => void;
 }
@@ -203,6 +208,10 @@ export const useStore = create<State>((set, get) => ({
       project: p, past: [...s.past, s.project].slice(-200), pastLabels: [...s.pastLabels, label].slice(-200),
       future: [], futureLabels: [], gestureBase: null, selection: [], ghost: null,
     });
+  },
+  amend: (fn) => {
+    const s = get();
+    set({ project: fn(s.project), past: s.past.map(fn), future: s.future.map(fn), gestureBase: s.gestureBase && fn(s.gestureBase) });
   },
   select: (ids, additive) => {
     const cur = get().selection;

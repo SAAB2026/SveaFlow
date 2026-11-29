@@ -310,13 +310,11 @@ export function rotateBuilding(id: Id, deg = 90): boolean {
   return true;
 }
 
-/** Remove a building after a confirmation; a site always keeps one. */
+/** Remove a building at once (the undo pill brings it back); a site always keeps one. */
 export function removeBuilding(id: Id): boolean {
   const s = useStore.getState();
-  const b = s.project.buildings.find(x => x.id === id);
-  if (!b) return false;
+  if (!s.project.buildings.some(x => x.id === id)) return false;
   if (s.project.buildings.length <= 1) { toast('A site needs one building'); sfx.invalid(); return false; }
-  if (typeof window !== 'undefined' && !window.confirm(`Remove ${b.name}?`)) return false;
   s.apply({ t: 'removeBuilding', id }, 'Remove building');
   s.select([]);
   toast('Removed · Ctrl+Z');

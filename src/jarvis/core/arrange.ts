@@ -28,6 +28,8 @@ export interface ArrangeSpec {
   spacing?: number;
   /** Stay inside the anchor zone ("in storage") rather than near it. */
   within?: boolean;
+  /** Along a wall: a second row in front of the first, past its access, when the wall line is full. */
+  deep?: boolean;
 }
 
 export interface ArrangeResult {
@@ -201,23 +203,31 @@ const dist = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.y - b.y);
 interface Variant { cands: Cand[]; how: string; bias: number }
 
 /** Along a wall, facing in: rows at growing distance from the wall, spots ordered outwards from the middle (or the anchor). */
-function wallVariants(proto: Item, wd: World, side: 'north' | 'south' | 'east' | 'west', rot: number, focus?: Vec2): Variant[] {
+function wallVariants(proto: Item, wd: World, side: 'north' | 'south' | 'east' | 'west', rot: number, focus?: Vec2, deep = false): Variant[] {
   const e = extent(proto, rot);
   const horizontal = side === 'north' || side === 'south';
+  const second = secondRow(proto, rot, horizontal);
   const along = horizontal ? range(e.w / 2, wd.W - e.w / 2, STEP) : range(e.d / 2, wd.D - e.d / 2, STEP);
   const mid = focus ? (horizontal ? focus.x : focus.y) : (horizontal ? wd.W : wd.D) / 2;
   along.sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid));
+  const line = (off: number): Cand[] => along.map(v => {
+    if (side === 'north') return { x: v, y: off + e.d / 2, rot };
+    if (side === 'south') return { x: v, y: wd.D - off - e.d / 2, rot };
+    if (side === 'west') return { x: off + e.w / 2, y: v, rot };
+    return { x: wd.W - off - e.w / 2, y: v, rot };
+  });
   const out: Variant[] = [];
   for (let off = 0.1; off <= WALL_REACH + 0.01; off += 0.25) {
-    const cands: Cand[] = along.map(v => {
-      if (side === 'north') return { x: v, y: off + e.d / 2, rot };
-      if (side === 'south') return { x: v, y: wd.D - off - e.d / 2, rot };
-      if (side === 'west') return { x: off + e.w / 2, y: v, rot };
-      return { x: wd.W - off - e.w / 2, y: v, rot };
-    });
-    out.push({ cands, how: `along the ${side} wall`, bias: off * 3 });
+    // A second row stands the same distance further out, past the first row's access.
+    out.push({ cands: deep ? [...line(off), ...line(off - 0.1 + second)] : line(off), how: `along the ${side} wall`, bias: off * 3 });
   }
   return out;
+}
+
+/** Distance from the wall to the back of a second row: the first row with its access kept clear. */
+function secondRow(proto: Item, rot: number, horizontal: boolean): number {
+  const acc = bounds(clearanceZone({ ...proto, position: { x: 0, y: 0 }, rotation: rot }));
+  return r3((horizontal ? acc.y1 - acc.y0 : acc.x1 - acc.x0) + 0.1);
 }
 
 /** A line through or beside the anchor, growing away from it on one side or both. */
@@ -337,7 +347,7 @@ export function arrangeItems(p: Project, spec: ArrangeSpec): ArrangeResult {
   const defRot = spec.rotation !== undefined ? norm360(spec.rotation) : mode === 'wall' ? FACE_IN[resolvedWall] : mode === 'fill' ? 0 : neighbourRot;
   const variants = (rot: number): Variant[] => {
     switch (mode) {
-      case 'wall': return wallVariants(proto, wd, resolvedWall, rot, a ? box.c : undefined);
+      case 'wall': return wallVariants(proto, wd, resolvedWall, rot, a ? box.c : undefined, spec.deep);
       case 'row': case 'column': {
         if (!a && side && side !== 'centre') {
           // "A row in the north-east corner": a line through the middle of that region.
@@ -426,6 +436,11 @@ export function arrangeItems(p: Project, spec: ArrangeSpec): ArrangeResult {
   const relabel = labeller(p, spec.asset.category);
   const items = won.items.map(i => ({ ...i, label: relabel() }));
   const short = items.length < n ? `Room for ${items.length} of ${n}.` : undefined;
+  // The wall line is full: a second row in front of it, past the first row's access, before saying so.
+  if (items.length < n && mode === 'wall' && !spec.deep) {
+    const two = arrangeItems(p, { ...spec, deep: true });
+    if (two.items.length > items.length) return { ...two, how: `${two.how}, two rows` };
+  }
   return { items, how: won.how, short, score: won.score, scoreBefore };
 }
 
@@ -437,7 +452,8 @@ function where(spec: ArrangeSpec, mode: Arrange, wall: 'north' | 'south' | 'east
   if (mode === 'wall') {
     const face = spec.rotation !== undefined ? norm360(spec.rotation) : FACE_IN[wall];
     const e = extent(protoItem(spec.asset), face);
-    const reach = (wall === 'north' || wall === 'south' ? e.d : e.w) / 2 + WALL_REACH;
+    const horizontal = wall === 'north' || wall === 'south';
+    const reach = (horizontal ? e.d : e.w) / 2 + WALL_REACH + (spec.deep ? secondRow(protoItem(spec.asset), face, horizontal) : 0);
     return c => norm360(c.rot) === face
       && (wall === 'north' ? c.y <= reach : wall === 'south' ? c.y >= wd.D - reach : wall === 'west' ? c.x <= reach : c.x >= wd.W - reach);
   }

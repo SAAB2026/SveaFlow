@@ -18,6 +18,10 @@ A pilot you can talk or type to does the heavy lifting, from nudging one machine
 | Inside a building | Blueprint lens |
 | --- | --- |
 | ![The machining workshop in 3D](docs/hall.png) | ![The same workshop under the Blueprint lens](docs/blueprint.png) |
+| **Multi-deck parking garage** | **500 aircraft at scale** |
+| ![A five-deck parking garage cut at deck 3, with cars parked in its bays](docs/garage.png) | ![The top deck of an eight-deck garage holding 500 complete aircraft](docs/aircraft.png) |
+| **Conversation with the pilot** | **Status lens** |
+| ![The pilot building a garage for 500 jets, with his finished steps listed in the conversation panel](docs/assistant.png) | ![The machining workshop under the Status lens, with Ready, Tight and Blocked colours](docs/status.png) |
 
 ## Features
 

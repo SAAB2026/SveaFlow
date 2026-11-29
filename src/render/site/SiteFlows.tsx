@@ -156,7 +156,7 @@ export function focusCrossing(i = 0): boolean {
   const c = siteCrossingsMemo(routeSiteMemo(s.project))[i];
   if (!c) return false;
   const { x, y } = c.at;
-  s.set({ showFlow: true, focus: { kind: 'pose', t: Date.now(), pose: { target: [x, 0, y], position: [x + 16, 30, y + 26] } } });
+  s.set({ showFlow: true, focus: { kind: 'pose', t: Date.now(), pose: { target: [x, 0, y], position: [x + 34, 62, y + 54] } } });
   return true;
 }
 

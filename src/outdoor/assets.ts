@@ -44,8 +44,10 @@ export function outdoorAsset(id: string, library: AssetDef[] = []): AssetDef | u
 
 export const isOutdoorOnly = (a: Pick<AssetDef, 'id'>) => OUTDOOR_ASSETS.some(x => x.id === a.id);
 
-/** The parked group of the site library. */
-export const parkedAssets = (): AssetDef[] => PARKED_IDS.map(id => outdoorAsset(id)).filter((x): x is AssetDef => !!x);
+/** The site library's group of things to park and stage. */
+export const parkedGroup = () => ({
+  id: 'parked' as const, name: 'Parked', items: PARKED_IDS.map(id => outdoorAsset(id)).filter((x): x is AssetDef => !!x),
+});
 
 export const outdoorKeywords = (a: Pick<AssetDef, 'id'>) => OUTDOOR_KEYWORDS[a.id] ?? SEARCH_KEYWORDS[a.id] ?? '';
 

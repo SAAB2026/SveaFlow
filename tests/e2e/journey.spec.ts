@@ -40,7 +40,8 @@ test('product journey', async ({ page }) => {
   await page.screenshot({ path: `${SHOTS}/j2-workshop.png` });
 
   // 3 place workbench
-  await page.keyboard.press('1');
+  await page.getByRole('tablist', { name: 'View' }).getByRole('tab', { name: 'Plan' }).click();
+  await expect.poll(() => view(page)).toBe('plan');
   await page.getByRole('tab', { name: 'Library' }).click();
   const row = () => page.locator('[data-asset]').filter({ hasText: 'Workbench' }).first();
   await row().click();

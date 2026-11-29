@@ -168,8 +168,18 @@ describe('what a program records is checked again and counted', () => {
       JSON.stringify = () => real({buildings: [], places: many, edits: [], zones: [], logs: []});
     `);
     expect(flood.ok).toBe(false);
-    expect(flood.result).toMatch(/limit/);
+    expect(flood.result).toMatch(/recorded 6000 placements; the limit per run is 5000/);
     expect(project()).toBe(before);
+    const huge = await run(`
+      const real = JSON.stringify;
+      JSON.stringify = () => real({buildings: [], places: [], edits: [], zones: [], logs: ['x'.repeat(5e6)]});
+    `);
+    expect(huge.ok).toBe(false);
+    expect(huge.result).toMatch(/record is 5\.0 MB; the limit is 4 MB/);
+    expect(project()).toBe(before);
+    const p = project();
+    const capped = plan(p, record({ places: Array.from({ length: 6000 }, (_, k) => ({ a: 'pallet', b: p.activeBuildingId, x: 1 + (k % 40), y: 1, level: 0, z: 0, r: 0 })) }));
+    expect(capped.placed.reduce((s, g) => s + g.count, 0) + capped.rejected.reduce((s, r) => s + r.count, 0)).toBe(5000);
   });
 
   it('host checks normalise values the sandbox would have cleaned', () => {

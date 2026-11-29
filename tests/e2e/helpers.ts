@@ -38,6 +38,12 @@ export async function enterBuilding(page: Page, id: string) {
   await expect(page.getByRole('tab', { name: /In building/ })).toBeVisible();
 }
 
+/** Switches a building to plan view with the view switcher. */
+export async function showPlan(page: Page) {
+  await page.getByRole('tablist', { name: 'View' }).getByRole('tab', { name: 'Plan' }).click();
+  await expect.poll(() => S(page, 's => s.view')).toBe('plan');
+}
+
 /** Two animation frames: input handled and the result drawn. */
 export const frame = (p: Page) => p.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
 

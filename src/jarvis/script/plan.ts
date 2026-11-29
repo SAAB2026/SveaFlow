@@ -179,7 +179,12 @@ function freeSpot(site: { width: number; depth: number }, taken: Box[], blocked:
 
 // ---------------------------------------------------------------- the plan
 
-export function plan(p: Project, rec: Intents): Plan {
+export function plan(p: Project, input: Intents): Plan {
+  // The sandbox caps these too; a program that tampers with its own record still gets no more than the limits.
+  const rec: Intents = {
+    buildings: input.buildings.slice(0, LIMITS.buildings), places: input.places.slice(0, LIMITS.places),
+    edits: input.edits.slice(0, LIMITS.edits), zones: input.zones.slice(0, LIMITS.zones), logs: [],
+  };
   const all = resolvedBuildings(p);
   const docs = new Map<string, Doc>();
   const rejected = new Map<string, Rejection>();

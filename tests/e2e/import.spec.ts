@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
+import { clickUntil, saved } from './helpers';
 
 const SHOTS = 'tests/e2e/__shots__';
 const CAD = (f: string) => path.resolve('cad-source', f);
@@ -30,10 +31,10 @@ async function enterWorkshop(page: Page) {
   await expect.poll(() => S(page, 's => s.view'), { timeout: 20_000 }).toBe('site');
   await page.evaluate(() => { const w = window as any; w.__svea.getState().apply({ t: 'enterBuilding', id: 'b_workshop' }); w.__svea.getState().set({ view: 'orbit' }); });
   await expect(page.getByRole('tab', { name: /In building/ })).toBeVisible();
-  await page.waitForTimeout(1500);
-  await page.keyboard.press('1');
+  await page.getByRole('tablist', { name: 'View' }).getByRole('tab', { name: 'Plan' }).click();
+  await expect.poll(() => S(page, 's => s.view')).toBe('plan');
   await page.getByRole('tab', { name: 'Library' }).click();
-  await page.waitForTimeout(800);
+  await expect(page.locator('[data-asset]').first()).toBeVisible();
 }
 
 /** Records the longest gap between 50 ms timer ticks: a frozen main thread shows up as a long gap. */
@@ -67,17 +68,7 @@ async function importCad(page: Page, file: string, timeout: number) {
 
 async function placeHeld(page: Page) {
   const n0 = await count(page);
-  const box = (await page.locator('canvas').first().boundingBox())!;
-  for (const [fx, fy] of [[0.55, 0.5], [0.6, 0.35], [0.5, 0.65], [0.7, 0.55], [0.45, 0.4]]) {
-    const x = box.x + box.width * fx, y = box.y + box.height * fy;
-    await page.mouse.move(x - 20, y - 20);
-    await page.mouse.move(x, y, { steps: 4 });
-    await page.waitForTimeout(250);
-    await page.mouse.click(x, y);
-    await page.waitForTimeout(400);
-    if ((await count(page)) === n0 + 1) return true;
-  }
-  return false;
+  return clickUntil(page, [[0.55, 0.5], [0.6, 0.35], [0.5, 0.65], [0.7, 0.55], [0.45, 0.4]], async () => (await count(page)) === n0 + 1);
 }
 
 /** Large machines need open floor: clear the hall so placement is not refused for overlaps. */
@@ -172,11 +163,14 @@ test('CAD import: STEP and GLB become placeable assets with measured size', asyn
     await page.screenshot({ path: `${SHOTS}/imp3-weld.png` });
   } else console.log('welding bench: skipped, cad-source/WELDING WORK BENCH.STEP not present');
 
-  // A reload starts fresh at the start screen
+  // A reload comes back to the hall with the imported equipment
   await page.keyboard.press('Escape');
+  const placed = await count(page);
+  await expect.poll(saved(page), { timeout: 30_000 }).toBe(true);
   await page.reload();
   await page.waitForFunction(() => (window as any).__svea, null, { timeout: 60_000 });
-  expect(await page.evaluate(() => (window as any).__svea.getState().started)).toBe(false);
+  await expect.poll(() => S(page, 's => s.started'), { timeout: 30_000 }).toBe(true);
+  expect(await count(page)).toBe(placed);
 
   expect(pageErrors).toEqual([]);
 });

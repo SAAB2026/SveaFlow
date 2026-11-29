@@ -14,15 +14,18 @@ const BIG = /^(delete|remove building|move building|versions|site|add|paste)$|ve
 const HINT: Record<string, string> = { Cut: 'Ctrl+V to paste' };
 
 type StorePatch = Parameters<ReturnType<typeof useStore.getState>['set']>[0];
-/** The project a replace threw away, one Undo away until the next edit. */
-interface Restore { project: Project; view: ViewMode }
+/** The view the replaced project was seen in, restored with it by the pill's Undo. */
+interface Restore { view: ViewMode }
 let offer: ((label: string, restore: Restore) => void) | null = null;
 
-/** Opens another project. If the current one has edits, the pill offers it back until the next edit. */
+/**
+ * Opens another project. If the current one has edits, one undo step (Ctrl+Z, or the pill's Undo) brings it back
+ * with its own history.
+ */
 export function replaceProject(next: Project, patch: StorePatch) {
   const st = useStore.getState();
-  const restore = hasEdits() ? { project: st.project, view: st.view } : null;
-  st.load(next);
+  const restore = hasEdits() ? { view: st.view } : null;
+  st.replace(next, `Opened ${next.name}`);
   st.set(patch);
   if (restore) offer?.(`Opened ${next.name}`, restore);
 }
@@ -75,10 +78,8 @@ export default function UndoToast() {
   const undo = () => {
     undoSound();
     const st = useStore.getState();
-    if (note.restore) {
-      st.load(note.restore.project);
-      st.set({ started: true, view: note.restore.view, focus: null, modal: 'none', panel: 'none', placing: null });
-    } else st.undo();
+    st.undo();
+    if (note.restore) st.set({ started: true, view: note.restore.view, focus: null, modal: 'none', panel: 'none', placing: null });
     dismiss();
   };
   return (

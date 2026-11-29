@@ -21,7 +21,8 @@ export interface ScorePart {
   flag?: boolean;
 }
 
-export interface LayoutScore { score: number; parts: ScorePart[] }
+/** `empty`: nothing is placed yet, so there is no layout to judge (show that, not the parts' default marks). */
+export interface LayoutScore { score: number; parts: ScorePart[]; empty: boolean }
 
 const MAX: Record<ScoreKey, number> = { flow: 25, conflicts: 30, corridor: 25, space: 10, access: 10 };
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -101,6 +102,7 @@ export function layoutScore(project: Project, conflicts: Conflict[] = findConfli
   return {
     score: Math.max(0, Math.min(100, Math.round(total))),
     parts: parts.map(x => ({ ...x, points: r1(x.points) })),
+    empty: project.items.length === 0,
   };
 }
 

@@ -148,3 +148,18 @@ describe('store: replacing the project', () => {
     expect(st().past).toHaveLength(0);
   });
 });
+
+describe('store: fetched facts', () => {
+  it('amend adds to the project and every history step without an undo step', () => {
+    st().apply({ t: 'removeItems', ids: ['it_m1'] });
+    st().undo();
+    st().amend(p => ({ ...p, name: 'Fetched' }));
+    expect(st().project.name).toBe('Fetched');
+    expect(st().past).toHaveLength(0);
+    expect(st().future).toHaveLength(1);
+    st().redo();
+    expect(st().project.name).toBe('Fetched');
+    st().undo();
+    expect(st().project.name).toBe('Fetched');
+  });
+});

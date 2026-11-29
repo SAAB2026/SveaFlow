@@ -71,7 +71,11 @@ export function openSampleSite() {
   replaceProject(sampleSite(), { started: true, intro: Date.now(), view: 'site', focus: null, modal: 'none', placing: null });
 }
 
-export default function ProjectMenu() {
+/**
+ * The project's name and menu. `compact` is the logo mark alone, for when the library (and the full menu in its header)
+ * is hidden; the full menu stays mounted then and keeps the Ctrl+O / Ctrl+S keys, so the compact one adds none.
+ */
+export default function ProjectMenu({ compact = false }: { compact?: boolean } = {}) {
   const name = useStore(st => st.project.name);
   const [open, setOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
@@ -86,6 +90,7 @@ export default function ProjectMenu() {
 
   // Ctrl+O opens a file, Ctrl+S saves one. Capture phase so no other handler acts on the same keys.
   useEffect(() => {
+    if (compact) return;
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
       const k = e.key.toLowerCase();
@@ -97,7 +102,7 @@ export default function ProjectMenu() {
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, []);
+  }, [compact]);
 
   const run = (fn: () => void) => () => { setOpen(false); fn(); };
 
@@ -108,7 +113,7 @@ export default function ProjectMenu() {
   };
 
   return (
-    <div className={s.root} ref={root}>
+    <div className={`${s.root} ${compact ? s.compact : ''}`} ref={root}>
       {renaming ? (
         <div className={`${s.trigger} ${s.editing}`}>
           <span className={s.mark}><LogoGlyph size={18} /></span>
@@ -135,8 +140,9 @@ export default function ProjectMenu() {
           className={s.trigger}
           aria-haspopup="menu"
           aria-expanded={open}
-          data-preset-anchor
+          data-preset-anchor={compact ? undefined : true}
           aria-label={`Project menu, ${name}`}
+          title={compact ? name : undefined}
           onClick={() => setOpen(o => !o)}
           onKeyDown={e => { if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); } }}
         >
@@ -151,7 +157,7 @@ export default function ProjectMenu() {
 
       {open && (
         <div ref={menu} className={`menu ${s.menu}`} role="menu" aria-label="Project" onKeyDown={onMenuKey}>
-          <button role="menuitem" className="menu-item" onClick={run(openPresets)}><Shapes size={16} aria-hidden />Select Presets…</button>
+          <button role="menuitem" className="menu-item" onClick={run(openPresets)}><Shapes size={16} aria-hidden />Presets…</button>
           <div className="menu-sep" role="separator" />
           <button role="menuitem" className="menu-item" onClick={run(() => openGallery('site'))}><FilePlus size={16} aria-hidden />New site</button>
           <button role="menuitem" className="menu-item" onClick={run(() => openGallery('building'))}><Building size={16} aria-hidden />New building…</button>

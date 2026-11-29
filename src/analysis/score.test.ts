@@ -68,3 +68,11 @@ describe('layoutScore', () => {
     expect(scoreReason(bad, base)).toMatch(/fixed|clear/);
   });
 });
+
+describe('layoutScore: an empty hall', () => {
+  it('reads as empty, not as a perfect layout', () => {
+    const p = sampleWorkshop();
+    expect(layoutScore({ ...p, items: [], flows: [] }).empty).toBe(true);
+    expect(layoutScore(p).empty).toBe(false);
+  });
+});

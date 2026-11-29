@@ -20,6 +20,8 @@ export type Runner = (code: string, snapshot: string, signal: AbortSignal) => Pr
 const J = () => useJarvis.getState();
 const RESULT_CHARS = 900;
 const BIG = 200;
+/** Largest record a program may hand back: room for every limit at once, far below what the sandbox could produce. */
+const RECORD_CHARS = 4_000_000;
 
 // ---------------------------------------------------------------- the sandbox thread
 
@@ -128,6 +130,7 @@ function describe(pl: Plan, ms: number, label: string, asked: Asked): { line: st
 
 /** The program's record, or why it cannot be used: every list present, every entry an object, within the limits. */
 function parse(json: string): Intents | string {
+  if (json.length > RECORD_CHARS) return `The program's record is ${(json.length / 1e6).toFixed(1)} MB; the limit is ${RECORD_CHARS / 1e6} MB.`;
   let x: Intents;
   try { x = JSON.parse(json) as Intents; } catch { return 'The program\'s record could not be read.'; }
   const lists = x && typeof x === 'object' ? [x.buildings, x.places, x.edits, x.zones, x.logs] : [];

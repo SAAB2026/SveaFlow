@@ -10,8 +10,12 @@ const has = (p: Page, tag: string) => S<boolean>(p, `s => s.project.items.some(i
 
 /** Picks an item with the jump palette and deletes it. */
 async function removeByJump(page: Page, tag: string) {
-  await page.keyboard.press('Control+p');
   const jump = page.getByRole('dialog', { name: 'Jump to' });
+  // The palette loads on demand: right after a page load its shortcut may not be listening yet.
+  await expect(async () => {
+    await page.keyboard.press('Control+p');
+    await expect(jump).toBeVisible({ timeout: 500 });
+  }).toPass({ timeout: 15_000 });
   await page.getByPlaceholder('Jump to…').fill(tag);
   await expect(jump.getByRole('option', { selected: true })).toContainText(tag);
   await page.keyboard.press('Enter');

@@ -10,16 +10,19 @@ import { activeBuilding, buildingFootprint, enterBuilding, resolvedBuildings, to
 import { carryRiders, groupAction, removeAction, rotateAction, rotateBuildingOps, swapAction } from '../../core/actions';
 import { resizeHall, resizeOps, openingOnWall, openingClash, addOpening, removeOpening, nextName, type Side as WallSide } from '../../core/hallEdit';
 import { corridorWidth, findConflicts } from '../../analysis/checks';
+import { allStatuses, type Reason } from '../../analysis/status';
 import { spokenName, words } from './text';
 import { goTo } from '../../nav/goTo';
 import { classify } from './classify';
 import { resolveDeixis } from './deixis';
 import { liveRefs, remember } from './context';
 import {
-  LEAD_MS, MAX_DECKS, baySpots, dropItems, fullLine, inBuilding, makeBuilding, placeElsewhere, relaxedLine, runAct, runApp, runLayout, runNudge,
+  LEAD_MS, MAX_DECKS, baySpots, plan as planLayout, dropItems, fullLine, inBuilding, makeBuilding, placeElsewhere, relaxedLine, runAct, runApp, runLayout, runNudge,
   settle, siteBlocker, siteOpsFor, siteSpot, siteTarget, wait, type Outcome,
 } from './act';
 import { assetGrounded } from './grounded';
+import { layoutScore } from '../../analysis/score';
+import type { PlanProposal } from '../../ai/planner';
 import { MAX_COUNT, arrangeItems, hallSide, packFloor, type Anchor, type Arrange, type Floor, type Pack, type Side } from './arrange';
 import { assetByWord, decksOf, findBuilding, kindOfWords, matchItems, type Where } from '../ontology';
 import { PARKING_DECKS } from '../../data/templates';
@@ -200,7 +203,9 @@ async function runPlace(input: Record<string, unknown>): Promise<ExecResult> {
     return fail('That spot is outside.', `at ${xy(at)} is outside ${target.name}, ${r1(W)} x ${r1(D)} m: plan x 0-${r1(W)}, y 0-${r1(D)}.`);
   }
   const few = count <= MAX_COUNT && target.id === p.activeBuildingId && decks.count === 1 && level === undefined && rows === undefined;
-  return few ? placeFew(input, p, asset, count) : placeMany(input, p, asset, count, target, level, rows, want);
+  const r = await (few ? placeFew(input, p, asset, count) : placeMany(input, p, asset, count, target, level, rows, want));
+  // One because count was left out: say so, so "fill it" or "all of them" gets a second call with arrange fill.
+  return r.ok && raw === undefined && !fill ? { ...r, text: `${r.text} count was omitted, so one; for as many as fit use arrange fill.` } : r;
 }
 
 /** A handful in the open building: the arranger's ranked spots, dropped one by one by the pilot's hand. */
@@ -303,7 +308,7 @@ async function placeMany(input: Record<string, unknown>, p: Project, asset: Asse
     ? ` One call places at most ${MAX_BULK}: place the other ${asked - n} with another call.`
     : ` ${asked - n} did not fit: ${target.name}${deckTxt} ${res.short ?? 'full'}.`;
   const text = `${n}${short ? ` of ${asked}` : finite ? '' : ' (as many as fit)'} ${asset.name} placed in ${target.name}${onDecks}, ${res.how}, ${tags}.${why} ${roomText(res.decks, decksOf(target.doc.hall).count)}${!open && inside ? ` Now inside ${target.name}.` : ''}`;
-  const line = short ? `Placed ${n} of ${asked}.` : `${n <= 12 ? countWord(n) : n} ${n === 1 ? nm : plural(nm)} placed.`;
+  const line = !short ? `${n <= 12 ? countWord(n) : n} ${n === 1 ? nm : plural(nm)} placed.` : asked > MAX_BULK && n < count ? `${n} placed, ${target.name} full.` : `Placed ${n} of ${asked}.`;
   return { ok: true, line, text: text.trim(), edit: true, partial: short };
 }
 
@@ -379,7 +384,28 @@ async function moveGroup(group: Item[], input: Record<string, unknown>, p: Proje
   remember({ kind: 'item', id: last.id, label: tagOf(last), at: { ...last.position } });
   const locked = group.length - items.length;
   const what = `${dx || dy ? `moved ${r1(dx)},${r1(dy)} m` : ''}${(dx || dy) && rot ? ' and ' : ''}${rot ? `turned ${((Math.round(rot) % 360) + 360) % 360}°` : ''}`;
-  return { ok: true, line: `${cap1(tags)} moved.`, text: `${cap1(tags)} ${what} as one set.${locked ? ` ${locked} locked stayed.` : ''}`, edit: true, partial: locked > 0 };
+  const note = statusNote(p, useStore.getState().project, [...ids]);
+  return { ok: true, line: `${cap1(tags)} moved.`, text: `${cap1(tags)} ${what} as one set.${locked ? ` ${locked} locked stayed.` : ''}${note}`, edit: true, partial: locked > 0 };
+}
+
+const STATUS_WORD: Record<Reason, string> = { overlap: 'overlap', outside: 'outside the walls', corridor: 'corridor', access: 'access', door: 'doorway' };
+
+/** Items around a move that are not Ready afterwards, so a fix that fell short says so: " Still tight: M4 (access)." */
+function statusNote(before: Project, after: Project, moved: Id[]): string {
+  const ids = new Set(moved);
+  const spots = [...before.items, ...after.items].filter(i => ids.has(i.id)).map(i => i.position);
+  if (!spots.length) return '';
+  const near = after.items.filter(i => spots.some(q => Math.hypot(i.position.x - q.x, i.position.y - q.y) <= 5));
+  const was = allStatuses(before), now = allStatuses(after);
+  const still: string[] = [], fresh: string[] = [];
+  for (const it of near) {
+    const s = now.get(it.id);
+    if (!s || s.status === 'ok') continue;
+    const what = `${tagOf(it)} ${s.status} (${s.reasons.map(r => STATUS_WORD[r]).join(', ')})`;
+    ((was.get(it.id)?.status ?? 'ok') === 'ok' ? fresh : still).push(what);
+  }
+  const list = (xs: string[]) => `${xs.slice(0, 4).join(', ')}${xs.length > 4 ? ` and ${xs.length - 4} more` : ''}`;
+  return `${still.length ? ` Still not ready: ${list(still)}.` : ''}${fresh.length ? ` Now not ready: ${list(fresh)}.` : ''}`;
 }
 
 async function runMove(input: Record<string, unknown>): Promise<ExecResult> {
@@ -416,7 +442,7 @@ async function runMove(input: Record<string, unknown>): Promise<ExecResult> {
   }
   if (!did) return fail('No destination given.', 'Give dx/dy, to or side, or rotation.');
   const line = [...new Set(lines)].join(' ');
-  return { ok: true, line, text: line, edit: true };
+  return { ok: true, line, text: `${line}${statusNote(p, useStore.getState().project, [item.id])}`, edit: true };
 }
 
 function itemsOf(names: string[], p: Project): { items: Item[]; missing: string[] } {
@@ -714,23 +740,38 @@ async function runFlow(input: Record<string, unknown>): Promise<ExecResult> {
   if (action === 'optimise') {
     const f = name ? flowNamed(name) : undefined;
     if (name && !f) return fail('Flow not found.');
-    return result(await runLayout({ kind: 'optimiseFlow', flowId: f?.id }), true);
+    // Shorter travel never at the cost of the layout: only proposals that keep the score or raise it.
+    const before = layoutScore(p).score;
+    const holds = (pr: PlanProposal) => layoutScore(pr.ops.reduce(applyOp, useStore.getState().project)).score >= before;
+    const options = planLayout({ kind: 'optimiseFlow', flowId: f?.id }, p).proposals.filter(pr => pr.feasible && pr.ops.length);
+    if (options.length && !options.some(holds)) {
+      const best = Math.max(...options.map(pr => layoutScore(pr.ops.reduce(applyOp, p)).score));
+      return fail('Kept the layout.', `Shortening ${f ? f.name : 'the flows'} would lower the layout score from ${before} to ${best}; nothing moved. Move single stations with move instead.`);
+    }
+    return result(await runLayout({ kind: 'optimiseFlow', flowId: f?.id }, undefined, holds), true);
   }
   if (action === 'remove') {
     const f = flowNamed(name);
     if (!f) return fail('Flow not found.', `Flows: ${p.flows.map(x => x.name).join(', ') || 'none'}.`);
     return applyStep([{ t: 'setFlows', flows: p.flows.filter(x => x.id !== f.id) }], `Pilot: remove flow ${f.name}`, null, 'Flow removed.');
   }
-  const { items, missing } = itemsOf(listOf(input.steps), p);
-  if (items.length < 2) return fail('Name two or more stations.', missing.length ? `Not found: ${missing.join(', ')}.` : undefined);
+  // A flow links stations of one building: the named one, else the open one.
+  const bname = str(input.building);
+  const b = bname ? findBuilding(p, named(bname).text) : openOf(p);
+  if (!b) return fail('No such building.', `No building called "${bname}". Buildings: ${buildingList(p)}.`);
+  const scene = sceneOf(p, b);
+  const { items, missing } = itemsOf(listOf(input.steps), scene);
+  if (items.length < 2) return fail('Name two or more stations.', `${missing.length ? `Not found in ${b.name}: ${missing.join(', ')}.` : ''} Steps are item tags in ${b.name}.`.trim());
   const flow: Flow = {
-    id: `f_${Math.random().toString(36).slice(2, 9)}`, name: name || `Flow ${p.flows.length + 1}`, color: FLOW_COLORS[p.flows.length % FLOW_COLORS.length],
+    id: `f_${Math.random().toString(36).slice(2, 9)}`, name: name || `Flow ${scene.flows.length + 1}`, color: FLOW_COLORS[scene.flows.length % FLOW_COLORS.length],
     batchesPerDay: Math.max(1, Math.min(200, Math.round(num(input.batches) ?? 4))),
     steps: items.map(i => ({ itemId: i.id, op: spokenName(i.name), minutes: i.props.cycleMin ?? 10 })),
   };
-  const r = await applyStep([{ t: 'setFlows', flows: [...p.flows, flow] }], `Pilot: add flow ${flow.name}`, itemsCentre(items), 'Flow added.');
-  useStore.getState().set({ showFlow: true, animateFlow: true });
-  return r;
+  const open = b.id === p.activeBuildingId;
+  const r = await applyStep(inBuilding(p, b.id, [{ t: 'setFlows', flows: [...scene.flows, flow] }]), `Pilot: add flow ${flow.name}`, open ? itemsCentre(items) : null, 'Flow added.');
+  if (r.ok && open) useStore.getState().set({ showFlow: true, animateFlow: true });
+  const note = missing.length ? ` Not found: ${missing.join(', ')}.` : '';
+  return r.ok ? { ...r, text: `Flow ${flow.name} added in ${b.name}: ${items.map(tagOf).join(' > ')}.${note}`, ...(note ? { partial: true } : {}) } : r;
 }
 
 async function runNote(input: Record<string, unknown>): Promise<ExecResult> {
@@ -1000,7 +1041,8 @@ const named0 = (w: Where) => !w.asset && !w.building && w.level === undefined &&
 
 /** "jets on deck 2 in Garage": the filter in words. */
 function whatOf(w: Where): string {
-  const parts = [w.asset ? w.asset : w.tags ? w.tags.join(', ') : 'items'];
+  const every = !w.asset || /^(all|any|everything|every ?thing|all items|items?|things|equipment|stuff)$/i.test(w.asset.trim());
+  const parts = [!every ? w.asset! : w.tags ? w.tags.join(', ') : 'items'];
   if (w.zone) parts.push(`in ${w.zone}`);
   if (w.level !== undefined) parts.push(`on deck ${w.level}`);
   if (w.area) parts.push(`in ${r1(w.area.x0)},${r1(w.area.y0)}..${r1(w.area.x1)},${r1(w.area.y1)}`);

@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { S, frame, openSample, watchErrors } from './helpers';
+import { frame, openSample, showPlan, watchErrors } from './helpers';
 
 test('loads, shows canvas, screenshots', async ({ page }) => {
   const errors = watchErrors(page);
@@ -9,9 +9,7 @@ test('loads, shows canvas, screenshots', async ({ page }) => {
   await page.screenshot({ path: 'tests/e2e/__shots__/home.png' });
   await page.evaluate(() => { const st = (window as any).__svea.getState(); st.apply({ t: 'enterBuilding', id: 'b_workshop' }); st.set({ view: 'orbit' }); });
   await expect(page.getByRole('tab', { name: /In building/ })).toBeVisible();
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  await page.keyboard.press('1');
-  await expect.poll(() => S(page, 's => s.view')).toBe('plan');
+  await showPlan(page);
   await frame(page);
   await page.screenshot({ path: 'tests/e2e/__shots__/plan.png' });
   expect(errors).toEqual([]);

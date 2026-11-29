@@ -10,6 +10,7 @@ import OverflowMenu from './OverflowMenu';
 import PresentButton from './PresentButton';
 import { startTour } from '../render/Tour';
 import { setLook, useElevation, type Look } from '../render/scene/elevation';
+import { focusCrossing } from '../render/site/SiteFlows';
 
 /** Viewport width, so the top-right cluster can fold its secondary actions into the overflow menu. */
 function useViewportWidth() {
@@ -44,6 +45,12 @@ function SiteChip() {
   const st = siteStatus(project);
   const showFlow = useStore(s => s.showFlow);
   const set = useStore(s => s.set);
+  // Each press frames the next crossing.
+  const next = useRef(0);
+  const showCrossing = () => {
+    set({ animateFlow: true });
+    focusCrossing(next.current++ % st.crossings);
+  };
   return (
     <div className="site-status" role="status">
       <button
@@ -61,9 +68,9 @@ function SiteChip() {
         <button
           type="button"
           className="chip pill amber"
-          title="Show routes"
+          title="Show where routes cross"
           aria-pressed={showFlow}
-          onClick={() => set({ showFlow: true, animateFlow: true })}
+          onClick={showCrossing}
         >
           <TriangleAlert size={12} aria-hidden />
           Crossings
