@@ -102,7 +102,7 @@ export default function SiteInteraction({ children }: { children?: ReactNode }) 
    * A clicked building's "Enter" pill, at the spot that was clicked. Any press outside it, or the selection moving on,
    * fades it out (`out`) before it goes.
    */
-  const [enterAt, setEnterAt] = useState<{ id: Id; at: [number, number, number]; out?: boolean } | null>(null);
+  const [enterAt, setEnterAt] = useState<{ id: Id; at: [number, number, number]; screen: [number, number]; out?: boolean } | null>(null);
   const live = enterAt && !enterAt.out ? enterAt : null;
   useEffect(() => {
     if (!live) return;
@@ -413,7 +413,7 @@ export default function SiteInteraction({ children }: { children?: ReactNode }) 
         if (!d.active) {
           s.select([`b:${d.id}`]);
           const hit = latest.current.buildingHit(d.cx, d.cy);
-          if (hit?.id === d.id) setEnterAt({ id: d.id, at: [hit.point.x, hit.point.y, hit.point.z] });
+          if (hit?.id === d.id) setEnterAt({ id: d.id, at: [hit.point.x, hit.point.y, hit.point.z], screen: [d.cx, d.cy] });
           return;
         }
         if (bad) { sfx.invalid(); latest.current.returnBuilding(d.id); return; }
@@ -537,7 +537,7 @@ export default function SiteInteraction({ children }: { children?: ReactNode }) 
         </>
       )}
 
-      {enterAt && <EnterPill key={`${enterAt.id}:${enterAt.at.join(',')}`} id={enterAt.id} at={enterAt.at} out={!!enterAt.out} />}
+      {enterAt && <EnterPill key={`${enterAt.id}:${enterAt.at.join(',')}`} id={enterAt.id} at={enterAt.at} screen={enterAt.screen} out={!!enterAt.out} />}
 
       {guides.map((gd, k) => (
         <Line key={k} points={[[gd.a.x, 0.08, gd.a.y], [gd.b.x, 0.08, gd.b.y]]} color={ACCENT} lineWidth={1.5} transparent opacity={0.9} />
@@ -547,10 +547,13 @@ export default function SiteInteraction({ children }: { children?: ReactNode }) 
 }
 
 /** A soft "Enter" pill where a building was clicked; a click on it opens the building. */
-function EnterPill({ id, at, out }: { id: Id; at: [number, number, number]; out: boolean }) {
+function EnterPill({ id, at, screen, out }: { id: Id; at: [number, number, number]; screen: [number, number]; out: boolean }) {
   const name = useStore(s => s.project.buildings.find(b => b.id === id)?.name ?? '');
+  const gl = useThree(st => st.gl);
+  // Pinned to the exact screen point that was clicked, so a camera settling after the selection never moves it.
+  const place = () => { const r = gl.domElement.getBoundingClientRect(); return [screen[0] - r.left, screen[1] - r.top]; };
   return (
-    <Html position={at} zIndexRange={[24, 0]} style={{ pointerEvents: 'none' }}>
+    <Html position={at} calculatePosition={place} zIndexRange={[24, 0]} style={{ pointerEvents: 'none' }}>
       <button type="button" className={`${css.pill} ${out ? css.out : ''}`} aria-label={`Enter ${name}`} title={name}
         onPointerDown={e => e.stopPropagation()} onClick={() => enterBuildingView(id)}>
         <LogIn size={14} aria-hidden />Enter

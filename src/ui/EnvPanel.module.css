@@ -72,9 +72,10 @@
 .credits { padding: 8px 14px 10px; border-top: 1px solid var(--line); color: var(--muted); font-size: 10.5px; line-height: 1.4; }
 .credits a { color: inherit; }
 
-/* Map credit: a small "©"; the full line opens to its left. Closed, the line is clipped out of sight but stays readable
+/* Map credit: a small "©"; the full line opens to its right. Closed, the line is clipped out of sight but stays readable
    and focusable. */
-.credit { position: fixed; right: 16px; bottom: 64px; z-index: 5; display: flex; flex-direction: row-reverse; align-items: center; gap: 4px; }
+.credit { position: fixed; left: calc(var(--stage-left, 280px) + 6px); bottom: 6px; z-index: 5; display: flex; flex-direction: row; align-items: center; gap: 4px; transition: left 240ms cubic-bezier(.22, 1, .36, 1); }
+@media (prefers-reduced-motion: reduce) { .credit { transition: none; } }
 .creditBtn {
   display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%;
   background: color-mix(in srgb, var(--panel) 80%, transparent); color: var(--muted);
